@@ -24,7 +24,8 @@ pub(super) struct ContentInput {
     /// paragraph), and embeds and plugin blocks as fenced JSON (```` ```fp:embed ````
     /// holding `{"provider", "url"}`, ```` ```fp:custom ```` holding
     /// `{"plugin", "name", "data"}`). An image's caption, alignment, link and width,
-    /// galleries, layouts (blocks side by side in cells), spacers and buttons are written through
+    /// a paragraph's or heading's alignment, galleries, layouts (blocks side by side in
+    /// cells), spacers and buttons are written through
     /// `block_tree`. What a post can't hold is refused,
     /// never dropped: HTML, footnotes and unsafe links with their line; tables, task
     /// lists, and other formatting with the block they are in.
@@ -37,7 +38,8 @@ pub(super) struct ContentInput {
     /// are 1 to 12 `{"type":"cell","size","size_medium","size_narrow","align"}` blocks,
     /// each holding any blocks; a spacer is `{"type":"spacer","height":"3rem"}`; a button is
     /// `{"type":"button","label","href","align","new_window"}` (`align`: left, center or
-    /// right; buttons side by side are a layout of cells, one button each). Sizes
+    /// right; buttons side by side are a layout of cells, one button each); a paragraph or
+    /// heading takes `"align"`: left, center, right or justify. Sizes
     /// are a number and a unit (`2fr`, `33.33%`, `240px`, `auto`), never free CSS.
     #[serde(default)]
     pub block_tree: Option<Value>,

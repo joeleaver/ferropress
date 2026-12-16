@@ -119,6 +119,7 @@ async fn create_post(
                 marks: Vec::new(),
                 href: None,
             }],
+            align: None,
         },
         children: Vec::new(),
     }]);

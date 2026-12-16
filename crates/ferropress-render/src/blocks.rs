@@ -7,9 +7,19 @@
 //! media id to a URL or executes a plugin block. Those blocks emit a typed
 //! placeholder carrying the data a later pass (serve layer / plugin host) needs.
 
-use ferropress_core::{Block, BlockKind, InlineRun};
+use ferropress_core::{Block, BlockKind, InlineRun, TEXT_ALIGNMENTS};
 
 use crate::{CustomBlockRenderer, Html, RenderMode};
+
+/// A paragraph's or heading's alignment as its class attribute (`fp-text-center`), or
+/// nothing for the theme's default. Only a value core allows becomes a class, so an
+/// unvalidated tree can't write markup through it.
+fn text_align(align: &Option<String>) -> String {
+    match align.as_deref() {
+        Some(a) if TEXT_ALIGNMENTS.contains(&a) => format!(" class=\"fp-text-{a}\""),
+        _ => String::new(),
+    }
+}
 
 /// Render one block (recursing into children) to HTML. Custom (plugin) blocks are
 /// resolved through `custom` (see [`CustomBlockRenderer`]); all other blocks are
@@ -18,11 +28,17 @@ use crate::{CustomBlockRenderer, Html, RenderMode};
 /// FERROPRESS-RENDER-DISPATCH — the one and only `BlockKind -> HTML` match.
 pub fn render_block(block: &Block, mode: RenderMode, custom: &dyn CustomBlockRenderer) -> Html {
     let html = match &block.kind {
-        BlockKind::Paragraph { runs } => format!("<p>{}</p>", render_runs(runs)),
+        BlockKind::Paragraph { runs, align } => {
+            format!("<p{}>{}</p>", text_align(align), render_runs(runs))
+        }
 
-        BlockKind::Heading { level, runs } => {
+        BlockKind::Heading { level, runs, align } => {
             let lvl = (*level).clamp(1, 6);
-            format!("<h{lvl}>{}</h{lvl}>", render_runs(runs))
+            format!(
+                "<h{lvl}{}>{}</h{lvl}>",
+                text_align(align),
+                render_runs(runs)
+            )
         }
 
         BlockKind::Quote { runs } => {

@@ -46,6 +46,10 @@ pub const IMAGE_ALIGNMENTS: [&str; 5] = ["left", "right", "center", "wide", "ful
 /// text column.
 pub const BUTTON_ALIGNMENTS: [&str; 3] = ["left", "center", "right"];
 
+/// The values a [`BlockKind::Paragraph`]'s or [`BlockKind::Heading`]'s `align` may
+/// take: how its lines sit in the text column.
+pub const TEXT_ALIGNMENTS: [&str; 4] = ["left", "center", "right", "justify"];
+
 /// The widths, in CSS pixels, [`BlockKind::Image`]'s `width` may take.
 pub const IMAGE_WIDTH_RANGE: RangeInclusive<u32> = 1..=10_000;
 
@@ -186,7 +190,7 @@ impl Block {
     /// Append this block's reading text (then recurse into children) to `out`.
     fn push_plaintext(&self, out: &mut String) {
         match &self.kind {
-            BlockKind::Paragraph { runs }
+            BlockKind::Paragraph { runs, .. }
             | BlockKind::Heading { runs, .. }
             | BlockKind::Quote { runs } => {
                 for run in runs {
@@ -274,10 +278,18 @@ pub struct Block {
 pub enum BlockKind {
     Paragraph {
         runs: Vec<InlineRun>,
+        /// How its lines sit: one of [`TEXT_ALIGNMENTS`]. `None`: the theme's
+        /// default. Serde-defaulted, so a tree written before it existed reads
+        /// unchanged.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        align: Option<String>,
     },
     Heading {
         level: u8,
         runs: Vec<InlineRun>,
+        /// As a paragraph's `align`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        align: Option<String>,
     },
     /// A picture from the media library, shown as a `<figure>`. Everything past
     /// `media` / `alt` is optional and serde-defaulted, so a tree written before

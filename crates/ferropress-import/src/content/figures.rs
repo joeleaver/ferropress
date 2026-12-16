@@ -129,7 +129,10 @@ impl Converter<'_, '_> {
             let caption = if hint.caption.is_empty() {
                 Vec::new()
             } else {
-                vec![block(BlockKind::Paragraph { runs: hint.caption })]
+                vec![block(BlockKind::Paragraph {
+                    runs: hint.caption,
+                    align: None,
+                })]
             };
             return ImageOutcome::Fallback(caption);
         }
@@ -251,10 +254,14 @@ impl Converter<'_, '_> {
                     marks: Vec::new(),
                     href: Some(src.to_owned()),
                 }],
+                align: None,
             }));
         }
         if !caption.is_empty() {
-            out.push(block(BlockKind::Paragraph { runs: caption }));
+            out.push(block(BlockKind::Paragraph {
+                runs: caption,
+                align: None,
+            }));
         }
         out
     }
@@ -282,6 +289,7 @@ impl Converter<'_, '_> {
             if !runs.is_empty() {
                 cap.out.push(block(BlockKind::Paragraph {
                     runs: std::mem::take(&mut runs),
+                    align: None,
                 }));
             }
             after.extend(cap.out);
@@ -369,7 +377,8 @@ impl Converter<'_, '_> {
         let mut after = Vec::new();
         let runs = self.caption_runs(cap, f, &mut after);
         if !runs.is_empty() {
-            f.out.push(block(BlockKind::Paragraph { runs }));
+            f.out
+                .push(block(BlockKind::Paragraph { runs, align: None }));
         }
         f.out.extend(after);
     }
@@ -581,6 +590,7 @@ impl Converter<'_, '_> {
                     marks: Vec::new(),
                     href: Some(href),
                 }],
+                align: None,
             }));
         }
     }

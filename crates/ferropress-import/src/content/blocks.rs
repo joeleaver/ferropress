@@ -18,7 +18,7 @@ use super::gutenberg::{GBlock, Inner};
 use super::html::{Flow, Mode};
 use super::inline::Style;
 use super::parse::Parsed;
-use super::{Converter, block_with, embeds};
+use super::{Converter, block_with, embeds, text_align};
 use crate::report::{Issue, Level};
 
 /// Blocks whose saved HTML is a complete rendering of what they hold.
@@ -70,6 +70,9 @@ impl Converter<'_, '_> {
                     "a Custom HTML block was converted to blocks (Ferropress content holds no raw HTML)",
                 ));
                 self.html_into(&b.html(), out);
+            }
+            "core/paragraph" | "core/heading" => {
+                self.html_into_aligned(&b.html(), text_align::of_block(b), out)
             }
             n if HTML_BLOCKS.contains(&n) => self.html_into(&b.html(), out),
             "core/image" => out.extend(self.image_block(b)),
@@ -138,8 +141,14 @@ impl Converter<'_, '_> {
 
     /// A block-editor HTML fragment.
     pub(super) fn html_into(&mut self, html: &str, out: &mut Vec<Block>) {
+        self.html_into_aligned(html, None, out);
+    }
+
+    /// [`Self::html_into`], its text under `align` (from the block's attributes)
+    /// where its markup says nothing else.
+    fn html_into_aligned(&mut self, html: &str, align: Option<&'static str>, out: &mut Vec<Block>) {
         let (html, codes) = self.expand_shortcodes(html);
-        out.extend(self.html_blocks(&html, Mode::Html, &codes));
+        out.extend(self.html_blocks_aligned(&html, Mode::Html, &codes, align));
     }
 
     /// A container's pieces in order: its own HTML (a cover's background image, a
@@ -381,7 +390,7 @@ impl Converter<'_, '_> {
             self.inline_children(*doc.root_element(), &Style::default(), &mut f);
             let runs = f.runs.take();
             if !runs.is_empty() {
-                items.push(super::block(BlockKind::Paragraph { runs }));
+                items.push(super::block(BlockKind::Paragraph { runs, align: None }));
             }
         }
         if items.is_empty() {

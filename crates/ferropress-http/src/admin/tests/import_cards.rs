@@ -1,7 +1,8 @@
 //! The cards fixture (`ferropress-import/tests/fixtures/cards.wxr`) imported end to end
 //! over a real store: a front page of three cards, each with its button, a group of two
-//! buttons side by side, and an older post with a lone button; and a re-run converting
-//! again an entry an older converter made a link of a button in.
+//! buttons side by side, and an older post with a lone button, their headings and
+//! paragraphs aligned; and a re-run converting again an entry an older converter made a
+//! link of a button in, or dropped an alignment from.
 
 use super::import_apply::{apply, by_field, field, site};
 use super::*;
@@ -37,6 +38,14 @@ pub(super) async fn tree(store: &Arc<dyn RhypeStore>, ty: &str, slug: &str) -> B
 
 pub(super) fn kinds(blocks: &[Block]) -> Vec<&'static str> {
     blocks.iter().map(|b| b.kind.type_name()).collect()
+}
+
+/// A paragraph's or heading's alignment.
+fn text_align(b: &Block) -> Option<&str> {
+    match &b.kind {
+        BlockKind::Paragraph { align, .. } | BlockKind::Heading { align, .. } => align.as_deref(),
+        other => panic!("not text: {other:#?}"),
+    }
 }
 
 /// A button's label, link, alignment and new-window flag.
@@ -77,7 +86,11 @@ async fn the_cards_buttons_are_imported_as_buttons() {
             button(&card.children[3]),
             (label, href, Some("center"), false)
         );
+        // A centred title over justified text.
+        assert_eq!(text_align(&card.children[0]), Some("center"));
+        assert_eq!(text_align(&card.children[2]), Some("justify"));
     }
+    assert_eq!(text_align(&home.blocks[1]), Some("right"));
     // The two buttons side by side at the end: a row pushed to the right.
     let row = &home.blocks[2];
     let BlockKind::Layout { justify, .. } = &row.kind else {
@@ -99,6 +112,9 @@ async fn the_cards_buttons_are_imported_as_buttons() {
 
     let older = tree(&store, POST_TYPE, "an-older-post").await;
     assert_eq!(kinds(&older.blocks), ["paragraph", "paragraph", "button"]);
+    // The classic editor's inline styles.
+    assert_eq!(text_align(&older.blocks[0]), Some("center"));
+    assert_eq!(text_align(&older.blocks[1]), Some("justify"));
     assert_eq!(
         button(&older.blocks[2]),
         (
@@ -118,15 +134,40 @@ async fn the_cards_buttons_are_imported_as_buttons() {
         ),
         "{html}"
     );
+    assert!(
+        html.contains("<h3 class=\"fp-text-center\">Plan</h3>"),
+        "{html}"
+    );
 }
 
 #[tokio::test]
 async fn an_entry_an_older_converter_made_a_link_of_a_button_in_is_converted_again() {
+    // As if converter 4 had imported the older post: its lone button, a link, reported
+    // nothing (that converter never said it lost a button, or the alignments).
+    let message = reconverted_as_if_by(4).await;
+    assert!(
+        message.contains("by converter 4, reported button_flattened, text_align_dropped"),
+        "{message}"
+    );
+}
+
+#[tokio::test]
+async fn an_entry_an_older_converter_dropped_an_alignment_from_is_converted_again() {
+    // Converter 5 kept the button, but not the paragraphs' alignment.
+    let message = reconverted_as_if_by(5).await;
+    assert!(
+        message.contains("by converter 5, reported text_align_dropped"),
+        "{message}"
+    );
+}
+
+/// Import the fixture, age the older post's record to `converter` (with no codes, as
+/// such a converter recorded for it), and import again: the one finding that it was
+/// converted again, whose message it answers. A third run converts nothing.
+async fn reconverted_as_if_by(converter: u64) -> String {
     let dir = tempfile::tempdir().unwrap();
     let (store, state, who) = site(dir.path()).await;
     apply(&state, &who, &export(), &Options::default()).await;
-    // As if converter 4 had imported the older post: its lone button, a link, reported
-    // nothing (that converter never said it lost a button).
     let key = import_records::record_key(SOURCE, "post", "202");
     let r = import_records::load_source(store.as_ref(), SOURCE)
         .await
@@ -135,7 +176,7 @@ async fn an_entry_an_older_converter_made_a_link_of_a_button_in_is_converted_aga
         .expect("the record");
     assert_eq!(r.converter, CONVERTER_VERSION);
     let mut patch = FieldMap::new();
-    patch.insert("converter".to_owned(), Value::U64(4));
+    patch.insert("converter".to_owned(), Value::U64(converter));
     patch.insert("lossy_codes".to_owned(), Value::String(String::new()));
     store
         .update(&TypeName::from(IMPORT_RECORD_TYPE), r.id.unwrap(), patch)
@@ -146,15 +187,9 @@ async fn an_entry_an_older_converter_made_a_link_of_a_button_in_is_converted_aga
     let found = findings(&o, "reconverted");
     assert_eq!(found.len(), 1, "{}", o.report.render_text());
     assert_eq!(found[0].subject.wp_id, Some(202));
-    assert!(
-        found[0]
-            .message
-            .contains("by converter 4, reported button_flattened"),
-        "{}",
-        found[0].message
-    );
     // The front page, recorded by this converter, is left alone.
     let again = apply(&state, &who, &export(), &Options::default()).await;
     assert!(findings(&again, "reconverted").is_empty());
     assert!(!again.wrote(), "{}", again.render_tally());
+    found[0].message.clone()
 }

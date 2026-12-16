@@ -354,7 +354,7 @@ fn body_text(run: &Run<'_>, item: &Item, content: &str) -> (String, bool) {
 
 fn is_plain(b: &Block) -> bool {
     match &b.kind {
-        BlockKind::Paragraph { runs } => {
+        BlockKind::Paragraph { runs, .. } => {
             b.children.is_empty() && runs.iter().all(|r| r.marks.is_empty() && r.href.is_none())
         }
         _ => false,

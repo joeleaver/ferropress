@@ -44,12 +44,14 @@ fn norm_runs(runs: &[InlineRun]) -> Vec<InlineRun> {
 
 fn norm_block(b: &Block) -> Block {
     let kind = match &b.kind {
-        BlockKind::Paragraph { runs } => BlockKind::Paragraph {
+        BlockKind::Paragraph { runs, .. } => BlockKind::Paragraph {
             runs: norm_runs(runs),
+            align: None,
         },
-        BlockKind::Heading { level, runs } => BlockKind::Heading {
+        BlockKind::Heading { level, runs, .. } => BlockKind::Heading {
             level: *level,
             runs: norm_runs(runs),
+            align: None,
         },
         BlockKind::Quote { runs } => BlockKind::Quote {
             runs: norm_runs(runs),
@@ -90,6 +92,7 @@ fn round_trips_prose_with_marks_and_link() {
             BlockKind::Heading {
                 level: 2,
                 runs: vec![run("The Sheet", &[], None)],
+                align: None,
             },
             vec![],
         ),
@@ -103,6 +106,7 @@ fn round_trips_prose_with_marks_and_link() {
                     run(" then a ", &[], None),
                     run("link", &[], Some("https://example.com")),
                 ],
+                align: None,
             },
             vec![],
         ),
@@ -122,6 +126,7 @@ fn round_trips_bullet_and_ordered_lists() {
         blk(
             BlockKind::Paragraph {
                 runs: vec![run(t, &[], None)],
+                align: None,
             },
             vec![],
         )
@@ -201,7 +206,7 @@ fn empty_tree_becomes_a_single_empty_paragraph() {
     assert_eq!(out.blocks.len(), 1);
     assert!(matches!(
         out.blocks[0].kind,
-        BlockKind::Paragraph { ref runs } if runs.is_empty()
+        BlockKind::Paragraph { ref runs, .. } if runs.is_empty()
     ));
 }
 
@@ -212,10 +217,12 @@ fn bridge_output_is_schema_valid_for_every_kind() {
     let kinds = vec![
         BlockKind::Paragraph {
             runs: vec![run("p", &["bold", "italic", "code"], None)],
+            align: None,
         },
         BlockKind::Heading {
             level: 3,
             runs: vec![run("h", &[], None)],
+            align: None,
         },
         BlockKind::Quote {
             runs: vec![run("q", &[], None)],
@@ -252,11 +259,12 @@ fn unknown_marks_are_dropped_but_text_survives() {
     let tree = BlockTree::from_blocks(vec![blk(
         BlockKind::Paragraph {
             runs: vec![run("keep me", &["highlight", "bold"], None)],
+            align: None,
         },
         vec![],
     )]);
     let out = round_trip(&tree);
-    let BlockKind::Paragraph { runs } = &out.blocks[0].kind else {
+    let BlockKind::Paragraph { runs, .. } = &out.blocks[0].kind else {
         panic!("expected a paragraph");
     };
     assert_eq!(runs[0].text, "keep me");
@@ -272,11 +280,12 @@ fn markup_in_text_is_preserved_verbatim_never_interpreted() {
     let tree = BlockTree::from_blocks(vec![blk(
         BlockKind::Paragraph {
             runs: vec![run(payload, &[], None)],
+            align: None,
         },
         vec![],
     )]);
     let out = round_trip(&tree);
-    let BlockKind::Paragraph { runs } = &out.blocks[0].kind else {
+    let BlockKind::Paragraph { runs, .. } = &out.blocks[0].kind else {
         panic!("expected a paragraph");
     };
     assert_eq!(runs[0].text, payload);
@@ -306,7 +315,7 @@ fn hard_break_degrades_to_a_separator_not_a_word_merge() {
     );
     let doc = branch("doc", BTreeMap::new(), vec![para]);
     let tree = doc_to_block_tree(&doc);
-    let BlockKind::Paragraph { runs } = &tree.blocks[0].kind else {
+    let BlockKind::Paragraph { runs, .. } = &tree.blocks[0].kind else {
         panic!("expected a paragraph");
     };
     let joined: String = runs.iter().map(|r| r.text.as_str()).collect();
@@ -356,7 +365,7 @@ fn inline_image_mixed_with_text_splits_into_blocks() {
     assert_eq!(tree.blocks.len(), 3);
     assert!(matches!(
         &tree.blocks[0].kind,
-        BlockKind::Paragraph { runs } if runs.len() == 1 && runs[0].text == "Before "
+        BlockKind::Paragraph { runs, .. } if runs.len() == 1 && runs[0].text == "Before "
     ));
     let BlockKind::Image { media, alt, .. } = &tree.blocks[1].kind else {
         panic!(
@@ -368,7 +377,7 @@ fn inline_image_mixed_with_text_splits_into_blocks() {
     assert_eq!(alt, "a proof on paper");
     assert!(matches!(
         &tree.blocks[2].kind,
-        BlockKind::Paragraph { runs } if runs.len() == 1 && runs[0].text == " after"
+        BlockKind::Paragraph { runs, .. } if runs.len() == 1 && runs[0].text == " after"
     ));
 }
 
@@ -388,7 +397,7 @@ fn image_at_paragraph_edges_splits_cleanly() {
     assert!(matches!(t.blocks[0].kind, BlockKind::Image { .. }));
     assert!(matches!(
         &t.blocks[1].kind,
-        BlockKind::Paragraph { runs } if runs[0].text == "caption"
+        BlockKind::Paragraph { runs, .. } if runs[0].text == "caption"
     ));
 
     // Trailing image: `[text, image]` → Paragraph, Image.
@@ -404,7 +413,7 @@ fn image_at_paragraph_edges_splits_cleanly() {
     assert_eq!(t.blocks.len(), 2);
     assert!(matches!(
         &t.blocks[0].kind,
-        BlockKind::Paragraph { runs } if runs[0].text == "caption"
+        BlockKind::Paragraph { runs, .. } if runs[0].text == "caption"
     ));
     assert!(matches!(t.blocks[1].kind, BlockKind::Image { .. }));
 }
@@ -490,7 +499,7 @@ fn inline_image_in_a_heading_splits_out_too() {
     );
     let tree = doc_to_block_tree(&doc_of(vec![heading]));
     assert_eq!(tree.blocks.len(), 2);
-    let BlockKind::Heading { level, runs } = &tree.blocks[0].kind else {
+    let BlockKind::Heading { level, runs, .. } = &tree.blocks[0].kind else {
         panic!("expected a heading");
     };
     assert_eq!(*level, 2);
@@ -608,7 +617,7 @@ fn inline_image_survives_the_real_editor_round_trip() {
         .blocks
         .iter()
         .filter_map(|b| match &b.kind {
-            BlockKind::Paragraph { runs } => {
+            BlockKind::Paragraph { runs, .. } => {
                 Some(runs.iter().map(|r| r.text.clone()).collect::<String>())
             }
             _ => None,

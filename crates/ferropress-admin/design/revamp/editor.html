@@ -33,6 +33,10 @@
   <symbol id="i-list" viewBox="0 0 24 24"><path d="M9 6h11M9 12h11M9 18h11"/><circle cx="4.5" cy="6" r="1"/><circle cx="4.5" cy="12" r="1"/><circle cx="4.5" cy="18" r="1"/></symbol>
   <symbol id="i-olist" viewBox="0 0 24 24"><path d="M10 6h10M10 12h10M10 18h10M4 5h1.5v3M4 11.5h2l-2 2.5h2M4 17h2v3H4"/></symbol>
   <symbol id="i-quote" viewBox="0 0 24 24"><path d="M5 18c2-1 3-3 3-6H5V6h5v6c0 4-2 6-5 7zM14 18c2-1 3-3 3-6h-3V6h5v6c0 4-2 6-5 7z"/></symbol>
+  <symbol id="i-align-left" viewBox="0 0 24 24"><path d="M4 6h16M4 12h10M4 18h13"/></symbol>
+  <symbol id="i-align-center" viewBox="0 0 24 24"><path d="M4 6h16M7 12h10M5.5 18h13"/></symbol>
+  <symbol id="i-align-right" viewBox="0 0 24 24"><path d="M4 6h16M10 12h10M7 18h13"/></symbol>
+  <symbol id="i-align-justify" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></symbol>
   <symbol id="i-code" viewBox="0 0 24 24"><path d="m8 7-5 5 5 5M16 7l5 5-5 5"/></symbol>
   <symbol id="i-image" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="1"/><circle cx="9" cy="10" r="2"/><path d="m21 16-5-5-9 9"/></symbol>
   <symbol id="i-undo" viewBox="0 0 24 24"><path d="M9 14 4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/></symbol>
@@ -117,6 +121,14 @@
             <button class="tool" type="button" title="Strikethrough"><s>S</s></button>
             <button class="tool" type="button" title="Inline code"><svg><use href="#i-code"/></svg></button>
             <button class="tool" type="button" title="Link (Ctrl+K)" aria-pressed="true"><svg><use href="#i-link"/></svg></button>
+            <span class="tb__sep"></span>
+            <!-- Alignment of the paragraphs and headings in the selection. None pressed: the
+                 theme's own. Pressing the pressed one goes back to it. Disabled in a quote or
+                 code block, which keep the theme's. -->
+            <button class="tool" type="button" title="Align left" aria-pressed="false"><svg><use href="#i-align-left"/></svg></button>
+            <button class="tool" type="button" title="Align centre" aria-pressed="true"><svg><use href="#i-align-center"/></svg></button>
+            <button class="tool" type="button" title="Align right" aria-pressed="false"><svg><use href="#i-align-right"/></svg></button>
+            <button class="tool" type="button" title="Justify" aria-pressed="false"><svg><use href="#i-align-justify"/></svg></button>
             <span class="tb__sep"></span>
             <button class="tool" type="button" title="Bulleted list"><svg><use href="#i-list"/></svg></button>
             <button class="tool" type="button" title="Numbered list"><svg><use href="#i-olist"/></svg></button>

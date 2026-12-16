@@ -18,7 +18,7 @@ use std::collections::HashMap;
 use super::{
     BUTTON_ALIGNMENTS, Block, BlockKind, BlockTree, GALLERY_COLUMNS_RANGE, IMAGE_ALIGNMENTS,
     IMAGE_WIDTH_RANGE, LAYOUT_ALIGN, LAYOUT_CELLS_RANGE, LAYOUT_DEPTH_MAX, LAYOUT_JUSTIFY,
-    LAYOUT_STACK, SizeUse,
+    LAYOUT_STACK, SizeUse, TEXT_ALIGNMENTS,
 };
 use crate::error::{CoreError, Result};
 
@@ -42,6 +42,8 @@ impl BlockTree {
     /// - a `button`'s `label` is not blank, its `href` is non-empty and passes
     ///   [`crate::is_safe_href`], its `align` is one of [`BUTTON_ALIGNMENTS`], and it
     ///   has no children;
+    /// - a `paragraph`'s or `heading`'s `align`, when set, is one of
+    ///   [`TEXT_ALIGNMENTS`];
     /// - no two blocks anywhere in the tree share a `uid`.
     /// - a `form_field` or `form_submit` is refused: they belong only in a form's body,
     ///   which [`Self::validate_form_body`] checks; a `form_embed` names a form by a
@@ -339,9 +341,13 @@ impl Block {
                     return Err(invalid(path, W, "a button holds no children".to_owned()));
                 }
             }
-            BlockKind::Paragraph { .. }
-            | BlockKind::Heading { .. }
-            | BlockKind::Quote { .. }
+            BlockKind::Paragraph { align, .. } | BlockKind::Heading { align, .. } => {
+                if let Some(align) = align {
+                    let what = self.kind.type_name();
+                    one_of(path, what, "align", align, &TEXT_ALIGNMENTS)?;
+                }
+            }
+            BlockKind::Quote { .. }
             | BlockKind::List { .. }
             | BlockKind::Code { .. }
             | BlockKind::Embed { .. }

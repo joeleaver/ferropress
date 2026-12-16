@@ -8,7 +8,7 @@ fn all_text(out: &Converted) -> Vec<String> {
         .blocks
         .iter()
         .map(|b| match &b.kind {
-            BlockKind::Paragraph { runs } => text(runs),
+            BlockKind::Paragraph { runs, .. } => text(runs),
             other => format!("{other:?}"),
         })
         .collect()

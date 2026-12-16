@@ -253,6 +253,7 @@ mod tests {
             codes: codes.iter().copied().collect(),
             holds_layout: false,
             holds_button: false,
+            holds_text_align: false,
         }
     }
 

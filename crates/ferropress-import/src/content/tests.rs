@@ -13,6 +13,7 @@ mod forms;
 mod layout;
 mod nesting;
 mod pixels;
+mod text_align;
 mod version;
 
 const SAMPLE: &str = include_str!("../../tests/fixtures/sample.wxr");
@@ -153,7 +154,7 @@ fn block_editor_post_maps_block_by_block() {
     );
 
     // Paragraph: marks, rewritten links (a permalink and a `?p=` link), line break.
-    let BlockKind::Paragraph { runs } = &blocks[0].kind else {
+    let BlockKind::Paragraph { runs, .. } = &blocks[0].kind else {
         unreachable!()
     };
     assert_eq!(
@@ -201,7 +202,7 @@ fn block_editor_post_maps_block_by_block() {
     };
     assert_eq!(*columns, Some(2));
     assert_eq!(blocks[3].children.len(), 2);
-    let BlockKind::Paragraph { runs } = &blocks[4].kind else {
+    let BlockKind::Paragraph { runs, .. } = &blocks[4].kind else {
         unreachable!()
     };
     assert_eq!(text(runs), "Fellow travellers");
@@ -232,11 +233,11 @@ fn block_editor_post_maps_block_by_block() {
     );
 
     // The reusable block is inlined; the plugin block keeps its saved HTML's text.
-    let BlockKind::Paragraph { runs } = &blocks[10].kind else {
+    let BlockKind::Paragraph { runs, .. } = &blocks[10].kind else {
         unreachable!()
     };
     assert_eq!(text(runs), "Safe travels!");
-    let BlockKind::Paragraph { runs } = &blocks[11].kind else {
+    let BlockKind::Paragraph { runs, .. } = &blocks[11].kind else {
         unreachable!()
     };
     assert_eq!(text(runs), "Boxed words");
@@ -259,7 +260,7 @@ fn classic_post_follows_wpautop_and_expands_shortcodes() {
     let fx = Fixture::new();
     let out = fx.convert_item(12);
     let blocks = &out.tree.blocks;
-    let BlockKind::Paragraph { runs } = &blocks[0].kind else {
+    let BlockKind::Paragraph { runs, .. } = &blocks[0].kind else {
         panic!("{blocks:#?}")
     };
     assert_eq!(text(runs), "First paragraph with a line\nbreak and bold.");
@@ -295,12 +296,12 @@ fn classic_post_follows_wpautop_and_expands_shortcodes() {
     assert_eq!(href.as_deref(), Some("/media/aaaa0021"));
 
     // Table: one paragraph per row.
-    let BlockKind::Paragraph { runs } = &blocks[3].kind else {
+    let BlockKind::Paragraph { runs, .. } = &blocks[3].kind else {
         panic!("{blocks:#?}")
     };
     assert_eq!(text(runs), "Item | Count");
     assert!(runs[0].marks.contains(&"bold".to_owned()));
-    let BlockKind::Paragraph { runs } = &blocks[4].kind else {
+    let BlockKind::Paragraph { runs, .. } = &blocks[4].kind else {
         unreachable!()
     };
     assert_eq!(text(runs), "Socks | 3");
@@ -324,7 +325,7 @@ fn classic_post_follows_wpautop_and_expands_shortcodes() {
     let all_text: Vec<String> = blocks
         .iter()
         .filter_map(|b| match &b.kind {
-            BlockKind::Paragraph { runs } => Some(text(runs)),
+            BlockKind::Paragraph { runs, .. } => Some(text(runs)),
             _ => None,
         })
         .collect();
@@ -373,7 +374,7 @@ fn unresolved_media_is_reported_not_dropped() {
         r#"<p><img src="https://www.example.org/wp-content/uploads/2020/01/lost.jpg" alt="Lost"></p>"#,
         1,
     );
-    let BlockKind::Paragraph { runs } = &out.tree.blocks[0].kind else {
+    let BlockKind::Paragraph { runs, .. } = &out.tree.blocks[0].kind else {
         panic!()
     };
     assert_eq!(text(runs), "Lost");
@@ -398,7 +399,7 @@ fn unsafe_links_and_scripts_are_removed_with_a_report() {
         r#"<p><a href="javascript:alert(1)">click</a></p><script>alert(2)</script>"#,
         1,
     );
-    let BlockKind::Paragraph { runs } = &out.tree.blocks[0].kind else {
+    let BlockKind::Paragraph { runs, .. } = &out.tree.blocks[0].kind else {
         panic!()
     };
     assert_eq!(runs[0].href, None);
@@ -451,7 +452,7 @@ fn block_content_in_a_caption_follows_the_image() {
         "{:#?}",
         out.tree.blocks
     );
-    let BlockKind::Paragraph { runs } = &out.tree.blocks[1].kind else {
+    let BlockKind::Paragraph { runs, .. } = &out.tree.blocks[1].kind else {
         unreachable!()
     };
     assert_eq!(text(runs), "Cap");
@@ -470,7 +471,7 @@ fn a_figure_with_text_besides_its_images_keeps_the_text() {
         .blocks
         .iter()
         .filter_map(|b| match &b.kind {
-            BlockKind::Paragraph { runs } => Some(text(runs)),
+            BlockKind::Paragraph { runs, .. } => Some(text(runs)),
             _ => None,
         })
         .collect();
@@ -494,7 +495,7 @@ fn nested_tables_are_not_duplicated() {
         .blocks
         .iter()
         .filter_map(|b| match &b.kind {
-            BlockKind::Paragraph { runs } => Some(text(runs)),
+            BlockKind::Paragraph { runs, .. } => Some(text(runs)),
             _ => None,
         })
         .collect();
@@ -519,7 +520,7 @@ fn shortcodes_in_attributes_and_code_stay_as_written() {
         r#"<p><img alt="[gallery ids=5]" src="https://other.example.net/z.png"> after</p>"#,
         1,
     );
-    let BlockKind::Paragraph { runs } = &out.tree.blocks[0].kind else {
+    let BlockKind::Paragraph { runs, .. } = &out.tree.blocks[0].kind else {
         panic!()
     };
     assert_eq!(text(runs), "[gallery ids=5]");
@@ -527,7 +528,7 @@ fn shortcodes_in_attributes_and_code_stay_as_written() {
         runs[0].href.as_deref(),
         Some("https://other.example.net/z.png")
     );
-    let BlockKind::Paragraph { runs } = &out.tree.blocks[1].kind else {
+    let BlockKind::Paragraph { runs, .. } = &out.tree.blocks[1].kind else {
         panic!()
     };
     assert_eq!(text(runs), "after");
@@ -591,7 +592,7 @@ fn code_shortcodes_and_verse() {
         "<!-- wp:verse --><pre class=\"wp-block-verse\">Roses\nare red</pre><!-- /wp:verse -->",
         1,
     );
-    let BlockKind::Paragraph { runs } = &out.tree.blocks[0].kind else {
+    let BlockKind::Paragraph { runs, .. } = &out.tree.blocks[0].kind else {
         panic!()
     };
     assert_eq!(text(runs), "Roses\nare red");

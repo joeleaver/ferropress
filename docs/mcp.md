@@ -142,6 +142,10 @@ What Markdown has no words for goes through `block_tree` (a read's `markdown_omi
   out for the theme's default, and `new_window` (opens the link with `target="_blank"` and
   `rel="noopener"`) for `false`. Buttons side by side are a [layout](#layouts) of `auto`-sized
   cells, one button each. In Markdown a button reads as its link alone in a paragraph.
+- **A paragraph's or heading's alignment**: `"align": "left" | "center" | "right" | "justify"` on
+  a `paragraph` or `heading` block (`{"type": "heading", "level": 3, "runs": […], "align":
+  "center"}`). Left out, the theme decides. In Markdown the text reads as it is, without its
+  alignment.
 
 A line break inside a paragraph, heading, quote or caption is a `\n` in a run's `text` (`\` at the
 end of a line in Markdown). A tree that breaks a block's rules (an alignment not in the list, an

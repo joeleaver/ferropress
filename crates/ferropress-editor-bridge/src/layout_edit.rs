@@ -141,7 +141,7 @@ pub fn cell_content(blocks: Vec<Block>) -> Vec<Block> {
 }
 
 fn is_empty_paragraph(block: &Block) -> bool {
-    matches!(&block.kind, BlockKind::Paragraph { runs } if runs.iter().all(|r| r.text.is_empty()))
+    matches!(&block.kind, BlockKind::Paragraph { runs, .. } if runs.iter().all(|r| r.text.is_empty()))
         && block.children.is_empty()
 }
 

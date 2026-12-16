@@ -183,7 +183,7 @@ fn a_button_with_no_usable_link_is_kept_as_its_label() {
             codes(&out)
         );
         assert_eq!(kinds(&out.tree.blocks), ["p"], "{link}");
-        let BlockKind::Paragraph { runs } = &out.tree.blocks[0].kind else {
+        let BlockKind::Paragraph { runs, .. } = &out.tree.blocks[0].kind else {
             unreachable!()
         };
         assert_eq!(text(runs), "Soon");

@@ -44,7 +44,7 @@ pub(super) fn word_count(doc: &Node, figure: &impl Fn(&str) -> Option<Block>) ->
 /// in the editor's own count either.
 fn block_words(block: &Block) -> usize {
     let own = match &block.kind {
-        BlockKind::Paragraph { runs }
+        BlockKind::Paragraph { runs, .. }
         | BlockKind::Heading { runs, .. }
         | BlockKind::Quote { runs } => {
             count_words(&runs.iter().map(|r| r.text.as_str()).collect::<String>())
@@ -158,6 +158,7 @@ mod tests {
                         marks: Vec::new(),
                         href: None,
                     }],
+                    align: None,
                 },
                 Vec::new(),
             )

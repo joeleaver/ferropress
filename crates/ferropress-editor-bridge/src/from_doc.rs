@@ -1,11 +1,12 @@
 //! Editor `DocNode` → BlockTree: each starter-kit node as zero or more Ferropress
 //! blocks, splitting inline images out and dropping what has no representation.
 
+use ferropress_core::TEXT_ALIGNMENTS;
 use ferropress_core::block::{Block, BlockKind, InlineRun};
 use rinch_editor_core::serialize::{DocMark, DocNode, JsonAttr};
 use uuid::Uuid;
 
-use super::{SENTINEL_CUSTOM, SENTINEL_EMBED, SENTINEL_FORM};
+use super::{SENTINEL_CUSTOM, SENTINEL_EMBED, SENTINEL_FORM, TEXT_ALIGN_ATTR};
 use crate::figures::Figures;
 
 // ── DocNode → BlockTree ────────────────────────────────────────────────────────────
@@ -26,13 +27,21 @@ use crate::figures::Figures;
 /// doesn't hold never gets here: `editor_doc_to_block_tree` refuses that document.)
 pub(crate) fn blocks_from_node(node: &DocNode, figures: Option<&Figures>) -> Vec<Block> {
     match node.node_type.as_str() {
-        "paragraph" => split_inline_blocks(&node.content, |runs| BlockKind::Paragraph { runs }),
+        "paragraph" => {
+            let align = text_align(node);
+            split_inline_blocks(&node.content, move |runs| BlockKind::Paragraph {
+                runs,
+                align: align.clone(),
+            })
+        }
 
         "heading" => {
             let level = attr_int(node, "level").unwrap_or(1).clamp(1, 6) as u8;
+            let align = text_align(node);
             split_inline_blocks(&node.content, move |runs| BlockKind::Heading {
                 level,
                 runs,
+                align: align.clone(),
             })
         }
 
@@ -184,7 +193,10 @@ pub(crate) fn list_block(ordered: bool, list: &DocNode, figures: Option<&Figures
         // `to_doc` writes one.
         if item.content.is_empty() {
             children.push(new_block(
-                BlockKind::Paragraph { runs: Vec::new() },
+                BlockKind::Paragraph {
+                    runs: Vec::new(),
+                    align: None,
+                },
                 Vec::new(),
             ));
         }
@@ -383,6 +395,15 @@ pub(crate) fn attr_str(node: &DocNode, key: &str) -> String {
     match node.attrs.get(key) {
         Some(JsonAttr::Str(s)) => s.clone(),
         _ => String::new(),
+    }
+}
+
+/// A paragraph's or heading's `text_align`, when it is one Ferropress keeps
+/// ([`TEXT_ALIGNMENTS`]); anything else is the theme's default.
+fn text_align(node: &DocNode) -> Option<String> {
+    match node.attrs.get(TEXT_ALIGN_ATTR) {
+        Some(JsonAttr::Str(a)) if TEXT_ALIGNMENTS.contains(&a.as_str()) => Some(a.clone()),
+        _ => None,
     }
 }
 

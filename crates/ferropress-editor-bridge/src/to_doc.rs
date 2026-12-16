@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use ferropress_core::block::{Block, BlockKind, InlineRun};
 use rinch_editor_core::serialize::{DocMark, DocNode, JsonAttr};
 
-use super::{SENTINEL_CUSTOM, SENTINEL_EMBED, SENTINEL_FORM};
+use super::{SENTINEL_CUSTOM, SENTINEL_EMBED, SENTINEL_FORM, TEXT_ALIGN_ATTR};
 use crate::figures::Figures;
 
 // ── DocNode constructors ──────────────────────────────────────────────────────────
@@ -41,6 +41,18 @@ pub(crate) fn attrs1(key: &str, value: JsonAttr) -> BTreeMap<String, JsonAttr> {
     m
 }
 
+/// `attrs` with a paragraph's or heading's `align` as the editor's `text_align`, when
+/// it has one (unset is the theme's default in both).
+fn with_text_align(
+    mut attrs: BTreeMap<String, JsonAttr>,
+    align: &Option<String>,
+) -> BTreeMap<String, JsonAttr> {
+    if let Some(align) = align {
+        attrs.insert(TEXT_ALIGN_ATTR.to_owned(), JsonAttr::Str(align.clone()));
+    }
+    attrs
+}
+
 // ── BlockTree → DocNode ────────────────────────────────────────────────────────────
 
 /// `block` as the editor node(s) that stand for it.
@@ -60,13 +72,17 @@ pub(crate) fn block_to_doc(block: &Block, mut figures: Option<&mut Figures>) -> 
         return vec![embed];
     }
     let node = match &block.kind {
-        BlockKind::Paragraph { runs } => branch("paragraph", BTreeMap::new(), runs_to_inline(runs)),
+        BlockKind::Paragraph { runs, align } => branch(
+            "paragraph",
+            with_text_align(BTreeMap::new(), align),
+            runs_to_inline(runs),
+        ),
 
-        BlockKind::Heading { level, runs } => {
+        BlockKind::Heading { level, runs, align } => {
             let level = i64::from((*level).clamp(1, 6));
             branch(
                 "heading",
-                attrs1("level", JsonAttr::Int(level)),
+                with_text_align(attrs1("level", JsonAttr::Int(level)), align),
                 runs_to_inline(runs),
             )
         }

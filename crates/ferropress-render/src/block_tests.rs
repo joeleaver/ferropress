@@ -117,6 +117,7 @@ fn a_gallery_is_a_figure_of_figures_with_its_columns() {
             block(
                 BlockKind::Paragraph {
                     runs: vec![run("stray", &[], None)],
+                    align: None,
                 },
                 vec![],
             ),
@@ -168,11 +169,18 @@ fn a_line_break_is_br_after_escaping_in_every_prose_block() {
     let br = "a&lt;b<br>c<strong>d<br>e</strong>";
     assert_eq!(
         html(vec![
-            block(BlockKind::Paragraph { runs: runs() }, vec![]),
+            block(
+                BlockKind::Paragraph {
+                    runs: runs(),
+                    align: None
+                },
+                vec![]
+            ),
             block(
                 BlockKind::Heading {
                     level: 2,
-                    runs: runs()
+                    runs: runs(),
+                    align: None
                 },
                 vec![]
             ),
@@ -240,4 +248,31 @@ fn a_look_alike_host_stays_a_link() {
     let out = html(vec![embed("kindle", url)]);
     assert!(!out.contains("<iframe"), "{out}");
     assert!(out.contains(&format!("<a href=\"{url}\"")), "{out}");
+}
+
+#[test]
+fn a_paragraphs_or_headings_alignment_is_a_text_class() {
+    let p = |align: Option<&str>| {
+        block(
+            BlockKind::Paragraph {
+                runs: vec![run("Hi", &[], None)],
+                align: align.map(str::to_owned),
+            },
+            vec![],
+        )
+    };
+    let h = block(
+        BlockKind::Heading {
+            level: 3,
+            runs: vec![run("Cards", &[], None)],
+            align: Some("center".to_owned()),
+        },
+        vec![],
+    );
+    assert_eq!(
+        html(vec![p(None), p(Some("justify")), h]),
+        "<p>Hi</p><p class=\"fp-text-justify\">Hi</p><h3 class=\"fp-text-center\">Cards</h3>"
+    );
+    // A value core refuses is left out rather than written into the class.
+    assert_eq!(html(vec![p(Some("x\" onclick=\"y"))]), "<p>Hi</p>");
 }

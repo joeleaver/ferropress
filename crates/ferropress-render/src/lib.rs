@@ -143,7 +143,7 @@ mod tests {
     }
 
     fn para(runs: Vec<InlineRun>) -> BlockTree {
-        BlockTree::from_blocks(vec![block(BlockKind::Paragraph { runs })])
+        BlockTree::from_blocks(vec![block(BlockKind::Paragraph { runs, align: None })])
     }
 
     fn block(kind: BlockKind) -> Block {
@@ -158,6 +158,7 @@ mod tests {
     fn renders_paragraph_and_escapes_text() {
         let tree = BlockTree::from_blocks(vec![block(BlockKind::Paragraph {
             runs: vec![run("hello <b> & 'world'")],
+            align: None,
         })]);
         let html = render(&tree, RenderMode::Publish);
         // The angle brackets and ampersand must be escaped; the <p> wrapper is
@@ -173,6 +174,7 @@ mod tests {
         let tree = BlockTree::from_blocks(vec![block(BlockKind::Heading {
             level: 9, // out of range; renderer clamps into 1..=6
             runs: vec![run("Title")],
+            align: None,
         })]);
         let html = render(&tree, RenderMode::Publish);
         assert!(html.as_str().contains("<h6>Title</h6>"));
@@ -182,7 +184,10 @@ mod tests {
     fn renders_ordered_list_from_children() {
         let item = |t: &str| Block {
             uid: "li".to_owned(),
-            kind: BlockKind::Paragraph { runs: vec![run(t)] },
+            kind: BlockKind::Paragraph {
+                runs: vec![run(t)],
+                align: None,
+            },
             children: Vec::new(),
         };
         let list = Block {

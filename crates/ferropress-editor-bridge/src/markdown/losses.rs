@@ -232,8 +232,22 @@ fn describe(want: &Block, got: Option<&Block>) -> String {
                      plugin blocks and forms"
                 )
             }
-            (BlockKind::Paragraph { runs }, _) if runs.iter().all(|r| r.text.is_empty()) => {
+            (BlockKind::Paragraph { runs, .. }, _) if runs.iter().all(|r| r.text.is_empty()) => {
                 "an empty paragraph".to_owned()
+            }
+            (
+                BlockKind::Paragraph {
+                    align: Some(align), ..
+                }
+                | BlockKind::Heading {
+                    align: Some(align), ..
+                },
+                Some(other),
+            ) if kind_name(&want.kind) == kind_name(other) => {
+                format!(
+                    "the {} alignment `{align}` (Markdown has no alignment: the text is kept)",
+                    kind_name(&want.kind)
+                )
             }
             (
                 BlockKind::Paragraph { .. } | BlockKind::Heading { .. } | BlockKind::Quote { .. },
@@ -288,7 +302,7 @@ fn foreign_mark(kind: &BlockKind) -> Option<&str> {
 
 fn runs_of(kind: &BlockKind) -> Option<&[InlineRun]> {
     match kind {
-        BlockKind::Paragraph { runs }
+        BlockKind::Paragraph { runs, .. }
         | BlockKind::Heading { runs, .. }
         | BlockKind::Quote { runs } => Some(runs),
         _ => None,
@@ -321,13 +335,25 @@ fn kind_name(kind: &BlockKind) -> &'static str {
 /// under marks ([`normal_runs`]), a code block's empty language as none.
 fn same(a: &Block, b: &Block) -> bool {
     let kinds = match (&a.kind, &b.kind) {
-        (BlockKind::Paragraph { runs: x }, BlockKind::Paragraph { runs: y })
-        | (BlockKind::Quote { runs: x }, BlockKind::Quote { runs: y }) => {
+        (
+            BlockKind::Paragraph { runs: x, align: p },
+            BlockKind::Paragraph { runs: y, align: q },
+        ) => p == q && normal_runs(x) == normal_runs(y),
+        (BlockKind::Quote { runs: x }, BlockKind::Quote { runs: y }) => {
             normal_runs(x) == normal_runs(y)
         }
-        (BlockKind::Heading { level: l, runs: x }, BlockKind::Heading { level: m, runs: y }) => {
-            l == m && normal_runs(x) == normal_runs(y)
-        }
+        (
+            BlockKind::Heading {
+                level: l,
+                runs: x,
+                align: p,
+            },
+            BlockKind::Heading {
+                level: m,
+                runs: y,
+                align: q,
+            },
+        ) => l == m && p == q && normal_runs(x) == normal_runs(y),
         (
             BlockKind::Code {
                 language: l,

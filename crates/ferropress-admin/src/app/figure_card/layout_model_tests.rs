@@ -10,7 +10,7 @@ use super::*;
 
 fn text_block(kind: BlockKind, text: &str) -> Block {
     let mut kind = kind;
-    if let BlockKind::Paragraph { runs } | BlockKind::Heading { runs, .. } = &mut kind {
+    if let BlockKind::Paragraph { runs, .. } | BlockKind::Heading { runs, .. } = &mut kind {
         runs.push(InlineRun {
             text: text.to_owned(),
             marks: Vec::new(),
@@ -25,7 +25,13 @@ fn text_block(kind: BlockKind, text: &str) -> Block {
 }
 
 fn para(text: &str) -> Block {
-    text_block(BlockKind::Paragraph { runs: Vec::new() }, text)
+    text_block(
+        BlockKind::Paragraph {
+            runs: Vec::new(),
+            align: None,
+        },
+        text,
+    )
 }
 
 fn heading(text: &str) -> Block {
@@ -33,6 +39,7 @@ fn heading(text: &str) -> Block {
         BlockKind::Heading {
             level: 2,
             runs: Vec::new(),
+            align: None,
         },
         text,
     )

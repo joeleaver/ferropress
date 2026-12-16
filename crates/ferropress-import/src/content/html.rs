@@ -48,6 +48,9 @@ pub(crate) struct Flow<'s> {
     pub(crate) out: Vec<ferropress_core::Block>,
     pub(crate) runs: Runs,
     pub(crate) kind: TextKind,
+    /// The alignment the text in hand is under ([`super::text_align`]), which a
+    /// paragraph or heading made from it keeps.
+    pub(crate) align: Option<&'static str>,
     pub(crate) mode: Mode,
     /// Inside `<pre>`: text is shown as written.
     pub(crate) pre: bool,
@@ -60,6 +63,7 @@ impl<'s> Flow<'s> {
             out: Vec::new(),
             runs: Runs::default(),
             kind: TextKind::Paragraph,
+            align: None,
             mode,
             pre: false,
             codes,
@@ -67,9 +71,11 @@ impl<'s> Flow<'s> {
     }
 
     /// A fresh flow for a nested part (a list item, a caption), with this one's
-    /// mode and shortcodes.
+    /// mode, shortcodes and alignment (which its text inherits).
     pub(crate) fn nested(&self) -> Flow<'s> {
-        Flow::new(self.mode, self.codes)
+        let mut f = Flow::new(self.mode, self.codes);
+        f.align = self.align;
+        f
     }
 }
 
@@ -134,11 +140,24 @@ impl Converter<'_, '_> {
         mode: Mode,
         codes: &[Shortcode],
     ) -> Vec<ferropress_core::Block> {
+        self.html_blocks_aligned(html, mode, codes, None)
+    }
+
+    /// [`Self::html_blocks`], its text under `align` unless its markup says otherwise
+    /// (a block's alignment attribute).
+    pub(crate) fn html_blocks_aligned(
+        &mut self,
+        html: &str,
+        mode: Mode,
+        codes: &[Shortcode],
+        align: Option<&'static str>,
+    ) -> Vec<ferropress_core::Block> {
         let doc = match self.parse_html(html) {
             Parsed::Tree(doc) => doc,
             Parsed::Text(text) => return text,
         };
         let mut flow = Flow::new(mode, codes);
+        flow.align = align;
         self.block_children(*doc.root_element(), &mut flow);
         self.flush(&mut flow);
         flow.out
@@ -151,7 +170,11 @@ impl Converter<'_, '_> {
             return;
         }
         let kind = match f.kind {
-            TextKind::Heading(level) => BlockKind::Heading { level, runs },
+            TextKind::Heading(level) => BlockKind::Heading {
+                level,
+                runs,
+                align: f.align.map(str::to_owned),
+            },
             TextKind::Quote => BlockKind::Quote { runs },
             TextKind::Paragraph => {
                 // WordPress turns a URL alone on its line into an embed (classic
@@ -167,7 +190,10 @@ impl Converter<'_, '_> {
                         url: only.text.clone(),
                     }
                 } else {
-                    BlockKind::Paragraph { runs }
+                    BlockKind::Paragraph {
+                        runs,
+                        align: f.align.map(str::to_owned),
+                    }
                 }
             }
         };
@@ -189,7 +215,9 @@ impl Converter<'_, '_> {
                 self.flat_text(node, &Style::default(), f);
                 return;
             }
+            let outer = self.align_in(node, f);
             self.block_element(node, f);
+            self.align_out(outer, f);
             self.leave();
         } else {
             self.block_element(node, f);

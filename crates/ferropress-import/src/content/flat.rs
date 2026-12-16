@@ -169,7 +169,7 @@ pub(crate) fn paragraphs(html: &str, mut wp_comment: impl FnMut(&str) -> bool) -
     let flush = |runs: &mut Runs, out: &mut Vec<Block>| {
         let runs = runs.take();
         if !runs.is_empty() {
-            out.push(super::block(BlockKind::Paragraph { runs }));
+            out.push(super::block(BlockKind::Paragraph { runs, align: None }));
         }
     };
     for piece in pieces(html).into_iter().chain([Piece::Split]) {

@@ -76,6 +76,10 @@ h1 { font-size: clamp(1.9rem, 4vw, 2.6rem); line-height: 1.15; margin: 0 0 0.5re
 .fp-gallery[data-columns="7"] { --fp-columns: 7; }
 .fp-gallery[data-columns="8"] { --fp-columns: 8; }
 /* Buttons: a link drawn as a button; the wrap carries its alignment. */
+.body .fp-text-left { text-align: left; }
+.body .fp-text-center { text-align: center; }
+.body .fp-text-right { text-align: right; }
+.body .fp-text-justify { text-align: justify; }
 .body .fp-button-wrap { margin: 1.5rem 0; }
 .body .fp-button-center { text-align: center; }
 .body .fp-button-right { text-align: right; }

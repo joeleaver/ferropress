@@ -92,5 +92,7 @@ fn a_quick_draft_is_a_titled_draft_with_its_body_as_paragraphs() {
     assert!(req.terms.is_none() && req.new_terms.is_none() && req.publish_date.is_none());
     let tree = BlockTree::from_json_value(req.block_tree).expect("a valid block tree");
     assert_eq!(tree.blocks.len(), 2);
-    assert!(matches!(&tree.blocks[1].kind, BlockKind::Paragraph { runs } if runs[0].text == "Two"));
+    assert!(
+        matches!(&tree.blocks[1].kind, BlockKind::Paragraph { runs, .. } if runs[0].text == "Two")
+    );
 }

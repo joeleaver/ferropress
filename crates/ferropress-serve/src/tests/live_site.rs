@@ -249,6 +249,7 @@ pub(super) fn paragraph(text: &str) -> Value {
                 marks: Vec::new(),
                 href: None,
             }],
+            align: None,
         },
         children: Vec::new(),
     }]);

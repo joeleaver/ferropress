@@ -152,7 +152,7 @@ fn a_form_shortcode_in_a_comment_is_only_text() {
     };
     let out = convert_classic("I tried [contact-form] but nothing shows.", &ctx);
     assert_eq!(codes(&out), ["shortcode_kept_as_text"]);
-    let BlockKind::Paragraph { runs } = &out.tree.blocks[0].kind else {
+    let BlockKind::Paragraph { runs, .. } = &out.tree.blocks[0].kind else {
         panic!("a paragraph")
     };
     assert_eq!(text(runs), "I tried [contact-form] but nothing shows.");
@@ -162,7 +162,7 @@ fn a_form_shortcode_in_a_comment_is_only_text() {
         &ctx,
     );
     assert_eq!(codes(&out), ["shortcode_dropped", "shortcode_dropped"]);
-    let BlockKind::Paragraph { runs } = &out.tree.blocks[0].kind else {
+    let BlockKind::Paragraph { runs, .. } = &out.tree.blocks[0].kind else {
         panic!("a paragraph")
     };
     assert_eq!(text(runs), "See and inner words.");

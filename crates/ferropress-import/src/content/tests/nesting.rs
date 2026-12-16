@@ -20,7 +20,7 @@ fn words(blocks: &[Block]) -> String {
     let mut out = Vec::new();
     for b in blocks {
         match &b.kind {
-            BlockKind::Paragraph { runs }
+            BlockKind::Paragraph { runs, .. }
             | BlockKind::Heading { runs, .. }
             | BlockKind::Quote { runs } => out.push(text(runs)),
             BlockKind::Code { source, .. } => out.push(source.clone()),
@@ -37,7 +37,7 @@ fn runs(blocks: &[Block]) -> Vec<InlineRun> {
     blocks
         .iter()
         .flat_map(|b| match &b.kind {
-            BlockKind::Paragraph { runs } => runs.clone(),
+            BlockKind::Paragraph { runs, .. } => runs.clone(),
             _ => runs(&b.children),
         })
         .collect()
@@ -214,7 +214,7 @@ fn past_the_limit_text_is_kept_in_order_as_paragraphs() {
         .blocks
         .iter()
         .map(|b| match &b.kind {
-            BlockKind::Paragraph { runs } => text(runs),
+            BlockKind::Paragraph { runs, .. } => text(runs),
             other => panic!("not a paragraph: {other:?}"),
         })
         .collect();

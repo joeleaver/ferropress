@@ -49,6 +49,7 @@ pub(super) fn probe_body() -> String {
                     marks: Vec::new(),
                     href: None,
                 }],
+                align: None,
             },
             Vec::new(),
         )

@@ -36,6 +36,7 @@ mod posts;
 mod preview;
 mod redirects;
 mod terms;
+mod text_align;
 mod themes;
 /// Images and fonts over MCP: base64 both ways, refusals, export.
 mod themes_assets;

@@ -498,12 +498,13 @@ custom menu link (`nav.<location>[].href`) is sent as the author wrote it.
 | Layout | `<div class="fp-layout" data-stack="narrow">` holding its cells, each a `<div class="fp-cell">` holding the cell's blocks (layouts included). See [Layouts](#layouts) below. |
 | Spacer | `<div class="fp-spacer" aria-hidden="true" style="--fp-spacer-height:40px"></div>`: empty space. A spacer's `height` is required, so the `style` is always there for a valid tree. |
 | Button | `<div class="fp-button-wrap fp-button-center"><a class="fp-button" href="/contact">Book a call</a></div>`: a link drawn as a button. `fp-button-*` is one of `left`, `center`, `right`, or absent for the theme's default (the start of the line). A button that opens a new window adds `target="_blank" rel="noopener"` to its `<a>`. Buttons side by side are a layout of `auto` cells, one button each. |
+| Text alignment | `<p class="fp-text-center">`, `<h3 class="fp-text-justify">`: a paragraph or heading the author aligned. `fp-text-*` is one of `left`, `center`, `right`, `justify`; with no class, the theme decides. (`fp-text-*`, not `fp-align-*`, which places images.) |
 | Line break | `<br>` inside a paragraph, heading, quote or caption. |
 | Embed | `<div class="fp-embed" data-provider="youtube">` holding a link to the embedded page (`<a href rel="noopener">`, its URL as the text). A Kindle Instant Preview card is its frame instead: `<div class="fp-embed fp-embed-frame" data-provider="kindle">` holding an `<iframe width="336" height="550" style="max-width:100%;border:0" sandbox="allow-scripts allow-same-origin allow-popups" loading="lazy" title="Kindle Instant Preview">` of `https://read.amazon.com/kp/card?asin=…`. Any embed whose URL is such a card shows this way, whatever provider it was saved with (`data-provider` is then `kindle`). |
 
 The example theme's `assets/css/site.css` styles all of them: floats for `left`/`right`, a full-width
-image for `wide`/`full`, a grid whose column count follows `data-columns`, a filled button, and the
-layouts below.
+image for `wide`/`full`, a grid whose column count follows `data-columns`, a filled button, the
+text alignments, and the layouts below.
 
 An unstyled button is still a working link, so the [contract check](#checking-a-theme-against-the-contract)
 doesn't require a `.fp-button` rule: a theme written before buttons keeps passing, and its buttons
@@ -520,6 +521,18 @@ read as plain links until it styles them. The example theme's rules, to start fr
 .body a.fp-button:hover, .body a.fp-button:focus-visible { filter: brightness(1.15); }
 .body .fp-cell > .fp-button-wrap { margin: 0; }
 ```
+
+Text alignment needs a rule for each value, which the example theme has:
+
+```css
+.body .fp-text-left { text-align: left; }
+.body .fp-text-center { text-align: center; }
+.body .fp-text-right { text-align: right; }
+.body .fp-text-justify { text-align: justify; }
+```
+
+The contract check doesn't require them either: in a theme without them, aligned text shows at
+the theme's own alignment.
 
 ### Responsive images
 
