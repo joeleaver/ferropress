@@ -14,6 +14,8 @@
 use serde::Serialize;
 use serde_json::{Map, Value};
 
+use ferropress_core::typography::TEXTURIZE_SETTING_KEY;
+
 use crate::analytics::Analytics;
 use crate::settings::DEFAULT_THEME;
 
@@ -75,6 +77,11 @@ pub struct SiteSettings {
     /// and also what a stored id that fails its provider's format reads as. Core adds the
     /// provider's snippet to every public page's head from it; templates don't see it.
     pub analytics: Option<Analytics>,
+    /// `formatting.texturize`: show quotes, apostrophes and dashes curled, as WordPress's
+    /// `wptexturize` shows them. It changes the text pages are baked with, never what is
+    /// stored, so turning it on or off rebuilds every cached page. Off by default; a site
+    /// imported from WordPress is switched on once (`ferropress_core::typography`).
+    pub texturize: bool,
 }
 
 impl SiteSettings {
@@ -143,6 +150,7 @@ impl SiteSettings {
             // serve layer fills it. See the field doc.
             logo_url: None,
             analytics: Analytics::from_values(values),
+            texturize: boolean(TEXTURIZE_SETTING_KEY, false),
         }
     }
 
@@ -187,6 +195,7 @@ mod tests {
         assert_eq!(s.title, "");
         assert_eq!(s.title_or_default(), "Ferropress");
         assert_eq!(s.theme, "letterpress");
+        assert!(!s.texturize, "text is shown as typed by default");
     }
 
     #[test]
@@ -205,6 +214,7 @@ mod tests {
         m.insert("reading.posts_per_page".into(), json!(5));
         m.insert("reading.search_engine_visible".into(), json!(false));
         m.insert("site.timezone".into(), json!("Europe/London"));
+        m.insert(TEXTURIZE_SETTING_KEY.into(), json!(true));
 
         let s = SiteSettings::from_values(&m);
         assert_eq!(s.title, "The Composing Room");
@@ -213,6 +223,7 @@ mod tests {
         assert_eq!(s.posts_per_page, 5);
         assert!(!s.search_engine_visible);
         assert_eq!(s.timezone, "Europe/London");
+        assert!(s.texturize);
     }
 
     #[test]

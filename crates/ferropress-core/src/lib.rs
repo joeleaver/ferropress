@@ -54,6 +54,7 @@ pub mod theme_audit;
 pub mod theme_conflict_markers;
 pub mod theme_editor;
 pub mod txn;
+pub mod typography;
 pub mod url;
 pub mod users;
 pub mod value;

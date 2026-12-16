@@ -9,7 +9,7 @@
 
 use ferropress_core::{Block, BlockKind, InlineRun, TEXT_ALIGNMENTS};
 
-use crate::{CustomBlockRenderer, Html, RenderMode};
+use crate::{CustomBlockRenderer, Html, RenderMode, Typography};
 
 /// A paragraph's or heading's alignment as its class attribute (`fp-text-center`), or
 /// nothing for the theme's default. Only a value core allows becomes a class, so an
@@ -42,24 +42,31 @@ pub(crate) fn style_class(block: &Block) -> String {
 /// resolved through `custom` (see [`CustomBlockRenderer`]); all other blocks are
 /// pure.
 ///
+/// `typography` says how the text an author wrote is shown: the inline text of a
+/// paragraph, heading, quote, image caption and button label. A code block's source,
+/// an embed's URL and a plugin block's own output are always shown as they are, as
+/// WordPress shows a shortcode's output and an embed (see [`crate::texturize`]).
+///
 /// FERROPRESS-RENDER-DISPATCH — the one and only `BlockKind -> HTML` match.
-pub fn render_block(block: &Block, mode: RenderMode, custom: &dyn CustomBlockRenderer) -> Html {
+pub fn render_block(
+    block: &Block,
+    mode: RenderMode,
+    custom: &dyn CustomBlockRenderer,
+    typography: Typography,
+) -> Html {
+    let text = |runs: &[InlineRun]| typography.html(&render_runs(runs));
     let html = match &block.kind {
         BlockKind::Paragraph { runs, align } => {
-            format!("<p{}>{}</p>", text_align(align), render_runs(runs))
+            format!("<p{}>{}</p>", text_align(align), text(runs))
         }
 
         BlockKind::Heading { level, runs, align } => {
             let lvl = (*level).clamp(1, 6);
-            format!(
-                "<h{lvl}{}>{}</h{lvl}>",
-                text_align(align),
-                render_runs(runs)
-            )
+            format!("<h{lvl}{}>{}</h{lvl}>", text_align(align), text(runs))
         }
 
         BlockKind::Quote { runs } => {
-            format!("<blockquote>{}</blockquote>", render_runs(runs))
+            format!("<blockquote>{}</blockquote>", text(runs))
         }
 
         BlockKind::List { ordered } => {
@@ -67,7 +74,7 @@ pub fn render_block(block: &Block, mode: RenderMode, custom: &dyn CustomBlockRen
             let mut items = String::new();
             for child in &block.children {
                 items.push_str("<li>");
-                items.push_str(render_block(child, mode, custom).as_str());
+                items.push_str(render_block(child, mode, custom, typography).as_str());
                 items.push_str("</li>");
             }
             format!("<{tag}>{items}</{tag}>")
@@ -83,7 +90,7 @@ pub fn render_block(block: &Block, mode: RenderMode, custom: &dyn CustomBlockRen
         } => render_image(
             media,
             alt,
-            caption,
+            (!caption.is_empty()).then(|| text(caption)),
             align.as_deref(),
             href.as_deref(),
             *width,
@@ -98,7 +105,7 @@ pub fn render_block(block: &Block, mode: RenderMode, custom: &dyn CustomBlockRen
             let mut items = String::new();
             for child in &block.children {
                 if matches!(child.kind, BlockKind::Image { .. }) {
-                    items.push_str(render_block(child, mode, custom).as_str());
+                    items.push_str(render_block(child, mode, custom, typography).as_str());
                 }
             }
             if items.is_empty() {
@@ -115,11 +122,11 @@ pub fn render_block(block: &Block, mode: RenderMode, custom: &dyn CustomBlockRen
 
         BlockKind::Separator {} => "<hr>".to_owned(),
 
-        BlockKind::Layout { .. } => crate::layout::layout(block, mode, custom),
+        BlockKind::Layout { .. } => crate::layout::layout(block, mode, custom, typography),
 
         // A cell is drawn by its layout; one outside a layout (refused on save) is
         // just its content.
-        BlockKind::Cell { .. } => crate::layout::content(block, mode, custom),
+        BlockKind::Cell { .. } => crate::layout::content(block, mode, custom, typography),
 
         BlockKind::Spacer { height } => crate::layout::spacer(height),
 
@@ -129,7 +136,7 @@ pub fn render_block(block: &Block, mode: RenderMode, custom: &dyn CustomBlockRen
             align,
             new_window,
         } => render_button(
-            label,
+            &typography.html(&html_escape::encode_text(label)),
             href,
             align.as_deref(),
             *new_window,
@@ -238,14 +245,15 @@ fn is_renderable_href(href: &str) -> bool {
 }
 
 /// An image block as a `<figure class="fp-image …">`: the `<img>` (wrapped in an
-/// `<a>` when it links somewhere), then its `<figcaption>`. Every optional part is
+/// `<a>` when it links somewhere), then its `<figcaption>` (`caption`, already
+/// rendered, or `None` for none). Every optional part is
 /// left out when absent, and a value the renderer can't trust — an alignment it
 /// doesn't know, an unsafe link, a width out of range (all refused on save by
 /// `BlockTree::validate`, so only a hand-stored tree has one) — is left out too.
 fn render_image(
     media: &str,
     alt: &str,
-    caption: &[InlineRun],
+    caption: Option<String>,
     align: Option<&str>,
     href: Option<&str>,
     width: Option<u32>,
@@ -280,11 +288,9 @@ fn render_image(
             Some(a) => format!("fp-image fp-align-{a}"),
             None => "fp-image".to_owned(),
         };
-    let caption = if caption.is_empty() {
-        String::new()
-    } else {
-        format!("<figcaption>{}</figcaption>", render_runs(caption))
-    };
+    let caption = caption
+        .map(|c| format!("<figcaption>{c}</figcaption>"))
+        .unwrap_or_default();
     format!("<figure class=\"{class}{style}\">{img}{caption}</figure>")
 }
 
@@ -293,7 +299,8 @@ fn render_image(
 /// fixed list, never the stored string), the link opens a new window when asked
 /// (`target="_blank"`, `rel="noopener"`). A link the renderer can't trust (refused on
 /// save, so only a hand-stored tree has one) leaves the label as inert text in a
-/// `<span class="fp-button">`, never an `<a>`; a blank label renders nothing.
+/// `<span class="fp-button">`, never an `<a>`; a blank label renders nothing. `label`
+/// is the label's HTML, escaped and shown as the render's typography says.
 fn render_button(
     label: &str,
     href: &str,
@@ -309,7 +316,6 @@ fn render_button(
             Some(a) => format!("fp-button-wrap fp-button-{a}"),
             None => "fp-button-wrap".to_owned(),
         };
-    let text = html_escape::encode_text(label);
     let inner = if is_renderable_href(href) {
         let href = html_escape::encode_double_quoted_attribute(href);
         let target = if new_window {
@@ -317,9 +323,9 @@ fn render_button(
         } else {
             ""
         };
-        format!("<a class=\"fp-button\" href=\"{href}\"{target}>{text}</a>")
+        format!("<a class=\"fp-button\" href=\"{href}\"{target}>{label}</a>")
     } else {
-        format!("<span class=\"fp-button\">{text}</span>")
+        format!("<span class=\"fp-button\">{label}</span>")
     };
     format!("<div class=\"{class}{style}\">{inner}</div>")
 }

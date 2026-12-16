@@ -17,6 +17,7 @@ fn item(title: &str, slug: &str, uuid: &str) -> CachedFeedItem {
         uuid: uuid.to_owned(),
         excerpt: "An excerpt.".to_owned(),
         content: "<p>Body.</p>".to_owned(),
+        body_format: crate::content::BODY_FORMAT,
         published_at: Some(1_700_000_000_000),
         updated_at: Some(1_700_000_500_000),
         author_id: None,

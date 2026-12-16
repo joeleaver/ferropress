@@ -110,7 +110,7 @@ pub async fn serve_path(
     }
 
     // 2. Miss: build the envelope, populate the cache (write-through), compose.
-    match build_page(store, custom, path).await {
+    match build_page(store, custom, typography(chrome.settings), path).await {
         Ok(Some(page)) => {
             match serde_json::to_vec(&page) {
                 Ok(bytes) => {

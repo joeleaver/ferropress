@@ -16,4 +16,5 @@ pub mod redirects;
 pub mod seed;
 pub mod txn;
 pub mod txn_links;
+pub mod typography;
 pub mod vector;

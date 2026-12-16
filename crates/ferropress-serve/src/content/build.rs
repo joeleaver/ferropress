@@ -4,11 +4,13 @@ use super::*;
 
 /// Build the [`CachedPage`] envelope for a permalink, or `None` if no PUBLISHED
 /// entity backs its slug. Resolves the entity, renders + media-rewrites its body,
-/// and gathers its metadata (author, featured image, SEO). `pub(crate)` so the
-/// regen loop caches the envelope it produces.
+/// and gathers its metadata (author, featured image, SEO). The body is baked with
+/// `typography` (the site's [`typography`]). `pub(crate)` so the regen loop caches the
+/// envelope it produces.
 pub(crate) async fn build_page(
     store: &Arc<dyn RhypeStore>,
     custom: &dyn CustomBlockRenderer,
+    typography: Typography,
     path: &str,
 ) -> Result<Option<CachedPage>, CoreError> {
     let slug = slug_from_path(path);
@@ -17,7 +19,15 @@ pub(crate) async fn build_page(
         None => return Ok(None),
     };
     Ok(Some(
-        cached_page_from_object(store, custom, RenderMode::Publish, type_name, &object).await?,
+        cached_page_from_object(
+            store,
+            custom,
+            RenderMode::Publish,
+            typography,
+            type_name,
+            &object,
+        )
+        .await?,
     ))
 }
 
@@ -43,7 +53,7 @@ pub(crate) async fn build_archive(
         return Ok(None);
     }
 
-    let rows = to_cached_home_posts(store, &published, &links, custom).await;
+    let rows = to_cached_home_posts(store, &published, &links, custom, typography(settings)).await;
 
     Ok(Some(CachedTermArchive {
         term_id,
@@ -55,8 +65,9 @@ pub(crate) async fn build_archive(
 
 /// Render `object` into a [`CachedPage`] envelope: the block body (media-rewritten)
 /// plus the metadata the chrome needs. The block dispatch is solely
-/// `ferropress_render::render_with` (the one-shared-renderer invariant); `custom`
-/// resolves plugin blocks.
+/// `ferropress_render::render_shown` (the one-shared-renderer invariant); `custom`
+/// resolves plugin blocks, and `typography` says whether the body's text is curled. The
+/// title and excerpt are kept as stored: the compose step curls them, from the live setting.
 ///
 /// `mode` is threaded straight to the renderer. The public serve/regen paths pass
 /// [`RenderMode::Publish`]; the authenticated draft preview passes
@@ -68,6 +79,7 @@ pub(crate) async fn cached_page_from_object(
     store: &Arc<dyn RhypeStore>,
     custom: &dyn CustomBlockRenderer,
     mode: RenderMode,
+    typography: Typography,
     type_name: &'static str,
     obj: &Object,
 ) -> Result<CachedPage, CoreError> {
@@ -86,7 +98,7 @@ pub(crate) async fn cached_page_from_object(
     // Render the block body, then rewrite `data-media-id` placeholders into real
     // media `src`s and `srcset`s — the serve layer's job, not the pure renderer's. This
     // runs pre-cache so cached envelopes always carry final URLs.
-    let body = render_body_responsive(store, &tree, mode, custom).await;
+    let body = render_body_responsive(store, &tree, mode, custom, typography).await;
     let summary = tree_summary(&tree);
 
     let is_post = type_name == POST_TYPE;
@@ -160,9 +172,15 @@ pub(crate) async fn build_front(
                 if page > 1 {
                     return Ok(None); // a static front never paginates
                 }
-                let cached =
-                    cached_page_from_object(store, custom, RenderMode::Publish, PAGE_TYPE, &obj)
-                        .await?;
+                let cached = cached_page_from_object(
+                    store,
+                    custom,
+                    RenderMode::Publish,
+                    typography(settings),
+                    PAGE_TYPE,
+                    &obj,
+                )
+                .await?;
                 return Ok(Some(CachedFront::Static(Box::new(cached))));
             }
             // Unpublished target -> galley fallback (must never surface publicly).
@@ -204,7 +222,7 @@ pub(super) async fn build_galley(
         return Ok(None);
     }
 
-    let rows = to_cached_home_posts(store, &published, &links, custom).await;
+    let rows = to_cached_home_posts(store, &published, &links, custom, typography(settings)).await;
     Ok(Some((rows, total)))
 }
 
@@ -214,7 +232,8 @@ pub(super) async fn build_galley(
 /// excerpt and the head of its body's plain text ([`summary_head`]), from which the compose
 /// step derives the excerpt at the theme's length; its `body` is the published render with its
 /// media rewritten as [`render_body_responsive`] does for the permalink (the rows' images
-/// looked up together).
+/// looked up together), baked with `typography`; the title and excerpts stay as stored, for
+/// the compose step to curl from the live setting.
 ///
 /// A row whose block tree is missing or does not parse gets an empty summary and body (logged)
 /// rather than failing the listing: one bad row must not take down every page it appears on.
@@ -224,13 +243,16 @@ pub(super) async fn to_cached_home_posts(
     posts: &[Object],
     links: &RowLinks,
     custom: &dyn CustomBlockRenderer,
+    typography: Typography,
 ) -> Vec<CachedHomePost> {
     let trees: Vec<Option<BlockTree>> = posts.iter().map(listing_tree).collect();
     let raw_bodies: Vec<String> = trees
         .iter()
         .map(|tree| {
             tree.as_ref()
-                .map(|tree| render_with(tree, RenderMode::Publish, custom).into_string())
+                .map(|tree| {
+                    render_shown(tree, RenderMode::Publish, custom, typography).into_string()
+                })
                 .unwrap_or_default()
         })
         .collect();

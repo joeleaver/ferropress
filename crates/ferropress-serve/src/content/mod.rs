@@ -41,7 +41,7 @@ use ferropress_core::{
     BlockTree, Compare, FilterSpec, MEDIA_TYPE, Object, PAGE_TYPE, POST_TYPE, Seo, Status,
     TERM_TYPE, encode_path, is_media_token, media_srcset, media_url, variant_source,
 };
-use ferropress_render::{CustomBlockRenderer, RenderMode, render_with};
+use ferropress_render::{CustomBlockRenderer, RenderMode, Typography, render_shown};
 use ferropress_render_form::SiteSettings;
 use ferropress_theme::{ThemeEngine, ThemeError};
 use serde::{Deserialize, Serialize};
@@ -312,7 +312,7 @@ pub async fn resolve_path(
         return front_page(store, theme, custom, chrome, ListingAt::PostsPage, 1).await;
     }
 
-    match build_page(store, custom, path).await {
+    match build_page(store, custom, typography(chrome.settings), path).await {
         Ok(Some(page)) => match compose_single(theme, chrome, &page, false, None, Some(path)).await
         {
             Ok(html) => Resolved::Found(html),

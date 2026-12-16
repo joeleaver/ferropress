@@ -51,7 +51,7 @@ use ferropress_core::error::CoreError;
 use ferropress_core::ports::BlobKey;
 use ferropress_core::store::RhypeStore;
 use ferropress_core::value::Value;
-use ferropress_render::{CustomBlockRenderer, RenderMode};
+use ferropress_render::{CustomBlockRenderer, RenderMode, Typography};
 use ferropress_render_form::SiteSettings;
 use serde::{Deserialize, Serialize};
 
@@ -134,6 +134,10 @@ pub(crate) struct CachedFeedItem {
     /// The rendered, media-rewritten HTML body — carries site-RELATIVE `src`/`href` (absolutized
     /// live). Goes into `<content:encoded>` / `<content type="html">`, entity-escaped as text.
     pub content: String,
+    /// [`BODY_FORMAT`](content::BODY_FORMAT) when [`Self::content`] was baked; any other value,
+    /// or none, fails the envelope, which is rebuilt.
+    #[serde(deserialize_with = "content::current_body_format")]
+    pub body_format: u32,
     /// Publish instant (epoch millis, UTC) → RSS `<pubDate>` / Atom `<published>`. Optional: a
     /// CLI-seeded post carries no `published_at`.
     pub published_at: Option<i64>,
@@ -180,17 +184,25 @@ pub(crate) async fn build_feed(
     let (objects, links, _total) =
         content::recent_published_posts(store, 0, settings.feed_items as usize).await?;
     Ok(CachedFeed {
-        items: items_from_posts(&objects, &links.authors, custom),
+        items: items_from_posts(
+            &objects,
+            &links.authors,
+            custom,
+            content::typography(settings),
+        ),
     })
 }
 
 /// Project published posts (newest first) and their positionally aligned author links into
 /// feed items — the one item-shaping rule the site feed and every term feed share. A post with
 /// no block tree, or one that does not parse (logged), is skipped: there is nothing to syndicate.
+/// Bodies are baked with `typography`; titles and excerpts stay as stored, for
+/// [`post_entries`] to curl from the live setting.
 pub(crate) fn items_from_posts(
     objects: &[ferropress_core::Object],
     authors: &[Vec<ferropress_core::value::ObjectId>],
     custom: &dyn CustomBlockRenderer,
+    typography: Typography,
 ) -> Vec<CachedFeedItem> {
     let mut items = Vec::with_capacity(objects.len());
     for (obj, author_ids) in objects.iter().zip(authors.iter()) {
@@ -213,7 +225,8 @@ pub(crate) fn items_from_posts(
             slug: content::str_field(obj, "slug"),
             uuid: content::str_field(obj, "uuid"),
             excerpt: content::str_field(obj, "excerpt"),
-            content: content::render_body(&tree, RenderMode::Publish, custom),
+            content: content::render_body(&tree, RenderMode::Publish, custom, typography),
+            body_format: content::BODY_FORMAT,
             published_at: obj.get("published_at").and_then(Value::as_datetime),
             updated_at: obj.get("updated_at").and_then(Value::as_datetime),
             author_id: author_ids.first().map(|id| id.0),
@@ -451,25 +464,27 @@ fn site_channel(
     }
 }
 
-/// A post feed's entries: each item's permalink, id and byline, composed live.
-fn post_entries<'a>(
-    items: &'a [CachedFeedItem],
-    authors: &'a AuthorDirectory,
+/// A post feed's entries: each item's permalink, id and byline, composed live, and its title
+/// and summary shown with `typography`.
+fn post_entries(
+    items: &[CachedFeedItem],
+    authors: &AuthorDirectory,
     base: &str,
-) -> Vec<Entry<'a>> {
+    typography: Typography,
+) -> Vec<Entry> {
     items
         .iter()
         .map(|item| {
             let (id, id_is_permalink) = item_id(item, base);
             Entry {
-                title: item.title.clone(),
+                title: typography.text(&item.title),
                 link: abs_url(base, &item_path(item)),
                 id,
                 id_is_permalink,
                 published: item.published_at,
                 updated: item.updated_at,
                 author: author_name(item, authors).map(str::to_owned),
-                summary: &item.excerpt,
+                summary: typography.text(&item.excerpt),
                 content: absolutize_root_relative(&item.content, base),
             }
         })
@@ -484,7 +499,10 @@ fn compose_rss(
     base: &str,
 ) -> String {
     let channel = site_channel(settings, feed, base, FeedFormat::Rss);
-    doc::rss(&channel, &post_entries(&feed.items, authors, base))
+    doc::rss(
+        &channel,
+        &post_entries(&feed.items, authors, base, content::typography(settings)),
+    )
 }
 
 /// Compose the site's Atom 1.0 document from the cached envelope, live.
@@ -495,7 +513,10 @@ fn compose_atom(
     base: &str,
 ) -> String {
     let channel = site_channel(settings, feed, base, FeedFormat::Atom);
-    doc::atom(&channel, &post_entries(&feed.items, authors, base))
+    doc::atom(
+        &channel,
+        &post_entries(&feed.items, authors, base, content::typography(settings)),
+    )
 }
 
 #[cfg(test)]

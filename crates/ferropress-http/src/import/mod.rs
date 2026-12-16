@@ -26,6 +26,7 @@ mod progress;
 mod redirects;
 mod stop;
 mod terms;
+mod typography;
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
@@ -358,6 +359,8 @@ pub async fn apply<M: MediaSource>(
             report_skipped_types(&mut run);
         }
     }
+    // Even a cancelled run may have imported content, so this follows the steps either way.
+    typography::run(&mut run).await?;
     let stopped_in = run.halted.load(Relaxed).then_some(now);
     if let Some(step) = stopped_in {
         report_stop(&mut run, step);

@@ -292,6 +292,7 @@ mod term_archives;
 mod terms;
 mod theme_gate;
 mod theme_gate_host;
+mod typography;
 mod widgets;
 mod widgets_live;
 

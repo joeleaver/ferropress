@@ -137,6 +137,16 @@ impl ServeEngine {
         self.cache.evict_prefix(&prefix, commit).await
     }
 
+    /// Evict the WHOLE prerender cache at commit `commit` (one floor over [`CACHE_PREFIX`]):
+    /// for a change every baked body depends on, the typography setting (bodies are baked
+    /// with their quotes curled or as typed). Pages rebuild lazily, from the settings the
+    /// loop has just refreshed.
+    pub(super) async fn evict_everything(&self, commit: u64) -> CoreResult<()> {
+        self.cache
+            .evict_prefix(&BlobKey(CACHE_PREFIX.to_owned()), commit)
+            .await
+    }
+
     /// Evict every cached page whose block tree bakes a [`Custom`](ferropress_core::BlockKind::Custom)
     /// block owned by `plugin_id` — the fan-OUT invalidation for a plugin-config change.
     ///

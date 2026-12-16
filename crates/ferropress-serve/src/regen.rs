@@ -300,6 +300,12 @@ impl ServeEngine {
                 self.evict_pages_using_plugin(&plugin_id, change.version)
                     .await?;
             }
+            // The typography setting is baked into every body (pages, listing rows, feeds),
+            // so a change of it evicts the whole cache; the snapshot it rebuilds from was
+            // refreshed above.
+            if setting_reshapes_typography(change) {
+                self.evict_everything(change.version).await?;
+            }
             return Ok(());
         }
 
@@ -633,6 +639,21 @@ fn setting_reshapes_feed(change: &Change) -> bool {
         .and_then(|v| v.as_str())
     {
         Some(key) => key == "reading.feed_items",
+        None => true,
+    }
+}
+
+/// Whether a `Setting` change altered the typography setting
+/// ([`TEXTURIZE_SETTING_KEY`](ferropress_core::typography::TEXTURIZE_SETTING_KEY)), which every
+/// cached body is baked with. Fails OPEN on an absent key, like [`setting_reshapes_feed`].
+fn setting_reshapes_typography(change: &Change) -> bool {
+    match change
+        .fields
+        .as_ref()
+        .and_then(|f| f.get("key"))
+        .and_then(|v| v.as_str())
+    {
+        Some(key) => key == ferropress_core::typography::TEXTURIZE_SETTING_KEY,
         None => true,
     }
 }

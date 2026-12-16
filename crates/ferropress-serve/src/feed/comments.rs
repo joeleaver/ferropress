@@ -121,7 +121,7 @@ pub async fn serve_comments_feed(
             .max()
             .unwrap_or(0),
     };
-    let entries: Vec<Entry<'_>> = feed
+    let entries: Vec<Entry> = feed
         .items
         .iter()
         .map(|item| {
@@ -150,7 +150,7 @@ pub async fn serve_comments_feed(
                 published: item.created_at,
                 updated: item.created_at,
                 author: Some(author),
-                summary: "",
+                summary: String::new(),
                 content: comment_html(&item.body),
             }
         })

@@ -19,7 +19,7 @@ use ferropress_core::value::TypeName;
 use ferropress_core::{PAGE_TYPE, POST_TYPE};
 use ferropress_store_conformance::cases::{
     bootstrap, crud, feed, filter, form_usage, links, media_usage, origin, ports, publish,
-    redirects, seed, txn, txn_links, vector,
+    redirects, seed, txn, txn_links, typography, vector,
 };
 use ferropress_store_conformance::server::RhypedbServer;
 use ferropress_store_conformance::{fields, next_event, s};
@@ -59,6 +59,9 @@ shared_cases!(
     bootstrap::claim_left_beside_a_user_is_dropped,
     bootstrap::emptied_store_bootstraps_a_new_username,
     publish::backfill_dates_only_undated_published_rows,
+    typography::wordpress_import_turns_curling_on_once,
+    typography::a_stored_typography_setting_is_left_alone,
+    typography::a_site_not_from_wordpress_stays_unset,
     redirects::backfill_rewrites_decoded_redirect_rows_once,
     redirects::backfill_moves_a_row_waiting_on_another_old_row,
     links::to_many_links_and_traversal,

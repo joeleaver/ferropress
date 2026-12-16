@@ -65,7 +65,7 @@ pub async fn put(
     analytics::check(&current, &mut clean)?;
 
     let entries: Vec<(String, JsonValue)> = clean.into_iter().collect();
-    save_settings(state, &entries, str::to_owned).await?;
+    save_settings(state, &entries, &schema.defaults(), str::to_owned).await?;
 
     let values = read_values(state).await?;
     build_settings_dto(state, schema, values).await
