@@ -11,6 +11,7 @@ use ferropress_core::publish::backfill_published_at;
 use ferropress_core::redirects::backfill_escaped_paths;
 use ferropress_core::seed::{Provisioned, SeedOutcome, provision_defaults};
 use ferropress_core::store::RhypeStore;
+use ferropress_core::typography::{Defaulted, curl_for_wordpress_import};
 use ferropress_core::{ContentReader, ContentWriter, PluginSettingsReader};
 use ferropress_plugin_host::PluginHost;
 use ferropress_store_embedded::EmbeddedStore;
@@ -122,7 +123,9 @@ pub fn with_plugin_capabilities(host: PluginHost, selected: &SelectedStore) -> P
 /// `published_at` (see `ferropress_core::publish`) and writes nothing once
 /// every such row is dated; then the redirect-path backfill, which rewrites a
 /// redirect stored before the escaped path form in that form (see
-/// `ferropress_core::redirects`) and writes nothing once every row is.
+/// `ferropress_core::redirects`) and writes nothing once every row is; then the
+/// typography default, which turns curled quotes on for a site with a WordPress import
+/// and no stored choice (see `ferropress_core::typography`).
 pub async fn seed_on_start(store: &dyn RhypeStore) -> Result<()> {
     provision_taxonomies(store).await?;
     let report = backfill_published_at(store)
@@ -155,6 +158,14 @@ pub async fn seed_on_start(store: &dyn RhypeStore) -> Result<()> {
             "redirects left in the decoded path form: another redirect already has their \
              source (they are still served; delete the duplicate under Redirects)"
         );
+    }
+    // A site imported from WordPress before the typography setting existed shows its
+    // quotes curled, as the importer now turns on for a new import.
+    let curled = curl_for_wordpress_import(store)
+        .await
+        .context("defaulting typography for a WordPress-imported site")?;
+    if curled == Defaulted::TurnedOn {
+        tracing::info!("curling quotes and dashes, as WordPress showed them, on an imported site");
     }
     Ok(())
 }
