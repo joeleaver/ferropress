@@ -202,8 +202,9 @@ pub struct Rejection {
     pub field: Option<String>,
 }
 
-/// The outcome of a failed post/page save or create. Kept apart from [`ApiError`]
-/// because only these four calls carry a field the editor can highlight.
+/// The outcome of a failed save or create whose refusal can name a field: the editor's
+/// post/page saves and the site settings Save. Kept apart from [`ApiError`] because only
+/// these calls carry a field the screen can mark.
 #[derive(Debug, Clone, PartialEq)]
 pub enum SaveError {
     /// 401 — the session is no longer valid; the caller should re-authenticate.

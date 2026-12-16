@@ -14,6 +14,7 @@
 use serde::Serialize;
 use serde_json::{Map, Value};
 
+use crate::analytics::Analytics;
 use crate::settings::DEFAULT_THEME;
 
 /// The default date pattern when none is stored, or when "Custom" is selected
@@ -70,6 +71,10 @@ pub struct SiteSettings {
     /// leaves it `None`; the serve layer ([`ferropress_serve::load_site_settings`])
     /// fills it after resolving the id. The theme reads it directly for the masthead.
     pub logo_url: Option<String>,
+    /// The site's analytics (`analytics.provider` + `analytics.id`), or `None`: the default,
+    /// and also what a stored id that fails its provider's format reads as. Core adds the
+    /// provider's snippet to every public page's head from it; templates don't see it.
+    pub analytics: Option<Analytics>,
 }
 
 impl SiteSettings {
@@ -137,6 +142,7 @@ impl SiteSettings {
             // Not projectable from the values map (a store lookup on the id); the
             // serve layer fills it. See the field doc.
             logo_url: None,
+            analytics: Analytics::from_values(values),
         }
     }
 

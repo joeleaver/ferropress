@@ -28,10 +28,12 @@ use ferropress_render_form::{FormSchema, SettingRefs};
 use super::reports::Reports;
 use super::{AuthCtx, Load, View, api, focus_field};
 use bound::{BoundForm, Endpoint, SaveRequest, can_reset, can_save, save_request};
+use field_error::FieldError;
 
 pub(super) use view::settings_view;
 
 mod bound;
+mod field_error;
 mod outcome;
 #[cfg(test)]
 mod tests;
@@ -82,6 +84,9 @@ pub(super) struct SettingsScreen {
     /// The host media picker handed to the form (see `app`).
     on_pick_media: Signal<OnPickMedia>,
     notice: Signal<String>,
+    /// The setting a refused Save named (`field`) and the server's reason: shown under that
+    /// field ([`field_error`]) until the next Save or load.
+    field_error: Signal<Option<FieldError>>,
     toast: Signal<bool>,
     view: Signal<View>,
     /// Where an answer goes once its form is no longer on screen.
@@ -141,6 +146,7 @@ impl SettingsScreen {
             refs: Signal::new(SettingRefs::default()),
             on_pick_media,
             notice,
+            field_error: Signal::new(None),
             toast,
             view,
             reports,
@@ -203,6 +209,7 @@ impl SettingsScreen {
         } = self;
         opened.update(|n| *n += 1);
         let this_load = opened.get();
+        self.field_error.set(None);
         load.set(Load::Loading);
         self.bind(None);
         announce.set(String::new());
@@ -256,7 +263,9 @@ impl SettingsScreen {
             refs,
             saving,
             target,
+            schema,
             notice,
+            field_error,
             toast,
             reports,
             auth,
@@ -279,20 +288,24 @@ impl SettingsScreen {
         let form_load = opened.get();
         let subject = outcome::subject(&target.get());
         notice.set(String::new());
+        field_error.set(None);
         announce.set(String::new());
         saving.set(true);
         spawn_local(async move {
-            // `theme_saved` is the theme's `saved` list (None for the site and plugins).
+            // `theme_saved` is the theme's `saved` list (None for the site and plugins). Only
+            // the site settings name the field a refusal is about.
             let result = match &endpoint {
                 Endpoint::Site => api::put_settings(snapshot).await.map(|dto| (dto, None)),
                 Endpoint::Plugin(id) => api::put_plugin_settings(id, snapshot)
                     .await
-                    .map(|dto| (dto, None)),
+                    .map(|dto| (dto, None))
+                    .map_err(field_error::unattributed),
                 Endpoint::Theme => {
                     let edits = theme_model::edits(&baseline, &snapshot);
                     api::put_theme_settings(edits, Vec::new())
                         .await
                         .map(|dto| (dto.settings, Some(dto.saved)))
+                        .map_err(field_error::unattributed)
                 }
             };
             saving.set(false);
@@ -302,9 +315,9 @@ impl SettingsScreen {
             if !self.on_screen(form_load) {
                 match result {
                     Ok(_) => reports.done(outcome::saved(&subject)),
-                    Err(api::ApiError::Unauthorized) => auth.session_expired(),
-                    Err(api::ApiError::Message(e)) => {
-                        reports.failed(outcome::not_saved(&subject, &e))
+                    Err(api::SaveError::Unauthorized) => auth.session_expired(),
+                    Err(api::SaveError::Rejected(r)) => {
+                        reports.failed(outcome::not_saved(&subject, &r.message))
                     }
                 }
                 return;
@@ -325,8 +338,11 @@ impl SettingsScreen {
                     TimeoutFuture::new(1600).await;
                     toast.set(false);
                 }
-                Err(api::ApiError::Unauthorized) => auth.session_expired(),
-                Err(api::ApiError::Message(e)) => notice.set(e),
+                Err(api::SaveError::Unauthorized) => auth.session_expired(),
+                Err(api::SaveError::Rejected(r)) => {
+                    field_error.set(FieldError::of(&r));
+                    notice.set(schema.with(|s| field_error::notice(s.as_ref(), &r)));
+                }
             }
         });
     }

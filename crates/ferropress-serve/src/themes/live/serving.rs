@@ -9,6 +9,7 @@ use ferropress_render::CustomBlockRenderer;
 use ferropress_theme::{ThemeEngine, ThemeError};
 
 use super::failures::FailureLog;
+use crate::analytics::with_analytics;
 use crate::cache::RenderTicket;
 use crate::content::{
     Chrome, ResolveError, Resolved, not_found_fallback, render_theme_not_found, serve_path,
@@ -60,10 +61,28 @@ impl Serving {
         self.fallback.as_ref().map(|f| f.revision)
     }
 
-    /// [`serve_path`] with the live engine, falling back for a template fault (see
-    /// [`ThemeError::is_template_fault`]). If the fallback fails too, its error is the
-    /// result, as a live failure is without one.
+    /// The public page at `path`: [`serve_path`] with the live engine, falling back for a
+    /// template fault (see [`ThemeError::is_template_fault`]), with the site's analytics
+    /// snippet in the head of a page found ([`crate::analytics`]). If the fallback fails
+    /// too, its error is the result, as a live failure is without one.
     pub async fn serve_path(
+        &self,
+        store: &Arc<dyn RhypeStore>,
+        cache: &RenderTicket,
+        custom: &dyn CustomBlockRenderer,
+        chrome: &Chrome<'_>,
+        path: &str,
+    ) -> Resolved {
+        match self.serve_themed(store, cache, custom, chrome, path).await {
+            Resolved::Found(html) => {
+                Resolved::Found(with_analytics(html, chrome.settings.analytics.as_ref()))
+            }
+            other => other,
+        }
+    }
+
+    /// [`serve_path`](Self::serve_path) before the analytics snippet is added.
+    async fn serve_themed(
         &self,
         store: &Arc<dyn RhypeStore>,
         cache: &RenderTicket,
@@ -85,8 +104,15 @@ impl Serving {
 
     /// The themed not-found page for `path`: the live theme's `404.html`, the fallback's if
     /// the live one has a template fault, and core's own not-found document when the theme
-    /// ships none or neither renders.
+    /// ships none or neither renders; with the site's analytics snippet in its head, as
+    /// every public page has ([`crate::analytics`]).
     pub async fn render_not_found(&self, chrome: &Chrome<'_>, path: &str) -> String {
+        let html = self.themed_not_found(chrome, path).await;
+        with_analytics(html, chrome.settings.analytics.as_ref())
+    }
+
+    /// [`render_not_found`](Self::render_not_found) before the analytics snippet is added.
+    async fn themed_not_found(&self, chrome: &Chrome<'_>, path: &str) -> String {
         match render_theme_not_found(&self.live, chrome, path).await {
             None => not_found_fallback(chrome.settings),
             Some(Ok(html)) => html,

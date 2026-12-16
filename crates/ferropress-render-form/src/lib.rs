@@ -17,12 +17,14 @@
 //! `ferropress-render` (the one block->HTML dispatch); the difference is only that
 //! form UI is interactive, so its renderer needs rinch and must be excluded.
 
+pub mod analytics;
 mod catalog;
 mod refs;
 mod schema;
 mod settings;
 mod site_settings;
 
+pub use analytics::{Analytics, AnalyticsId, AnalyticsProvider};
 pub use catalog::{NoPlugins, PluginCatalog, PluginDescriptor};
 pub use refs::{EntityOption, MediaRef, SettingRefs};
 pub use schema::{

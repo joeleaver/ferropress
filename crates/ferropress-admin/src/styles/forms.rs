@@ -83,6 +83,12 @@ pub(super) const FORMS_CSS: &str = r#"
 .setstate__reset:hover { color: var(--minium); }
 .setstate__reset:focus-visible { outline: 2px solid var(--minium); outline-offset: 2px; border-radius: 2px; }
 .setstate__reset:disabled { color: var(--steel-2); cursor: default; text-decoration: none; }
+/* Why a site-settings Save was refused, under the field the server named. */
+.seterr {
+  grid-column: 2; margin: .15rem 0 0; padding-left: .6rem; max-width: 34rem;
+  border-left: 2px solid var(--minium); font-size: .82rem; line-height: 1.45;
+  color: var(--minium-deep); font-weight: 600;
+}
 
 /* MediaPicker widget — a proof thumbnail + Choose/Replace/Remove (mirrors the
    editor's featured control at a larger size). */
@@ -134,6 +140,6 @@ pub(super) const FORMS_CSS: &str = r#"
 @media (max-width: 640px) {
   .setrow { grid-template-columns: minmax(0, 1fr); gap: .3rem; }
   .setrow__label, .setrow__value { padding-top: 0; }
-  .setrow__help, .setstate { grid-column: 1; }
+  .setrow__help, .setstate, .seterr { grid-column: 1; }
 }
 "#;

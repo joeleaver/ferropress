@@ -233,3 +233,43 @@ async fn the_posts_page_is_set_and_refused_over_mcp_as_in_the_admin() {
         assert!(answer.to_string().contains(says), "{answer}");
     }
 }
+
+/// MCP parity for analytics: `update_settings` sets the provider and id as the settings
+/// screen does, saves the id canonical, and refuses one in the wrong format on its field.
+#[tokio::test]
+async fn analytics_is_set_and_refused_over_mcp_as_in_the_admin() {
+    let dir = tempfile::tempdir().unwrap();
+    let (store, state) = boot(dir.path());
+    let admin = token_for(&store, "root", "administrator").await;
+
+    let saved = ok(
+        &state,
+        &admin,
+        "update_settings",
+        json!({ "values": { "analytics.provider": "ga4", "analytics.id": "g-abc123" } }),
+    )
+    .await;
+    assert_eq!(saved["values"]["analytics.provider"], "ga4");
+    assert_eq!(saved["values"]["analytics.id"], "G-ABC123");
+
+    let (is_error, answer) = call(
+        &state,
+        &admin,
+        "update_settings",
+        json!({ "values": { "analytics.id": "UA-1234-5" } }),
+    )
+    .await;
+    assert!(is_error, "{answer}");
+    assert_eq!(answer["error"], "invalid_input", "{answer}");
+    assert_eq!(answer["field"], "analytics.id", "{answer}");
+    assert!(answer.to_string().contains("G-ABC123XYZ9"), "{answer}");
+
+    let off = ok(
+        &state,
+        &admin,
+        "update_settings",
+        json!({ "values": { "analytics.provider": "none" } }),
+    )
+    .await;
+    assert_eq!(off["values"]["analytics.provider"], "none");
+}

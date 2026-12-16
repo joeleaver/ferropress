@@ -5,7 +5,7 @@ use web_sys::RequestCredentials;
 
 use gloo_net::http::Request;
 
-use super::{ApiError, NETWORK_ERROR, classify};
+use super::{ApiError, NETWORK_ERROR, SaveError, classify, send_save};
 
 /// `GET`/`PUT /admin/api/settings` response: the declarative schema (rendered by
 /// `ferropress-form-view`) + the current `key -> value` map. `FormSchema` is the
@@ -46,25 +46,17 @@ pub async fn get_settings() -> Result<SettingsDto, ApiError> {
 }
 
 /// `PUT /admin/api/settings` — persist edited values; returns the fresh schema +
-/// values. On a validation failure the server's `{ error }` message is surfaced
-/// verbatim; a 401 routes back to login.
+/// values. A refusal carries the server's `{ error }` message verbatim and the setting
+/// key it names (`field`, e.g. `analytics.id`), so the form can mark that field; a 401
+/// routes back to login.
 pub async fn put_settings(
     values: serde_json::Map<String, serde_json::Value>,
-) -> Result<SettingsDto, ApiError> {
-    let built = Request::put("/admin/api/settings")
-        .credentials(RequestCredentials::SameOrigin)
-        .json(&PutSettingsBody { values });
-    let req = built.map_err(|e| ApiError::Message(e.to_string()))?;
-    let resp = req
-        .send()
-        .await
-        .map_err(|_| ApiError::Message(NETWORK_ERROR.to_owned()))?;
-    if !resp.ok() {
-        return Err(classify(resp).await);
-    }
-    resp.json::<SettingsDto>()
-        .await
-        .map_err(|e| ApiError::Message(e.to_string()))
+) -> Result<SettingsDto, SaveError> {
+    send_save(
+        Request::put("/admin/api/settings"),
+        &PutSettingsBody { values },
+    )
+    .await
 }
 
 // ── plugin config ────────────────────────────────────────────────────────────────
