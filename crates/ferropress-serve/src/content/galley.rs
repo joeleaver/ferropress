@@ -162,7 +162,8 @@ pub(super) async fn compose_galley(
         ListingAt::PostsPage => listing_href(base, page),
     };
     let heading = posts_page.map_or("", |p| p.title);
-    let mut page_title = page_title(heading, chrome.settings);
+    let shown_heading = typography(chrome.settings).text(heading);
+    let mut page_title = page_title(&shown_heading, chrome.settings);
     if page > 1 {
         page_title = format!("{page_title} — Page {page}");
     }
@@ -203,7 +204,7 @@ pub(super) async fn compose_galley(
         widgets: chrome.widget_areas(),
         archive: None,
         posts_page: posts_page.map(|p| PostsPageCtx {
-            title: p.title.to_owned(),
+            title: shown_heading.clone(),
             url: encode_path(p.href),
         }),
         pager,

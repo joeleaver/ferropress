@@ -30,7 +30,17 @@ pub async fn render_preview(
     obj: &Object,
 ) -> Resolved {
     let label = status_label(obj);
-    match cached_page_from_object(store, custom, RenderMode::Preview, type_name, obj).await {
+    let typography = typography(chrome.settings);
+    match cached_page_from_object(
+        store,
+        custom,
+        RenderMode::Preview,
+        typography,
+        type_name,
+        obj,
+    )
+    .await
+    {
         // A preview shows the real theme's nav (composed from the live menus + index), but no
         // item is ever "current": a draft has no public URL, so `current_path` is `None`.
         Ok(page) => match compose_single(theme, chrome, &page, false, Some(&label), None).await {
@@ -117,8 +127,11 @@ pub(super) async fn compose_single(
         page.featured.as_ref().map(|f| f.url.as_str()),
     );
 
+    // The title as the page shows it (its heading and the document `<title>`); the meta tags
+    // keep it as typed, as attribute values do everywhere.
+    let shown_title = typography(chrome.settings).text(&page.title);
     let ctx = SingleCtx {
-        page_title: page_title(&page.title, chrome.settings),
+        page_title: page_title(&shown_title, chrome.settings),
         page_description: description,
         canonical,
         meta,
@@ -130,7 +143,7 @@ pub(super) async fn compose_single(
             .compose(chrome.index, chrome.taxonomies, current_path),
         features: chrome.features,
         widgets: chrome.widget_areas(),
-        title: &page.title,
+        title: &shown_title,
         dateline,
         kicker: None,
         author,
@@ -183,12 +196,18 @@ pub(super) fn post_summaries(
     rows: &[CachedHomePost],
 ) -> Vec<PostSummary> {
     let excerpt_chars = excerpt_chars_of(theme);
+    let typography = typography(chrome.settings);
     rows.iter()
         .map(|p| PostSummary {
-            title: p.title.clone(),
+            title: typography.text(&p.title),
             // Baked decoded (`/{slug}`), sent encoded.
             url: encode_path(&p.url),
-            excerpt: listing_excerpt(&p.own_excerpt, &p.summary_head, excerpt_chars),
+            // Cut first, then curled, as WordPress trims an excerpt before it texturizes it.
+            excerpt: typography.text(&listing_excerpt(
+                &p.own_excerpt,
+                &p.summary_head,
+                excerpt_chars,
+            )),
             body: p.body.clone(),
             dateline: p.published_at.map(|ms| {
                 datefmt::format_datetime(

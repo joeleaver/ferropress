@@ -28,7 +28,7 @@ pub(super) struct Channel {
 }
 
 /// One item / entry, composed live.
-pub(super) struct Entry<'a> {
+pub(super) struct Entry {
     pub title: String,
     pub link: String,
     pub id: String,
@@ -38,13 +38,13 @@ pub(super) struct Entry<'a> {
     pub updated: Option<i64>,
     pub author: Option<String>,
     /// A plain-text summary; omitted when blank.
-    pub summary: &'a str,
+    pub summary: String,
     /// The HTML body, its URLs already absolute.
     pub content: String,
 }
 
 /// The RSS 2.0 document.
-pub(super) fn rss(channel: &Channel, entries: &[Entry<'_>]) -> String {
+pub(super) fn rss(channel: &Channel, entries: &[Entry]) -> String {
     let mut s = String::with_capacity(1024 + entries.len() * 512);
     s.push_str("<?xml version=\"1.0\" encoding=\"utf-8\"?>\n");
     s.push_str(
@@ -91,7 +91,7 @@ xmlns:atom=\"http://www.w3.org/2005/Atom\">\n",
         if !entry.summary.trim().is_empty() {
             s.push_str(&format!(
                 "<description>{}</description>\n",
-                xml_escape(entry.summary)
+                xml_escape(&entry.summary)
             ));
         }
         s.push_str(&format!(
@@ -106,7 +106,7 @@ xmlns:atom=\"http://www.w3.org/2005/Atom\">\n",
 }
 
 /// The Atom 1.0 (RFC 4287) document.
-pub(super) fn atom(channel: &Channel, entries: &[Entry<'_>]) -> String {
+pub(super) fn atom(channel: &Channel, entries: &[Entry]) -> String {
     // Feed-level <updated> is REQUIRED; the channel's instant is never absent (epoch fallback).
     let updated = rfc3339(channel.updated).unwrap_or_else(|| "1970-01-01T00:00:00Z".to_owned());
 
@@ -162,7 +162,7 @@ pub(super) fn atom(channel: &Channel, entries: &[Entry<'_>]) -> String {
         if !entry.summary.trim().is_empty() {
             s.push_str(&format!(
                 "<summary>{}</summary>\n",
-                xml_escape(entry.summary)
+                xml_escape(&entry.summary)
             ));
         }
         s.push_str(&format!(

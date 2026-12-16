@@ -2,22 +2,30 @@
 
 use super::*;
 
+/// How the site shows its text ([`SiteSettings::texturize`]): what bodies are baked with, and
+/// what the compose step shows titles and excerpts with. A change of it rebuilds every cached
+/// page (the regen loop's typography gate), since the bodies it baked no longer match.
+pub(crate) fn typography(settings: &SiteSettings) -> Typography {
+    Typography::texturized_if(settings.texturize)
+}
+
 /// Render a block tree to its final, media-rewritten HTML body, without `srcset`s: the
 /// syndication feed's body ([`crate::feed::build_feed`]). A feed reader resolves an
 /// image's `src` against the feed's link, but not every one resolves a `srcset`, and a
 /// reader shows one picture at one size anyway, so the feed lists only the original.
 ///
 /// The same two steps as [`render_body_responsive`] (block dispatch solely through
-/// [`render_with`], then [`rewrite_media_srcs`]), so the one-shared-renderer invariant holds
+/// [`render_shown`], then [`rewrite_media_srcs`]), so the one-shared-renderer invariant holds
 /// for every surface that bakes body HTML. `mode` threads to the renderer (the feed always
-/// publishes).
+/// publishes), and so does `typography` (the site's [`typography`] setting).
 pub(crate) fn render_body(
     tree: &BlockTree,
     mode: RenderMode,
     custom: &dyn CustomBlockRenderer,
+    typography: Typography,
 ) -> String {
     rewrite_media_srcs(
-        render_with(tree, mode, custom).as_str(),
+        render_shown(tree, mode, custom, typography).as_str(),
         &MediaSizes::default(),
     )
 }
@@ -32,8 +40,9 @@ pub(crate) async fn render_body_responsive(
     tree: &BlockTree,
     mode: RenderMode,
     custom: &dyn CustomBlockRenderer,
+    typography: Typography,
 ) -> String {
-    let raw = render_with(tree, mode, custom).into_string();
+    let raw = render_shown(tree, mode, custom, typography).into_string();
     let sizes = MediaSizes::of_bodies(store, [raw.as_str()]).await;
     rewrite_media_srcs(&raw, &sizes)
 }

@@ -525,12 +525,19 @@ impl ServeEngine {
     /// regenerated envelope byte-for-byte identical to an on-demand [`serve_path`]
     /// render of the same path. `Ok(None)` (unpublished/absent) is the signal
     /// `regen_loop` turns into a cache eviction. Chrome is composed later, live,
-    /// from the current settings — so the envelope is settings-independent.
+    /// from the current settings. The one setting the envelope does depend on is the
+    /// typography its body is baked with ([`content::typography`]), read from the current
+    /// settings here; a change of it evicts every envelope (the regen loop's typography gate).
     pub(crate) async fn build_page(
         &self,
         page: &OutputPage,
     ) -> ferropress_core::error::Result<Option<content::CachedPage>> {
-        content::build_page(&self.store, self.custom.as_ref(), &page.path).await
+        let typography = self
+            .settings
+            .as_ref()
+            .map(|settings| content::typography(&settings.current()))
+            .unwrap_or_default();
+        content::build_page(&self.store, self.custom.as_ref(), typography, &page.path).await
     }
 }
 

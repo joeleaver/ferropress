@@ -57,7 +57,12 @@ pub async fn serve_term_feed(
             .await?;
             let built = CachedTermFeed {
                 term_id,
-                items: items_from_posts(&objects, &links.authors, custom),
+                items: items_from_posts(
+                    &objects,
+                    &links.authors,
+                    custom,
+                    content::typography(settings),
+                ),
             };
             write_through(cache, &key, &built, "term").await;
             built
@@ -92,7 +97,7 @@ pub async fn serve_term_feed(
         author: site_title.to_owned(),
         updated: items_updated_millis(&feed.items),
     };
-    let entries = post_entries(&feed.items, authors, &base);
+    let entries = post_entries(&feed.items, authors, &base, content::typography(settings));
     Ok(match format {
         FeedFormat::Rss => doc::rss(&channel, &entries),
         FeedFormat::Atom => doc::atom(&channel, &entries),

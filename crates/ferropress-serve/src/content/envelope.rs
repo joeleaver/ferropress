@@ -2,8 +2,8 @@
 
 use super::*;
 
-/// The format of the body markup baked into [`CachedPage::body`] and
-/// [`CachedHomePost::body`]. Bump it whenever what the body bakes changes in a way a
+/// The format of the body markup baked into [`CachedPage::body`], [`CachedHomePost::body`]
+/// and a feed item's `content`. Bump it whenever what the body bakes changes in a way a
 /// cached page must not keep (an attribute the renderer or [`super::body`] writes, say):
 /// an envelope carrying any other value, or none, fails to deserialize and is rebuilt on
 /// first access, like any other shape drift (see [`CachedPage`]).
@@ -12,10 +12,12 @@ use super::*;
 ///   browsers laid those images out 150 px tall. Its envelopes have no `body_format`.
 /// * 2 (0.12.0): a Kindle Instant Preview card's embed is its frame,
 ///   where it was a link to the card's URL.
-pub(crate) const BODY_FORMAT: u32 = 2;
+/// * 3 (the release after 0.12.0): a body is baked with the site's typography setting (quotes and dashes
+///   curled, or as typed), and a feed item records its body format too.
+pub(crate) const BODY_FORMAT: u32 = 3;
 
 /// Deserialize a `body_format`, refusing any value but [`BODY_FORMAT`].
-fn current_body_format<'de, D: serde::Deserializer<'de>>(d: D) -> Result<u32, D::Error> {
+pub(crate) fn current_body_format<'de, D: serde::Deserializer<'de>>(d: D) -> Result<u32, D::Error> {
     let found = u32::deserialize(d)?;
     if found == BODY_FORMAT {
         Ok(found)
