@@ -68,6 +68,7 @@ fn block(kind: BlockKind, children: Vec<Block>) -> Block {
         uid: String::new(),
         kind,
         children,
+        style: None,
     }
 }
 

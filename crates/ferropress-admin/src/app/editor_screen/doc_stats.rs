@@ -149,6 +149,7 @@ mod tests {
             uid: String::new(),
             kind,
             children,
+            style: None,
         };
         let text = |t: &str| {
             block(

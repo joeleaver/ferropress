@@ -21,6 +21,23 @@ fn text_align(align: &Option<String>) -> String {
     }
 }
 
+/// A block's style as a class to add to its outermost element (` fp-style-card`), or
+/// nothing. Only a kind that takes a style and a name in the style grammar become a
+/// class (both refused otherwise on save), so an unvalidated tree can't write markup
+/// through it. The renderer never asks whether the theme declares the style: a body
+/// is the same under every theme.
+pub(crate) fn style_class(block: &Block) -> String {
+    match block.style.as_deref() {
+        Some(name)
+            if ferropress_core::takes_style(block.kind.type_name())
+                && ferropress_core::is_style_name(name) =>
+        {
+            format!(" fp-style-{name}")
+        }
+        _ => String::new(),
+    }
+}
+
 /// Render one block (recursing into children) to HTML. Custom (plugin) blocks are
 /// resolved through `custom` (see [`CustomBlockRenderer`]); all other blocks are
 /// pure.
@@ -70,6 +87,7 @@ pub fn render_block(block: &Block, mode: RenderMode, custom: &dyn CustomBlockRen
             align.as_deref(),
             href.as_deref(),
             *width,
+            &style_class(block),
         ),
 
         BlockKind::Gallery { columns } => {
@@ -90,7 +108,8 @@ pub fn render_block(block: &Block, mode: RenderMode, custom: &dyn CustomBlockRen
                     .filter(|c| ferropress_core::GALLERY_COLUMNS_RANGE.contains(c))
                     .map(|c| format!(" data-columns=\"{c}\""))
                     .unwrap_or_default();
-                format!("<figure class=\"fp-gallery\"{columns}>{items}</figure>")
+                let style = style_class(block);
+                format!("<figure class=\"fp-gallery{style}\"{columns}>{items}</figure>")
             }
         }
 
@@ -109,7 +128,13 @@ pub fn render_block(block: &Block, mode: RenderMode, custom: &dyn CustomBlockRen
             href,
             align,
             new_window,
-        } => render_button(label, href, align.as_deref(), *new_window),
+        } => render_button(
+            label,
+            href,
+            align.as_deref(),
+            *new_window,
+            &style_class(block),
+        ),
 
         BlockKind::Code { language, source } => {
             let class = match language {
@@ -224,6 +249,7 @@ fn render_image(
     align: Option<&str>,
     href: Option<&str>,
     width: Option<u32>,
+    style: &str,
 ) -> String {
     // No DB access here (the renderer is pure): the image ships `src`-less,
     // carrying only its media-reference token in `data-media-id`; the serve
@@ -259,7 +285,7 @@ fn render_image(
     } else {
         format!("<figcaption>{}</figcaption>", render_runs(caption))
     };
-    format!("<figure class=\"{class}\">{img}{caption}</figure>")
+    format!("<figure class=\"{class}{style}\">{img}{caption}</figure>")
 }
 
 /// A button block as `<div class="fp-button-wrap …"><a class="fp-button" …>`: the
@@ -268,7 +294,13 @@ fn render_image(
 /// (`target="_blank"`, `rel="noopener"`). A link the renderer can't trust (refused on
 /// save, so only a hand-stored tree has one) leaves the label as inert text in a
 /// `<span class="fp-button">`, never an `<a>`; a blank label renders nothing.
-fn render_button(label: &str, href: &str, align: Option<&str>, new_window: bool) -> String {
+fn render_button(
+    label: &str,
+    href: &str,
+    align: Option<&str>,
+    new_window: bool,
+    style: &str,
+) -> String {
     if label.trim().is_empty() {
         return String::new();
     }
@@ -289,7 +321,7 @@ fn render_button(label: &str, href: &str, align: Option<&str>, new_window: bool)
     } else {
         format!("<span class=\"fp-button\">{text}</span>")
     };
-    format!("<div class=\"{class}\">{inner}</div>")
+    format!("<div class=\"{class}{style}\">{inner}</div>")
 }
 
 /// Render a sequence of inline runs (escaping text, applying marks and links).

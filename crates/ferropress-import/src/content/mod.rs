@@ -295,5 +295,6 @@ pub(crate) fn block_with(kind: BlockKind, children: Vec<Block>) -> Block {
         uid: uuid::Uuid::now_v7().to_string(),
         kind,
         children,
+        style: None,
     }
 }

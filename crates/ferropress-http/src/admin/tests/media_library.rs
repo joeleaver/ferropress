@@ -92,7 +92,9 @@ fn tree_with_nested_image(uuid: &str) -> serde_json::Value {
             uid: "01J0000000000000000000IMGE".to_owned(),
             kind: BlockKind::image(uuid.to_owned(), "inline".to_owned()),
             children: Vec::new(),
+            style: None,
         }],
+        style: None,
     }])
     .to_json_value()
     .expect("tree json")

@@ -200,9 +200,9 @@ fn describe(want: &Block, got: Option<&Block>) -> String {
             (BlockKind::Image { media, .. }, _) if !ferropress_core::is_media_token(media) => {
                 format!("an image without a valid media reference (`{media}`)")
             }
-            (BlockKind::Image { .. }, _) if !image_extras(&want.kind).is_empty() => format!(
+            (BlockKind::Image { .. }, _) if !image_extras(want).is_empty() => format!(
                 "the image's {} (Markdown has a plain image only)",
-                image_extras(&want.kind).join(", ")
+                image_extras(want).join(", ")
             ),
             (BlockKind::Gallery { .. }, _) => {
                 "a gallery (Markdown has plain images only: its images are written one by \
@@ -217,7 +217,7 @@ fn describe(want: &Block, got: Option<&Block>) -> String {
             (BlockKind::Spacer { .. }, _) => "a spacer (Markdown has no empty space)".to_owned(),
             (BlockKind::Button { .. }, _) => {
                 "a button (Markdown has no buttons: it is written as its link, alone in a \
-                 paragraph, without its alignment or new-window setting)"
+                 paragraph, without its alignment, new-window setting or style)"
                     .to_owned()
             }
             (BlockKind::List { .. }, _) if want.children.is_empty() => "an empty list".to_owned(),
@@ -264,18 +264,21 @@ fn describe(want: &Block, got: Option<&Block>) -> String {
 }
 
 /// What an image block has that a Markdown image can't say, by name.
-fn image_extras(kind: &BlockKind) -> Vec<&'static str> {
+fn image_extras(block: &Block) -> Vec<&'static str> {
     let BlockKind::Image {
         caption,
         align,
         href,
         width,
         ..
-    } = kind
+    } = &block.kind
     else {
         return Vec::new();
     };
     let mut out = Vec::new();
+    if block.style.is_some() {
+        out.push("style");
+    }
     if !caption.is_empty() {
         out.push("caption");
     }
@@ -376,6 +379,7 @@ fn same(a: &Block, b: &Block) -> bool {
         (x, y) => x == y,
     };
     kinds
+        && a.style == b.style
         && a.children.len() == b.children.len()
         && a.children.iter().zip(&b.children).all(|(x, y)| same(x, y))
 }

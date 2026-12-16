@@ -21,6 +21,7 @@ fn image(media: &str) -> Block {
         uid: uuid::Uuid::new_v4().to_string(),
         kind: BlockKind::image(media, "a dot"),
         children: Vec::new(),
+        style: None,
     }
 }
 
@@ -29,6 +30,7 @@ fn gallery(images: Vec<Block>) -> Block {
         uid: uuid::Uuid::new_v4().to_string(),
         kind: BlockKind::Gallery { columns: None },
         children: images,
+        style: None,
     }
 }
 
@@ -171,6 +173,7 @@ fn a_figure_pasted_without_a_valid_block_is_refused() {
             align: None,
         },
         children: Vec::new(),
+        style: None,
     };
     let not_figure = serde_json::json!({ keys[0].clone(): para }).to_string();
     assert!(matches!(

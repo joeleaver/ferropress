@@ -25,6 +25,7 @@ fn block(kind: BlockKind, children: Vec<Block>) -> Block {
         uid: String::new(),
         kind,
         children,
+        style: None,
     }
 }
 
@@ -516,6 +517,22 @@ fn a_plain_image_with_a_width_and_a_figure_and_gallery_are_named_as_omitted() {
             "block 2: the image's width (Markdown has a plain image only)",
             "block 3: a gallery (Markdown has plain images only: its images are written one \
              by one, without their captions, alignments and links)",
+        ],
+        "{:?}",
+        out.omits
+    );
+}
+
+#[test]
+fn a_blocks_theme_style_is_named_as_omitted() {
+    let mut image = block(BlockKind::image(MEDIA, "alt"), Vec::new());
+    image.style = Some("rounded".to_owned());
+    let out = block_tree_to_markdown(&tree(vec![image, p("after")]));
+    assert_eq!(
+        out.omits,
+        [
+            "block 1: the image's style (Markdown has a plain image only); edit it through the \
+          block JSON"
         ],
         "{:?}",
         out.omits

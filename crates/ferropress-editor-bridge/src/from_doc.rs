@@ -386,6 +386,7 @@ pub(crate) fn new_block(kind: BlockKind, children: Vec<Block>) -> Block {
         uid: Uuid::new_v4().to_string(),
         kind,
         children,
+        style: None,
     }
 }
 

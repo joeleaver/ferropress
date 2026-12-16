@@ -48,6 +48,7 @@ fn paragraph_block_tree_json() -> serde_json::Value {
             align: None,
         },
         children: Vec::new(),
+        style: None,
     }]);
     tree.to_json_value().expect("block tree serializes to JSON")
 }
@@ -139,6 +140,7 @@ async fn seed_page(
             align: None,
         },
         children: Vec::new(),
+        style: None,
     }]);
     let mut fields: HashMap<String, Value> = HashMap::new();
     fields.insert("slug".to_owned(), Value::String(slug.to_owned()));
@@ -193,6 +195,7 @@ fn custom_block_tree_json(plugin: &str) -> serde_json::Value {
             data: serde_json::json!({ "text": "hi" }),
         },
         children: Vec::new(),
+        style: None,
     }]);
     tree.to_json_value().expect("custom block tree serializes")
 }

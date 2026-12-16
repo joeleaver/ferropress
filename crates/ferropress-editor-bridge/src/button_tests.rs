@@ -14,6 +14,7 @@ fn blk(kind: BlockKind, children: Vec<Block>) -> Block {
         uid: String::new(),
         kind,
         children,
+        style: None,
     }
 }
 
@@ -64,6 +65,7 @@ fn no_uids(blocks: &[Block]) -> Vec<Block> {
             uid: String::new(),
             kind: b.kind.clone(),
             children: no_uids(&b.children),
+            style: b.style.clone(),
         })
         .collect()
 }
@@ -117,7 +119,7 @@ fn a_button_is_written_as_its_link_and_named_as_omitted() {
         starts,
         [
             "block 2: a button (Markdown has no buttons: it is written as its link, alone in a \
-          paragraph, without its alignment or new-window setting)"
+          paragraph, without its alignment, new-window setting or style)"
         ],
         "{:?}",
         out.omits

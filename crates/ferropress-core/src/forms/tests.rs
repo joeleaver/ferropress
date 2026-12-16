@@ -12,6 +12,7 @@ fn block(uid: &str, kind: BlockKind, children: Vec<Block>) -> Block {
         uid: uid.to_owned(),
         kind,
         children,
+        style: None,
     }
 }
 

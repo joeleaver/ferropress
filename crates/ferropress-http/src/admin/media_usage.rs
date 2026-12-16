@@ -414,6 +414,7 @@ mod tests {
             uid: "u".to_owned(),
             kind: BlockKind::image(uuid.to_owned(), String::new()),
             children: Vec::new(),
+            style: None,
         }
     }
 
@@ -433,11 +434,13 @@ mod tests {
                 data: serde_json::json!({"slides": [{"fp_media": ["c0"]}]}),
             },
             children: Vec::new(),
+            style: None,
         };
         let list = Block {
             uid: "l".to_owned(),
             kind: BlockKind::List { ordered: false },
             children: vec![image("d0"), custom],
+            style: None,
         };
         let image_use = BodyUses {
             image: true,

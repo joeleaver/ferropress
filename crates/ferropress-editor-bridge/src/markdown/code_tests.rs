@@ -139,6 +139,7 @@ fn an_empty_language_in_a_tree_is_no_language() {
             source: "x".to_owned(),
         },
         children: Vec::new(),
+        style: None,
     }]);
     let out = block_tree_to_markdown(&tree);
     assert_eq!(out.markdown, "```\nx\n```");

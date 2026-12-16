@@ -38,6 +38,7 @@ fn paragraph(text: String) -> Block {
             align: None,
         },
         children: Vec::new(),
+        style: None,
     }
 }
 

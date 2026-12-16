@@ -40,6 +40,7 @@ pub(super) fn probe_body() -> String {
         uid: String::new(),
         kind,
         children,
+        style: None,
     };
     let para = |text: &str| {
         block(

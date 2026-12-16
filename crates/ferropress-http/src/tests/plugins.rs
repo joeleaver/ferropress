@@ -24,6 +24,7 @@ async fn seed_callout_post(store: &Arc<dyn RhypeStore>, slug: &str) {
             data: serde_json::json!({ "variant": "warning", "text": "Heads up <b>!</b>" }),
         },
         children: Vec::new(),
+        style: None,
     }]);
     let mut fields: HashMap<String, Value> = HashMap::new();
     fields.insert("slug".to_owned(), Value::String(slug.to_owned()));
@@ -129,6 +130,7 @@ async fn seed_wiki_post(store: &Arc<dyn RhypeStore>, slug: &str, text: &str) {
             data: serde_json::json!({ "text": text }),
         },
         children: Vec::new(),
+        style: None,
     }]);
     let mut fields: HashMap<String, Value> = HashMap::new();
     fields.insert("slug".to_owned(), Value::String(slug.to_owned()));

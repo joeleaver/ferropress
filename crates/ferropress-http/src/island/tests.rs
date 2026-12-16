@@ -58,6 +58,7 @@ fn paragraph_block_tree_json() -> serde_json::Value {
             align: None,
         },
         children: Vec::new(),
+        style: None,
     }])
     .to_json_value()
     .expect("block tree serializes")

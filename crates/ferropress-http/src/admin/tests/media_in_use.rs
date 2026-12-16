@@ -119,6 +119,7 @@ async fn an_image_naming_no_media_saves() {
             uid: "01J0000000000000000000IMGE".to_owned(),
             kind: BlockKind::image(String::new(), "pasted".to_owned()),
             children: Vec::new(),
+            style: None,
         },
         Block {
             uid: "01J0000000000000000000CUST".to_owned(),
@@ -128,6 +129,7 @@ async fn an_image_naming_no_media_saves() {
                 data: serde_json::json!({ "fp_media": ["", "https://example.com/a.png"] }),
             },
             children: Vec::new(),
+            style: None,
         },
     ]);
     let body = post_save_body(
@@ -162,6 +164,7 @@ async fn the_boot_reconcile_indexes_content_written_before_the_index() {
             uid: "01J0000000000000000000IMGE".to_owned(),
             kind: BlockKind::image(inline_uuid, String::new()),
             children: Vec::new(),
+            style: None,
         },
         Block {
             uid: "01J0000000000000000000CUST".to_owned(),
@@ -171,6 +174,7 @@ async fn the_boot_reconcile_indexes_content_written_before_the_index() {
                 data: serde_json::json!({ "fp_media": [block_uuid] }),
             },
             children: Vec::new(),
+            style: None,
         },
     ]);
     let post = seed_post(&store, "legacy", Status::Draft).await;

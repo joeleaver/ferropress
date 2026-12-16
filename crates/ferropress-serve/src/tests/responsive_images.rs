@@ -44,6 +44,7 @@ fn image_body(media: &str) -> serde_json::Value {
             width: None,
         },
         children: Vec::new(),
+        style: None,
     }]);
     tree.to_json_value().expect("block tree serializes")
 }

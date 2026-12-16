@@ -15,6 +15,7 @@ pub(crate) fn one_paragraph(text: &str) -> serde_json::Value {
             align: None,
         },
         children: Vec::new(),
+        style: None,
     }])
     .to_json_value()
     .expect("tree json")

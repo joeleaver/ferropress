@@ -10,6 +10,7 @@ fn html(kind: BlockKind) -> String {
         uid: "u".to_owned(),
         kind,
         children: Vec::new(),
+        style: None,
     };
     render(&BlockTree::from_blocks(vec![block]), RenderMode::Publish).into_string()
 }

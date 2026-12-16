@@ -144,6 +144,7 @@ mod tests {
                 align: None,
             },
             children: Vec::new(),
+            style: None,
         }])
     }
 

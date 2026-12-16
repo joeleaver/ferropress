@@ -21,6 +21,7 @@ fn text_block(kind: BlockKind, text: &str) -> Block {
         uid: format!("b-{text}"),
         kind,
         children: Vec::new(),
+        style: None,
     }
 }
 

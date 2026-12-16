@@ -30,6 +30,7 @@ fn blk(kind: BlockKind, children: Vec<Block>) -> Block {
         uid: String::new(),
         kind,
         children,
+        style: None,
     }
 }
 
@@ -119,6 +120,7 @@ fn no_uids(blocks: &[Block]) -> Vec<Block> {
                 other => other.clone(),
             },
             children: no_uids(&b.children),
+            style: b.style.clone(),
         })
         .collect()
 }
@@ -316,4 +318,44 @@ fn an_inline_image_keeps_its_width_and_a_rule_is_a_separator() {
         }
     );
     assert_eq!(tree.blocks[1].kind, BlockKind::Separator {});
+}
+
+#[test]
+fn a_theme_style_rides_with_each_figure_through_the_editor() {
+    let styled = |mut b: Block, style: &str| {
+        b.style = Some(style.to_owned());
+        b
+    };
+    let para = |text: &str| {
+        blk(
+            BlockKind::Paragraph {
+                runs: vec![run(text, &[], None)],
+                align: None,
+            },
+            vec![],
+        )
+    };
+    let layout = blk(
+        BlockKind::Layout {
+            gap: None,
+            row_gap: None,
+            justify: None,
+            align: None,
+            wrap: false,
+            stack: None,
+        },
+        vec![
+            styled(blk(BlockKind::cell(), vec![para("One")]), "card"),
+            blk(BlockKind::cell(), vec![para("Two")]),
+        ],
+    );
+    let tree = BlockTree::from_blocks(vec![
+        styled(blk(figure(), vec![]), "rounded"),
+        styled(gallery(), "tiles"),
+        styled(layout, "band"),
+        styled(blk(BlockKind::button("Go", "/go"), vec![]), "outline"),
+    ]);
+    let saved = through_the_editor(&tree);
+    assert_eq!(no_uids(&saved.blocks), no_uids(&tree.blocks));
+    assert_eq!(saved.blocks[2].children[0].style.as_deref(), Some("card"));
 }
