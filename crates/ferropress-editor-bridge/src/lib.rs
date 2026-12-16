@@ -99,6 +99,7 @@ mod layout_tests;
 #[cfg(feature = "markdown")]
 pub mod markdown;
 mod plain_text;
+pub mod style_edit;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
