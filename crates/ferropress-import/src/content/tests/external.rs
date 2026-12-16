@@ -29,6 +29,7 @@ fn convert_with(f: &Fixture, resolve: &dyn Resolve, body: &str) -> Converted {
         reusable: &f.reusable,
         item: 1,
         footnotes: None,
+        styles: &crate::content::NoStyles,
     };
     let out = convert(body, &ctx);
     out.tree.validate().expect("a converted tree is valid");

@@ -10,6 +10,16 @@ footer = "Footer Navigation"
 [widget_areas]
 sidebar = "Sidebar"
 
+# Named looks an author picks for a block in the editor's Style menu. The CSS for each,
+# `.fp-style-<name>`, is in assets/css/site.css.
+[block_styles.card]
+label = "Card"
+blocks = ["cell", "layout"]
+
+[block_styles.outline]
+label = "Outline"
+blocks = ["button"]
+
 # The theme's own options, edited under Admin → Appearance. Templates read each one as
 # `theme_settings.<key>`.
 [settings.home_full_posts]

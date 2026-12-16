@@ -19,6 +19,7 @@ use ferropress_core::{
 };
 
 use crate::from_doc::new_block;
+use crate::style_edit::checked_style;
 
 /// A spacer's height when it is inserted: about two lines of text.
 pub const SPACER_HEIGHT_DEFAULT: &str = "2rem";
@@ -172,6 +173,11 @@ pub enum LayoutEdit {
     /// A cell's alignment across the row: one of [`LAYOUT_ALIGN`], or `None` for
     /// the layout's.
     CellAlign(String, Option<String>),
+    /// A cell's block style, one of the theme's by name; `None` (or empty) for none
+    /// ([`crate::style_edit`]).
+    CellStyle(String, Option<String>),
+    /// The layout's own block style, as [`LayoutEdit::CellStyle`].
+    Style(Option<String>),
     /// A cell's content: the blocks the cell editor gave back, for a layout that
     /// sits `depth` deep (1 for a layout in the document itself), so the blocks'
     /// own layouts are checked against [`LAYOUT_DEPTH_MAX`] ([`fits_in_cell`]).
@@ -262,6 +268,11 @@ pub fn edit_layout(block: &Block, edit: LayoutEdit) -> Result<Block, String> {
                 *align = choice;
             }
         }
+        LayoutEdit::CellStyle(uid, style) => {
+            let i = cell_index(&block.children, &uid)?;
+            block.children[i].style = checked_style("cell", style.as_deref())?;
+        }
+        LayoutEdit::Style(style) => block.style = checked_style("layout", style.as_deref())?,
         LayoutEdit::CellContent { uid, blocks, depth } => {
             let i = cell_index(&block.children, &uid)?;
             fits_in_cell(depth, &blocks)?;

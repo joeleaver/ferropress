@@ -19,7 +19,9 @@
 //! - a listing row's `body`, when shown as markup, is written unescaped;
 //! - a layout and a spacer in a post's body reach the page as rendered, and the theme's
 //!   stylesheets use the layout hooks (`.fp-layout`, `.fp-cell`, the size properties and
-//!   `data-stack`), so an author's columns show as columns.
+//!   `data-stack`), so an author's columns show as columns;
+//! - every block style the theme declares (`[block_styles]`) has a rule naming its class
+//!   (`.fp-style-<name>`) in the theme's CSS, so a style the editor offers draws something.
 //!
 //! Three callers share them: the external-theme tests (`cargo test -p ferropress-serve --lib
 //! external_theme`, which `xtask theme-contract-check` runs against a theme author's own
@@ -39,8 +41,10 @@ use ferropress_theme::{ThemeEngine, ThemeError};
 use serde::Serialize;
 
 use super::{ThemeRegistry, ThemeSources, register_engine};
+use crate::block_styles::BlockStyleOption;
 
 mod asset_refs;
+mod block_styles;
 mod checks;
 mod layout;
 pub(crate) mod probes;
@@ -74,11 +78,14 @@ pub enum Check {
     /// A layout and a spacer in a single page's body render as core wrote them, and the
     /// theme's stylesheets use every layout hook.
     LayoutBlocks,
+    /// Every declared block style has a rule naming `.fp-style-<name>` in the theme's CSS.
+    /// A theme that declares none passes.
+    BlockStyles,
 }
 
 impl Check {
     /// Every check, in the order [`check`] runs them.
-    pub const ALL: [Check; 9] = [
+    pub const ALL: [Check; 10] = [
         Check::AssetUrlsResolve,
         Check::WidgetAreasRender,
         Check::PagerHooks,
@@ -88,6 +95,7 @@ impl Check {
         Check::SearchOmittedWithoutBackend,
         Check::ListingBodyUnescaped,
         Check::LayoutBlocks,
+        Check::BlockStyles,
     ];
 
     /// The check's stable name, as it is serialized (`"pager-hooks"`, …).
@@ -102,6 +110,7 @@ impl Check {
             Check::SearchOmittedWithoutBackend => "search-omitted-without-backend",
             Check::ListingBodyUnescaped => "listing-body-unescaped",
             Check::LayoutBlocks => "layout-blocks",
+            Check::BlockStyles => "block-styles",
         }
     }
 }
@@ -279,6 +288,8 @@ pub struct ThemeUnderCheck {
     /// The page templates the theme declares, `(name, label)` (its file is
     /// `page-<name>.html`; the built-in Full width is not listed).
     pub page_templates: Vec<(String, String)>,
+    /// The block styles the theme declares (`[block_styles]`).
+    pub block_styles: Vec<BlockStyleOption>,
     /// The theme's template sources, `(template name, source)`, for the static scans.
     pub templates: Vec<(String, String)>,
     /// Every asset path the theme ships (relative to its `assets/`).
@@ -342,6 +353,7 @@ impl ThemeUnderCheck {
             engine,
             widget_areas: sources.widget_areas.clone(),
             page_templates: sources.declared_page_templates(),
+            block_styles: sources.block_styles.clone(),
             templates: sources.template_sources(),
             asset_paths: sources.assets.paths().map(str::to_owned).collect(),
             stylesheets: sources
@@ -390,5 +402,6 @@ fn run(theme: &ThemeUnderCheck, check: Check) -> Vec<Finding> {
         Check::SearchOmittedWithoutBackend => checks::search_omitted_without_backend(theme),
         Check::ListingBodyUnescaped => checks::listing_body_unescaped(theme),
         Check::LayoutBlocks => layout::layout_blocks(theme),
+        Check::BlockStyles => block_styles::block_styles(theme),
     }
 }

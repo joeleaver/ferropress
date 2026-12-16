@@ -220,6 +220,7 @@ fn image_block(uuid: &str) -> Block {
         uid: "01J0000000000000000000IMGE".to_owned(),
         kind: BlockKind::image(uuid.to_owned(), "a picture".to_owned()),
         children: Vec::new(),
+        style: None,
     }
 }
 
@@ -232,6 +233,7 @@ fn custom_block(uuid: &str) -> Block {
             data: serde_json::json!({ "slides": [{ "title": "One", "fp_media": uuid }] }),
         },
         children: Vec::new(),
+        style: None,
     }
 }
 

@@ -160,6 +160,7 @@ mod media_rewrite_tests {
             uid: media.to_owned(),
             kind: BlockKind::image(media.to_owned(), alt.to_owned()),
             children: vec![],
+            style: None,
         }
     }
 
@@ -269,6 +270,7 @@ mod media_rewrite_tests {
                 width: Some(250),
             },
             children: vec![],
+            style: None,
         };
         for tree in [
             BlockTree::from_blocks(vec![image(TOKEN, "no width")]),
@@ -298,6 +300,7 @@ mod media_rewrite_tests {
                 width: Some(300),
             },
             children: vec![],
+            style: None,
         };
         let html = render_with(
             &BlockTree::from_blocks(vec![narrow]),

@@ -124,6 +124,7 @@ async fn seed(store: &Arc<dyn RhypeStore>, slug: &str, text: &str, excerpt: &str
             align: None,
         },
         children: Vec::new(),
+        style: None,
     }]);
     let id = seed_post_with_block_tree(
         store,

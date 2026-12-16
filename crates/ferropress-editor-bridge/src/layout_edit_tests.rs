@@ -320,3 +320,30 @@ fn a_spacer_takes_a_height_and_nothing_else() {
         Some("2.5rem".to_owned())
     );
 }
+
+#[test]
+fn a_layout_and_its_cells_wear_styles_by_name() {
+    let layout = layout_of(Preset::Halves);
+    let a = uids(&layout)[0].clone();
+    let l = edit_layout(
+        &layout,
+        LayoutEdit::CellStyle(a.clone(), Some("card".into())),
+    )
+    .unwrap();
+    let l = edit_layout(&l, LayoutEdit::Style(Some("band".into()))).unwrap();
+    valid(&l);
+    assert_eq!(l.style.as_deref(), Some("band"));
+    assert_eq!(l.children[0].style.as_deref(), Some("card"));
+    assert_eq!(l.children[1].style, None);
+    // Each clears; a bad name or an unknown cell is refused.
+    let cleared = edit_layout(&l, LayoutEdit::CellStyle(a.clone(), None)).unwrap();
+    assert_eq!(cleared.children[0].style, None);
+    assert!(edit_layout(&l, LayoutEdit::Style(Some("Band!".into()))).is_err());
+    assert!(
+        edit_layout(
+            &l,
+            LayoutEdit::CellStyle("nope".into(), Some("card".into()))
+        )
+        .is_err()
+    );
+}

@@ -122,6 +122,7 @@ async fn create_post(
             align: None,
         },
         children: Vec::new(),
+        style: None,
     }]);
     let block_tree = tree.to_json_value().context("serializing the block tree")?;
 

@@ -22,6 +22,7 @@ fn blk(kind: BlockKind, children: Vec<Block>) -> Block {
         uid: "orig".to_owned(),
         kind,
         children,
+        style: None,
     }
 }
 
@@ -62,6 +63,7 @@ fn norm_block(b: &Block) -> Block {
         uid: String::new(),
         kind,
         children: b.children.iter().map(norm_block).collect(),
+        style: b.style.clone(),
     }
 }
 

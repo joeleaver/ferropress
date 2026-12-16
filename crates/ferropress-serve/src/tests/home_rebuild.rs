@@ -219,6 +219,7 @@ async fn home_rebuild_reflects_edited_static_front_after_eviction() {
             align: None,
         },
         children: Vec::new(),
+        style: None,
     }]);
     let mut patch: HashMap<String, Value> = HashMap::new();
     patch.insert(

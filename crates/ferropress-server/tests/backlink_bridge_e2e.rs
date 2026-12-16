@@ -114,6 +114,7 @@ fn wiki_body_linking_target() -> serde_json::Value {
             data: serde_json::json!({ "text": "See [[Target]] for details." }),
         },
         children: Vec::new(),
+        style: None,
     }]);
     tree.to_json_value().expect("wiki block tree serializes")
 }

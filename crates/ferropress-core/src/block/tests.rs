@@ -15,6 +15,7 @@ fn block(kind: BlockKind, children: Vec<Block>) -> Block {
         uid: format!("u{}", NEXT.fetch_add(1, Ordering::Relaxed)),
         kind,
         children,
+        style: None,
     }
 }
 
@@ -438,6 +439,7 @@ fn with_uid(uid: &str, kind: BlockKind, children: Vec<Block>) -> Block {
         uid: uid.to_owned(),
         kind,
         children,
+        style: None,
     }
 }
 

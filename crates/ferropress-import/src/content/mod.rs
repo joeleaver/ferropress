@@ -23,6 +23,7 @@ mod embeds;
 mod figures;
 mod flat;
 mod forms;
+mod galleries;
 mod gutenberg;
 mod html;
 mod inline;
@@ -31,6 +32,7 @@ mod markup;
 mod parse;
 mod shortcodes;
 mod structure;
+mod styles;
 mod text_align;
 pub mod version;
 
@@ -46,6 +48,7 @@ use crate::urls::{LinkTarget, UrlIndex};
 
 pub use figures::MAX_EXTERNAL_URL;
 pub use gutenberg::{GBlock, Inner, parse as parse_blocks};
+pub use styles::{CARD, NoStyles, Signals, Styles, container_style};
 pub use version::CONVERTER_VERSION;
 
 /// What the importer has made of the old site's objects, for rewriting links.
@@ -94,6 +97,8 @@ pub struct Context<'a> {
     pub item: u64,
     /// The item's `footnotes` meta (a JSON list), for `core/footnotes`.
     pub footnotes: Option<&'a str>,
+    /// The block styles the active theme declares, which a look maps to ([`styles`]).
+    pub styles: &'a dyn Styles,
 }
 
 /// A converted body.
@@ -295,5 +300,6 @@ pub(crate) fn block_with(kind: BlockKind, children: Vec<Block>) -> Block {
         uid: uuid::Uuid::now_v7().to_string(),
         kind,
         children,
+        style: None,
     }
 }

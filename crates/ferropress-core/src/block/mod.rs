@@ -24,6 +24,7 @@ mod form;
 mod form_budget;
 mod form_validate;
 mod size;
+mod style;
 mod validate;
 
 pub use form::{
@@ -38,6 +39,7 @@ pub use form_budget::{
     FieldCost, FormBodyBudget, form_body_worst_case,
 };
 pub use size::{CssSize, Number, SizeUse, Unit};
+pub use style::{STYLE_NAME_MAX, STYLED_KINDS, is_style_name, takes_style};
 
 /// The values [`BlockKind::Image`]'s `align` may take.
 pub const IMAGE_ALIGNMENTS: [&str; 5] = ["left", "right", "center", "wide", "full"];
@@ -265,6 +267,12 @@ pub struct Block {
     /// reassigned on edit.
     pub uid: String,
     pub kind: BlockKind,
+    /// The theme style this block wears, by name (`card`): the theme declares its
+    /// styles and draws them; the block renders a `fp-style-<name>` class. Only the
+    /// kinds in [`STYLED_KINDS`] take one, and a name follows [`is_style_name`].
+    /// Absent: the theme's plain look.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub style: Option<String>,
     /// Child blocks (e.g. list items, columns). Empty for leaf blocks.
     #[serde(default)]
     pub children: Vec<Block>,

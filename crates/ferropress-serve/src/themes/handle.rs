@@ -13,6 +13,7 @@ use super::ThemeRegistry;
 use super::assets::ThemeAsset;
 use super::live::{FailureLog, FallbackEngine, LiveStatus, ServedAsset, ServedTheme, Serving};
 use super::settings::ThemeSettings;
+use crate::block_styles::BlockStyleOption;
 use crate::page_templates::PageTemplateOption;
 
 /// The current live theme: the built [`ThemeEngine`] paired with the `appearance.theme` id it
@@ -36,6 +37,9 @@ struct ThemeState {
     /// The page templates the CURRENTLY RENDERED theme offers, kept in lockstep like
     /// `locations`, so the choices the admin offers are the templates `engine` registers.
     page_templates: Vec<PageTemplateOption>,
+    /// The block styles the CURRENTLY RENDERED theme declares, kept in lockstep like
+    /// `locations`, so the styles the editor offers are the ones its CSS draws.
+    block_styles: Vec<BlockStyleOption>,
     /// The `theme_settings` values `engine` was built with (the rendered theme's options,
     /// resolved from the stored values), so a stored-value change rebuilds only when it
     /// changes what the rendered theme sees.
@@ -89,6 +93,7 @@ impl ThemeState {
             locations: registry.locations(id),
             widget_areas: registry.widget_areas(id),
             page_templates: registry.page_templates(id),
+            block_styles: registry.block_styles(id),
             values: rendered_values(registry, id, stored),
             fallback,
             revision,
@@ -575,5 +580,11 @@ impl ThemeHandle {
     /// theme's own), for the admin editor's Template picker, the admin API and MCP.
     pub fn page_templates(&self) -> Vec<PageTemplateOption> {
         self.state.read().page_templates.clone()
+    }
+
+    /// The block styles the currently-rendered theme declares, for the editor's Style menu,
+    /// the importer, the admin API and MCP.
+    pub fn block_styles(&self) -> Vec<BlockStyleOption> {
+        self.state.read().block_styles.clone()
     }
 }

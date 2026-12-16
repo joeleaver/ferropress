@@ -13,7 +13,8 @@ use ferropress_core::{Block, BlockKind};
 use scraper::{ElementRef, Html};
 use serde_json::Value;
 
-use super::figures::{ImageHint, columns_from_classes};
+use super::figures::{ImageHint, ImageOutcome};
+use super::galleries::columns_from_classes;
 use super::gutenberg::{GBlock, Inner};
 use super::html::{Flow, Mode};
 use super::inline::Style;
@@ -111,6 +112,7 @@ impl Converter<'_, '_> {
             "core/buttons" => self.buttons_block(b, out),
             "core/columns" => self.columns_block(b, out),
             "core/group" | "core/row" if is_row(b) => self.row_block(b, out),
+            "core/group" if self.styled_group(b, out) => {}
             "core/block" => {
                 let id = b.attr_u64("ref").unwrap_or(0);
                 if !self.reusable(id, out) {
@@ -133,6 +135,8 @@ impl Converter<'_, '_> {
                     )
                     .with_detail(b.opener()),
                 );
+                // Its look goes with its layout: nothing is left to wear it.
+                self.look_not_kept(b, "layout");
                 self.walk_pieces(b, out);
             }
             _ => self.other_block(b, out),
@@ -213,7 +217,10 @@ impl Converter<'_, '_> {
         let html = b.html();
         let doc = match self.parse_html(&html) {
             Parsed::Tree(doc) => doc,
-            Parsed::Text(text) => return text,
+            Parsed::Text(text) => {
+                self.look_not_kept(b, "image");
+                return text;
+            }
         };
         let root = doc.root_element();
         let Some(img) = root
@@ -224,6 +231,7 @@ impl Converter<'_, '_> {
             if b.attr_u64("id").is_some() || b.attr_str("url").is_some() {
                 self.unsupported(b, "it has no <img> in its saved HTML");
             }
+            self.look_not_kept(b, "image");
             return Vec::new();
         };
         let f = Flow::new(Mode::Html, &[]);
@@ -255,13 +263,25 @@ impl Converter<'_, '_> {
             caption,
             link,
         };
-        let mut out = self.image(img, hint).into_blocks();
+        // The picture wears the image's style (here, and in a gallery); it comes
+        // first, before what its caption couldn't hold.
+        let mut out = match self.image(img, hint) {
+            ImageOutcome::Image(mut picture) => {
+                picture.style = self.block_style(b, "image");
+                vec![picture]
+            }
+            ImageOutcome::Fallback(blocks) => {
+                self.look_not_kept(b, "image");
+                blocks
+            }
+        };
         out.extend(after);
         out
     }
 
     /// `core/gallery`: since WordPress 5.9 a gallery holds image blocks; before, it
-    /// was one block with the images in its HTML.
+    /// was one block with the images in its HTML. The gallery wears the block's style;
+    /// its caption, and anything in it that is not an image, follow it.
     fn gallery_block(&mut self, b: &GBlock, out: &mut Vec<Block>) {
         let columns = b
             .attr_u64("columns")
@@ -270,7 +290,10 @@ impl Converter<'_, '_> {
         let html = b.html();
         let doc = match self.parse_html(&html) {
             Parsed::Tree(doc) => doc,
-            Parsed::Text(text) => return out.extend(text),
+            Parsed::Text(text) => {
+                self.look_not_kept(b, "gallery");
+                return out.extend(text);
+            }
         };
         let gallery = doc
             .root_element()
@@ -281,9 +304,12 @@ impl Converter<'_, '_> {
             match gallery {
                 Some(g) => {
                     let columns = columns.or_else(|| columns_from_classes(g));
-                    self.gallery_from_html(g, columns, &mut f);
+                    self.gallery_from_html(g, columns, Some(b), &mut f);
                 }
-                None => self.unsupported(b, "it holds no images"),
+                None => {
+                    self.unsupported(b, "it holds no images");
+                    self.look_not_kept(b, "gallery");
+                }
             }
             out.extend(f.out);
             return;
@@ -307,7 +333,7 @@ impl Converter<'_, '_> {
             .or_else(|| gallery.and_then(columns_from_classes))
             // The editor's default: as many as there are images, up to three.
             .or_else(|| u8::try_from(images.len().clamp(1, 3)).ok());
-        self.push_gallery(images, columns, &mut f);
+        self.push_gallery(images, columns, Some(b), &mut f);
         f.out.extend(rest);
         if let Some(g) = gallery {
             let caption = g

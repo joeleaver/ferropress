@@ -10,6 +10,7 @@ fn block(kind: BlockKind, children: Vec<Block>) -> Block {
         uid: format!("l{}", NEXT.fetch_add(1, Ordering::Relaxed)),
         kind,
         children,
+        style: None,
     }
 }
 

@@ -11,6 +11,7 @@ use ferropress_editor_bridge::button_edit::{
 use rinch::prelude::*;
 use rinch_web::NodeViewCtx;
 
+use super::style_menu::{BlockStyles, card_style};
 use super::{apply, current};
 
 /// The alignment buttons: label and the block's `align` value (`None` is the
@@ -55,7 +56,7 @@ fn card_class(align: Option<&str>) -> String {
 }
 
 #[component]
-pub(super) fn button_card(ctx: NodeViewCtx) -> NodeHandle {
+pub(super) fn button_card(ctx: NodeViewCtx, styles: BlockStyles) -> NodeHandle {
     let error = Signal::new(String::new());
     // What the link field holds while the author types, checked as they go.
     let typed = Signal::new(Option::<String>::None);
@@ -109,6 +110,7 @@ pub(super) fn button_card(ctx: NodeViewCtx) -> NodeHandle {
             }
         })
         .collect();
+    let style_menu = card_style(__scope, &ctx, "button", styles, error);
     rsx! {
         figure {
             class: {move || card_class(now.get().align.as_deref())},
@@ -151,6 +153,7 @@ pub(super) fn button_card(ctx: NodeViewCtx) -> NodeHandle {
             div { class: "figcard__bar",
                 span { "Align" }
                 div { class: "figcard__group", role: "group", aria-label: "Alignment", {alignments} }
+                {style_menu}
                 span { class: "figcard__spacer" }
                 button { class: "figcard__link figcard__link--danger", r#type: "button",
                     disabled: {move || read_only.get()},

@@ -80,9 +80,13 @@ impl Converter<'_, '_> {
                 conv.walk_pieces(column, &mut content);
                 content
             });
-            cells.push(cell(size, align, content));
+            let mut cell = cell(size, align, content);
+            cell.style = self.block_style(column, "cell");
+            cells.push(cell);
         }
-        out.push(block_with(settings.into_kind(), cells));
+        let mut layout = block_with(settings.into_kind(), cells);
+        layout.style = self.block_style(b, "layout");
+        out.push(layout);
     }
 
     /// A group with a horizontal flex layout (the editor's Row): a layout with a
@@ -140,9 +144,40 @@ impl Converter<'_, '_> {
                 cells.push(cell(Some(size), None, content));
             }
         }
-        if !cells.is_empty() {
-            out.push(block_with(settings.into_kind(), cells));
+        if cells.is_empty() {
+            self.look_not_kept(b, "layout");
+        } else {
+            let mut layout = block_with(settings.into_kind(), cells);
+            layout.style = self.block_style(b, "layout");
+            out.push(layout);
         }
+    }
+
+    /// A stacked group whose look maps to a style the theme declares for a layout (a
+    /// card, say): a layout of one cell holding the group's blocks, wearing the style.
+    /// `false`, and nothing done, when its look maps to none (or it can't be a layout
+    /// here): the group then flattens as any container does.
+    pub(crate) fn styled_group(&mut self, b: &GBlock, out: &mut Vec<Block>) -> bool {
+        let signals = super::Signals::of_block(b);
+        if super::container_style(self.ctx.styles, "layout", &signals).is_none()
+            || self.cannot_lay_out(1, "blocks").is_some()
+        {
+            return false;
+        }
+        let content = self.inside("a group", |conv| {
+            let mut content = Vec::new();
+            conv.walk_pieces(b, &mut content);
+            content
+        });
+        let mut layout = block_with(
+            Settings::default().into_kind(),
+            vec![cell(None, None, content)],
+        );
+        // The same style, now that a layout wears it, with whatever of the look it
+        // doesn't keep (a block style the theme lacks) reported.
+        layout.style = self.block_style(b, "layout");
+        out.push(layout);
+        true
     }
 
     /// `core/spacer`: empty space of the height it saved (WordPress's 100px when it
@@ -205,11 +240,14 @@ impl Converter<'_, '_> {
             )
             .with_detail(b.opener()),
         );
+        // Its look goes with its layout: nothing is left to wear it.
+        self.look_not_kept(b, "layout");
         // A flattened columns block's columns are part of what this note says:
-        // their content follows without a note each.
+        // their content follows without a note each, but a column's look is lost.
         for piece in &b.inner {
             match piece {
                 Inner::Block(column) if column.name == "core/column" => {
+                    self.look_not_kept(column, "cell");
                     self.walk_pieces(column, out)
                 }
                 Inner::Block(other) => self.map_block(other, out),

@@ -11,7 +11,9 @@
 //!   write each one's blocks in a [cell editor](super::cell_editor)), and its
 //!   gaps, spread, alignment, wrapping and stacking ([`layout`]);
 //! - a spacer's height ([`spacer`]);
-//! - a button's label, link, new-window choice and alignment ([`button`]).
+//! - a button's label, link, new-window choice and alignment ([`button`]);
+//! - and, on a layout, a cell, an image, a gallery and a button, the block style the
+//!   active theme offers for it ([`style_menu`]).
 //!
 //! Every edit holds the edited block under a new key and points the atom at it —
 //! one undo step, which undo takes back. Text fields commit when they lose focus
@@ -26,6 +28,7 @@ mod layout_model;
 mod layout_options;
 mod model;
 mod spacer;
+pub(super) mod style_menu;
 
 use ferropress_core::block::Block;
 use ferropress_editor_bridge::figure_place::{Placement, place_figure};
@@ -107,12 +110,13 @@ pub(super) fn register(editor: Signal<EditorHandle>, picker: Picker, nesting: Ne
         .register_node_view(
             NodeViewSpec::new("embed", move |scope: &mut RenderScope, ctx: NodeViewCtx| {
                 let kind = ctx.attrs.get().get_str(FIGURE_KIND_ATTR).map(str::to_owned);
+                let styles = nesting.cells.styles;
                 match kind.as_deref() {
-                    Some(FIGURE_KIND_GALLERY) => gallery::gallery_card(scope, ctx, picker),
+                    Some(FIGURE_KIND_GALLERY) => gallery::gallery_card(scope, ctx, picker, styles),
                     Some(FIGURE_KIND_LAYOUT) => layout::layout_card(scope, ctx, nesting),
                     Some(FIGURE_KIND_SPACER) => spacer::spacer_card(scope, ctx),
-                    Some(FIGURE_KIND_BUTTON) => button::button_card(scope, ctx),
-                    _ => image::image_card(scope, ctx, picker),
+                    Some(FIGURE_KIND_BUTTON) => button::button_card(scope, ctx, styles),
+                    _ => image::image_card(scope, ctx, picker, styles),
                 }
             })
             .matches(|attrs| {

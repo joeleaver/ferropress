@@ -14,6 +14,7 @@ use super::layout::Edit;
 use super::layout_model::{
     ALIGN_CHOICES, JUSTIFY_CHOICES, LayoutView, STACK_CHOICES, size_problem,
 };
+use super::style_menu::{BlockStyles, Placing, SetStyle, style_menu};
 
 /// What a size field shows and does.
 #[derive(Clone)]
@@ -137,7 +138,12 @@ fn choice_select(
 
 /// The layout's settings panel.
 #[component]
-pub(super) fn options_panel(read_only: Memo<bool>, lv: Memo<LayoutView>, edit: Edit) -> NodeHandle {
+pub(super) fn options_panel(
+    read_only: Memo<bool>,
+    lv: Memo<LayoutView>,
+    edit: Edit,
+    styles: BlockStyles,
+) -> NodeHandle {
     let error = Signal::new(String::new());
     let send = {
         let edit = edit.clone();
@@ -205,6 +211,11 @@ pub(super) fn options_panel(read_only: Memo<bool>, lv: Memo<LayoutView>, edit: E
         move |v| s3(LayoutEdit::Stack(v)),
         read_only,
     );
+    let theme_style = Memo::new(move || lv.get().theme_style);
+    let set_style: SetStyle = {
+        let s = send.clone();
+        Rc::new(move |style| s(LayoutEdit::Style(style)))
+    };
     rsx! {
         div { class: "lycard__panel", role: "group", aria-label: "Layout settings",
             div { class: "lycard__grid",
@@ -213,6 +224,7 @@ pub(super) fn options_panel(read_only: Memo<bool>, lv: Memo<LayoutView>, edit: E
                 {justify}
                 {align}
                 {stack}
+                {style_menu(__scope, Placing::Field, "layout", styles, read_only, theme_style, set_style)}
                 label { class: "lyfield lyfield--check",
                     input { r#type: "checkbox",
                         disabled: {move || read_only.get()},

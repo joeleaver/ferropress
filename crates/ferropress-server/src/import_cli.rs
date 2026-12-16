@@ -13,10 +13,12 @@ use ferropress_core::store::RhypeStore;
 use ferropress_http::AppState;
 use ferropress_http::import::{self, HostPolicy, MediaSource, Options, Stop, WebFetch};
 use ferropress_sched_tokiocron::TokioCronScheduler;
+use ferropress_serve::themes::live::LiveThemes;
+use ferropress_serve::themes::stored::StoredThemes;
 use ferropress_serve::{
     Clock, ContentIndexHandle, MediaAliasHandle, RedirectHandle, ScheduledPublisher,
-    SettingsHandle, TaxonomyHandle, load_content_index, load_media_aliases, load_redirects,
-    load_site_settings, load_taxonomies,
+    SettingsHandle, TaxonomyHandle, ThemeHandle, ThemeRegistry, load_content_index,
+    load_media_aliases, load_redirects, load_site_settings, load_taxonomies, load_theme_values,
 };
 
 use crate::config::StoreArgs;
@@ -100,6 +102,12 @@ pub struct WordpressArgs {
     /// Directory holding blobs (media originals); must match the server's.
     #[arg(long, env = "FERROPRESS_BLOB_DIR", default_value = "./data/blobs")]
     pub blob_dir: PathBuf,
+
+    /// Directory of installed public themes; must match the server's. The import
+    /// converts for the site's active theme (its page templates, the block styles a
+    /// block's look maps to), found here or in its stored revision, as the server finds it.
+    #[arg(long, env = "FERROPRESS_THEMES_DIR", default_value = "./themes")]
+    pub themes_dir: PathBuf,
 }
 
 pub async fn run(args: ImportArgs) -> Result<()> {
@@ -117,7 +125,7 @@ async fn wordpress(args: WordpressArgs) -> Result<()> {
     let selected = select_store(&args.store).await?;
     let store: Arc<dyn RhypeStore> = Arc::clone(&selected.store);
     seed_on_start(store.as_ref()).await?;
-    let state = app_state(&store, &args.blob_dir).await?;
+    let state = app_state(&store, &args.blob_dir, &args.themes_dir).await?;
     let importer = import::acting_as(&state, &args.as_user)
         .await
         .map_err(|e| anyhow::anyhow!("--as {}: {}", args.as_user, import::describe(&e)))?;
@@ -197,17 +205,22 @@ fn posts_page(raw: &str) -> Result<String, String> {
 }
 
 /// The app state the admin services need, over the store and blob dir: the live
-/// settings (the site's time zone), the taxonomies, redirects, media aliases and
-/// content index (what the services check new paths against), and a scheduled
-/// publisher (a scheduled post is armed again by the server when it starts).
-async fn app_state(store: &Arc<dyn RhypeStore>, blob_dir: &Path) -> Result<AppState> {
+/// settings (the site's time zone), the site's active theme (what a conversion maps
+/// onto), the taxonomies, redirects, media aliases and content index (what the
+/// services check new paths against), and a scheduled publisher (a scheduled post is
+/// armed again by the server when it starts).
+async fn app_state(
+    store: &Arc<dyn RhypeStore>,
+    blob_dir: &Path,
+    themes_dir: &Path,
+) -> Result<AppState> {
     let blobs = Arc::new(LocalFsBlobStore::new(blob_dir.to_path_buf()));
-    let theme = ferropress_serve::default_theme_handle().context("loading the built-in theme")?;
     let settings = SettingsHandle::new(
         load_site_settings(store)
             .await
             .context("loading settings")?,
     );
+    let theme = active_theme(store, &blobs, themes_dir, &settings.current().theme).await?;
     let taxonomies =
         TaxonomyHandle::new(load_taxonomies(store).await.context("loading taxonomies")?);
     let redirects = RedirectHandle::new(load_redirects(store).await.context("loading redirects")?);
@@ -274,6 +287,28 @@ fn read_upload(dir: &Path, file: &str, limit: usize) -> Result<Vec<u8>, String> 
     ferropress_http::import::read_limited(f, limit).map_err(|e| format!("{}: {e}", path.display()))
 }
 
+/// The site's active theme `id`, as the server serves it: its folder under
+/// `themes_dir` (or the built-in one), then its stored live revision when it has one
+/// (theme editing), with each theme's options.
+async fn active_theme(
+    store: &Arc<dyn RhypeStore>,
+    blobs: &Arc<LocalFsBlobStore>,
+    themes_dir: &Path,
+    id: &str,
+) -> Result<ThemeHandle> {
+    let values = load_theme_values(store)
+        .await
+        .context("reading the stored theme options")?;
+    let handle = ThemeHandle::with_values(ThemeRegistry::load_dir(themes_dir), id, values)
+        .context("building the active theme")?;
+    let blobs: Arc<dyn ferropress_core::BlobStore> = Arc::clone(blobs) as _;
+    LiveThemes::new(StoredThemes::new(Arc::clone(store), blobs), handle.clone())
+        .refresh_all()
+        .await
+        .map_err(|e| anyhow::anyhow!("loading the stored themes: {e}"))?;
+    Ok(handle)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -327,5 +362,56 @@ mod tests {
             std::os::unix::fs::symlink(outside.path().join("secret"), link).unwrap();
             assert!(read_upload(dir.path(), "2024/03/b.png", 10).is_err());
         }
+    }
+}
+
+#[cfg(test)]
+mod theme_tests {
+    use std::collections::HashMap;
+
+    use ferropress_core::SETTING_TYPE;
+    use ferropress_core::value::{TypeName, Value};
+    use ferropress_store_embedded::EmbeddedStore;
+
+    use super::*;
+
+    const EXAMPLE_THEMES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../examples/themes");
+
+    /// The import converts for the site's active theme, found in the themes dir as the
+    /// server finds it, not for the built-in one: here the example theme, whose block
+    /// styles a block's look maps to.
+    #[tokio::test]
+    async fn the_import_converts_for_the_sites_active_theme() {
+        let store: Arc<dyn RhypeStore> =
+            Arc::new(EmbeddedStore::open_in_memory().expect("in-memory store"));
+        let mut row: HashMap<String, Value> = HashMap::new();
+        row.insert(
+            "key".to_owned(),
+            Value::String("appearance.theme".to_owned()),
+        );
+        row.insert("value".to_owned(), Value::String("\"minimal\"".to_owned()));
+        row.insert("autoload".to_owned(), Value::Bool(true));
+        store
+            .create(&TypeName::from(SETTING_TYPE), row)
+            .await
+            .expect("write the setting");
+        let blobs = tempfile::tempdir().unwrap();
+
+        let state = app_state(&store, blobs.path(), Path::new(EXAMPLE_THEMES))
+            .await
+            .expect("the app state");
+        let styles: Vec<String> = state
+            .theme
+            .block_styles()
+            .into_iter()
+            .map(|s| s.name)
+            .collect();
+        assert_eq!(styles, ["card", "outline"]);
+
+        // A themes dir without it: the built-in theme, as the server falls back to.
+        let state = app_state(&store, blobs.path(), &blobs.path().join("none"))
+            .await
+            .expect("the app state");
+        assert!(state.theme.block_styles().is_empty());
     }
 }

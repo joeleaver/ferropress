@@ -160,7 +160,14 @@ fn a_buttons_own_look_is_reported_and_the_button_kept() {
 <!-- /wp:button --></div>
 <!-- /wp:buttons -->"#;
     let out = fx.convert_str(body, 1);
-    assert_eq!(codes(&out), ["style_dropped"]);
+    // Its colours and width, then its block style (the theme declares no `outline`).
+    assert_eq!(codes(&out), ["style_dropped", "style_dropped"]);
+    assert!(out.issues[0].message.contains("colours or width"));
+    assert!(
+        out.issues[1]
+            .message
+            .contains("its block style \"outline\"")
+    );
     assert_eq!(button(&out.tree.blocks[0]), ("A", "/a", None, false));
 }
 

@@ -120,6 +120,8 @@ mod block_tests;
 mod button_tests;
 #[cfg(test)]
 mod layout_tests;
+#[cfg(test)]
+mod style_tests;
 
 #[cfg(test)]
 mod tests {
@@ -151,6 +153,7 @@ mod tests {
             uid: "test-uid".to_owned(),
             kind,
             children: Vec::new(),
+            style: None,
         }
     }
 
@@ -189,11 +192,13 @@ mod tests {
                 align: None,
             },
             children: Vec::new(),
+            style: None,
         };
         let list = Block {
             uid: "list".to_owned(),
             kind: BlockKind::List { ordered: true },
             children: vec![item("one"), item("two")],
+            style: None,
         };
         let tree = BlockTree::from_blocks(vec![list]);
         let html = render(&tree, RenderMode::Publish);

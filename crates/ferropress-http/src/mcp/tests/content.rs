@@ -63,6 +63,7 @@ async fn a_body_markdown_cannot_hold_is_flagged_and_editable_as_a_tree() {
             align: None,
         },
         children: Vec::new(),
+        style: None,
     }])
     .to_json_value()
     .unwrap();
@@ -106,6 +107,7 @@ async fn an_embed_reads_as_fenced_json_and_writes_back_unchanged() {
         uid: "01J0000000000000000000EMBD".to_owned(),
         kind: embed.clone(),
         children: Vec::new(),
+        style: None,
     }])
     .to_json_value()
     .unwrap();

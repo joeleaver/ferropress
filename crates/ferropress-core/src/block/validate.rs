@@ -18,7 +18,8 @@ use std::collections::HashMap;
 use super::{
     BUTTON_ALIGNMENTS, Block, BlockKind, BlockTree, GALLERY_COLUMNS_RANGE, IMAGE_ALIGNMENTS,
     IMAGE_WIDTH_RANGE, LAYOUT_ALIGN, LAYOUT_CELLS_RANGE, LAYOUT_DEPTH_MAX, LAYOUT_JUSTIFY,
-    LAYOUT_STACK, SizeUse, TEXT_ALIGNMENTS,
+    LAYOUT_STACK, STYLE_NAME_MAX, STYLED_KINDS, SizeUse, TEXT_ALIGNMENTS, is_style_name,
+    takes_style,
 };
 use crate::error::{CoreError, Result};
 
@@ -106,6 +107,36 @@ fn size(path: &str, what: &str, field: &str, value: &str, use_: SizeUse) -> Resu
 }
 
 impl Block {
+    /// A style, when set, is a [style name](is_style_name) on a kind that
+    /// [takes one](takes_style).
+    fn validate_style(&self, path: &str) -> Result<()> {
+        let Some(style) = &self.style else {
+            return Ok(());
+        };
+        let what = self.kind.type_name();
+        if !takes_style(what) {
+            return Err(invalid(
+                path,
+                what,
+                format!(
+                    "a {what} takes no style; only {} blocks do",
+                    STYLED_KINDS.join(", ")
+                ),
+            ));
+        }
+        if !is_style_name(style) {
+            return Err(invalid(
+                path,
+                what,
+                format!(
+                    "style {style:?} is not a style name: lowercase letters and digits \
+                     joined by single hyphens, at most {STYLE_NAME_MAX} bytes"
+                ),
+            ));
+        }
+        Ok(())
+    }
+
     /// This block's rules, then its children's. The walk recurses once per level of
     /// nesting, so it holds nothing but the walk: the rules are
     /// [`Self::validate_own`]'s, kept out of this frame (a debug build gives every
@@ -141,6 +172,7 @@ impl Block {
             return Err(invalid(path, self.kind.type_name(), detail));
         }
         self.validate_form_block(path, within)?;
+        self.validate_style(path)?;
         match &self.kind {
             BlockKind::Image {
                 align, href, width, ..

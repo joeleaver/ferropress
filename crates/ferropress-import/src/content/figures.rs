@@ -1,4 +1,4 @@
-//! Images, galleries, figures, tables and media elements.
+//! Images, figures, tables and media elements (galleries: [`super::galleries`]).
 //!
 //! An image becomes an `Image` block only when its picture is an imported media
 //! item: the attachment named by the block editor's `id` (or the `wp-image-N`
@@ -11,9 +11,10 @@ use ferropress_core::{Block, BlockKind, IMAGE_ALIGNMENTS, IMAGE_WIDTH_RANGE, Inl
 use scraper::{CaseSensitivity, ElementRef};
 
 use super::embeds;
+use super::galleries::columns_from_classes;
 use super::html::{Flow, sole_image};
 use super::inline::{Runs, Style};
-use super::{Converter, block, block_with};
+use super::{Converter, block};
 use crate::report::{Issue, Level};
 use crate::urls::LinkTarget;
 
@@ -311,7 +312,7 @@ impl Converter<'_, '_> {
         let gallery_class =
             el.has_class("wp-block-gallery", NO_CASE) || el.has_class("gallery", NO_CASE);
         if images > 0 && only_images(fig) && (gallery_class || images > 1) {
-            self.gallery_from_html(fig, columns_from_classes(fig), f);
+            self.gallery_from_html(fig, columns_from_classes(fig), None, f);
             return;
         }
         if el.has_class("wp-block-embed", NO_CASE) {
@@ -381,74 +382,6 @@ impl Converter<'_, '_> {
                 .push(block(BlockKind::Paragraph { runs, align: None }));
         }
         f.out.extend(after);
-    }
-
-    /// A gallery written as HTML (an old block-editor gallery, a classic one): one
-    /// image per `<img>`, each with the caption and link of its own item.
-    pub(crate) fn gallery_from_html(
-        &mut self,
-        gallery: ElementRef,
-        columns: Option<u8>,
-        f: &mut Flow,
-    ) {
-        let mut images = Vec::new();
-        let mut leftovers = Vec::new();
-        let imgs: Vec<_> = gallery
-            .descendent_elements()
-            .filter(|e| e.value().name() == "img")
-            .collect();
-        for img in imgs {
-            // The item is the nearest figure / list item / dl inside the gallery.
-            let item = img
-                .ancestors()
-                .filter_map(ElementRef::wrap)
-                .take_while(|a| a.id() != gallery.id())
-                .find(|a| matches!(a.value().name(), "figure" | "li" | "dl"));
-            let caption = item
-                .and_then(|i| {
-                    i.descendent_elements().find(|e| {
-                        matches!(e.value().name(), "figcaption" | "dd")
-                            || e.value().has_class("wp-caption-text", NO_CASE)
-                    })
-                })
-                .map(|c| self.caption_runs(c, f, &mut leftovers))
-                .unwrap_or_default();
-            let link = img
-                .ancestors()
-                .filter_map(ElementRef::wrap)
-                .take_while(|a| a.id() != gallery.id())
-                .find(|a| a.value().name() == "a")
-                .and_then(|a| a.value().attr("href"))
-                .and_then(|h| self.link(h));
-            let hint = ImageHint {
-                caption,
-                link,
-                ..ImageHint::default()
-            };
-            match self.image(img, hint) {
-                ImageOutcome::Image(b) => images.push(b),
-                ImageOutcome::Fallback(bs) => leftovers.extend(bs),
-            }
-        }
-        self.push_gallery(images, columns, f);
-        f.out.extend(leftovers);
-        let caption = gallery.child_elements().find(|c| {
-            c.value().name() == "figcaption"
-                && !c.value().has_class("blocks-gallery-item__caption", NO_CASE)
-        });
-        if let Some(cap) = caption {
-            self.caption_paragraph(cap, f);
-        }
-    }
-
-    /// A gallery block from its images (nothing when there are none).
-    pub(crate) fn push_gallery(&mut self, images: Vec<Block>, columns: Option<u8>, f: &mut Flow) {
-        if images.is_empty() {
-            return;
-        }
-        let columns = columns.map(|c| c.clamp(1, 8));
-        f.out
-            .push(block_with(BlockKind::Gallery { columns }, images));
     }
 
     /// An embed block for a URL. A Kindle Instant Preview card is the `kindle` embed
@@ -649,15 +582,6 @@ pub(crate) fn align_from_classes(el: ElementRef) -> Option<String> {
     el.value().classes().find_map(|c| {
         let a = c.strip_prefix("align")?;
         IMAGE_ALIGNMENTS.contains(&a).then(|| a.to_owned())
-    })
-}
-
-/// `columns-3` (block editor) or `gallery-columns-3` (classic) → 3.
-pub(crate) fn columns_from_classes(el: ElementRef) -> Option<u8> {
-    el.value().classes().find_map(|c| {
-        c.strip_prefix("gallery-columns-")
-            .or_else(|| c.strip_prefix("columns-"))
-            .and_then(|n| n.parse().ok())
     })
 }
 

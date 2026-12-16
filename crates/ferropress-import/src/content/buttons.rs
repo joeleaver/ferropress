@@ -6,8 +6,10 @@
 //! kept. A group's justification becomes a lone button's alignment, or, for several
 //! buttons side by side, a layout of `auto`-sized cells (one button each) that
 //! wraps, never stacks, and spreads its cells as the group did. A vertical group is
-//! its buttons one above another, each aligned as the group was. What the theme
-//! draws (a button's colours, width, outline style) is not kept, and reported
+//! its buttons one above another, each aligned as the group was. A button's block
+//! style (`is-style-outline`) becomes the theme's style of that name when the theme
+//! declares one for buttons ([`super::styles`]); what the theme draws otherwise (a
+//! button's colours and width, a block style it lacks) is not kept, and reported
 //! (`style_dropped`); a button with no usable link becomes its label as text
 //! (`button_unlinked`).
 //!
@@ -19,7 +21,7 @@ use scraper::{CaseSensitivity, ElementRef};
 use serde_json::Value;
 
 use super::gutenberg::GBlock;
-use super::html::Flow;
+use super::html::{Flow, Mode};
 use super::parse::Parsed;
 use super::{Converter, block, block_with};
 use crate::report::{Issue, Level};
@@ -77,21 +79,33 @@ pub(crate) struct Group {
 impl Converter<'_, '_> {
     /// A button saying `label` (whitespace collapsed) that goes to `href` (rewritten
     /// like any link to the old site), aligned `align` (one of
-    /// [`BUTTON_ALIGNMENTS`], anything else the theme's default). Without a usable
-    /// link the label is kept as a paragraph and the loss reported; a blank label
-    /// leaves nothing.
+    /// [`BUTTON_ALIGNMENTS`], anything else the theme's default), wearing the block
+    /// style of `look`, the `core/button` block it came from (when it came from one).
+    /// Without a usable link the label is kept as a paragraph and the loss reported; a
+    /// blank label leaves nothing. Either way `look`'s look is reported lost.
     pub(crate) fn button(
         &mut self,
         label: &str,
         href: Option<&str>,
         new_window: bool,
         align: Option<&str>,
+        look: Option<&GBlock>,
     ) -> Option<Block> {
         let label = label.split_whitespace().collect::<Vec<_>>().join(" ");
+        let href = if label.is_empty() {
+            None
+        } else {
+            href.and_then(|h| self.link(h))
+        };
+        if href.is_none()
+            && let Some(b) = look
+        {
+            self.look_not_kept(b, "button");
+        }
         if label.is_empty() {
             return None;
         }
-        let Some(href) = href.and_then(|h| self.link(h)) else {
+        let Some(href) = href else {
             self.issue(
                 Issue::new(
                     Level::Warning,
@@ -110,12 +124,14 @@ impl Converter<'_, '_> {
             }));
         };
         let align = align.and_then(|a| BUTTON_ALIGNMENTS.iter().find(|k| **k == a));
-        Some(block(BlockKind::Button {
+        let mut button = block(BlockKind::Button {
             label,
             href,
             align: align.map(|a| (*a).to_owned()),
             new_window,
-        }))
+        });
+        button.style = look.and_then(|b| self.block_style(b, "button"));
+        Some(button)
     }
 
     /// `core/buttons`: its buttons, lined up as the group says.
@@ -134,8 +150,7 @@ impl Converter<'_, '_> {
         let mut buttons = Vec::new();
         for inner in b.blocks() {
             if inner.name == "core/button" {
-                self.button_style(inner);
-                self.html_into(&inner.html(), &mut buttons);
+                self.button_block(inner, &mut buttons);
             } else {
                 self.map_block(inner, &mut buttons);
             }
@@ -143,19 +158,49 @@ impl Converter<'_, '_> {
         out.extend(self.line_up(buttons, group));
     }
 
-    /// A `core/button` block's own look, which the theme now decides.
+    /// `core/button`: the button its saved `div.wp-block-button` makes, wearing the
+    /// block's style, and anything else its HTML holds, as blocks.
+    fn button_block(&mut self, b: &GBlock, out: &mut Vec<Block>) {
+        self.button_style(b);
+        let (html, codes) = self.expand_shortcodes(&b.html());
+        let doc = match self.parse_html(&html) {
+            Parsed::Tree(doc) => doc,
+            Parsed::Text(text) => {
+                self.look_not_kept(b, "button");
+                return out.extend(text);
+            }
+        };
+        let mut f = Flow::new(Mode::Html, &codes);
+        // The look goes to the first button markup; once taken, it is worn or reported.
+        let mut look = Some(b);
+        for node in doc.root_element().children() {
+            match ElementRef::wrap(node) {
+                Some(el) if look.is_some() && has(el, "wp-block-button") => {
+                    self.flush(&mut f);
+                    self.button_element(el, None, look.take(), &mut f);
+                }
+                _ => self.block_node(node, &mut f),
+            }
+        }
+        self.flush(&mut f);
+        if let Some(b) = look {
+            self.look_not_kept(b, "button");
+        }
+        out.extend(f.out);
+    }
+
+    /// A `core/button` block's own colours and width, which the theme now decides. (Its
+    /// block style, `is-style-<name>`, maps to a theme style: [`Self::button`].)
     fn button_style(&mut self, b: &GBlock) {
         let styled = ["backgroundColor", "textColor", "gradient", "style", "width"]
             .iter()
-            .any(|k| b.attrs.get(*k).is_some_and(|v| !v.is_null()))
-            || b.attr_str("className")
-                .is_some_and(|c| c.split_whitespace().any(|c| c.starts_with("is-style-")));
+            .any(|k| b.attrs.get(*k).is_some_and(|v| !v.is_null()));
         if styled {
             self.issue(
                 Issue::new(
                     Level::Note,
                     STYLE_DROPPED,
-                    "a button's own colours, width or style were not kept; the theme draws every button",
+                    "a button's own colours or width were not kept; the theme draws every button",
                 )
                 .with_detail(b.opener()),
             );
@@ -173,7 +218,7 @@ impl Converter<'_, '_> {
             self.buttons_element(el, f);
         } else if has(el, "wp-block-button") {
             self.flush(f);
-            self.button_element(el, None, f);
+            self.button_element(el, None, None, f);
         } else {
             return false;
         }
@@ -189,7 +234,7 @@ impl Converter<'_, '_> {
         for item in el.child_elements() {
             if has(item, "wp-block-button") {
                 let mut inner = f.nested();
-                self.button_element(item, None, &mut inner);
+                self.button_element(item, None, None, &mut inner);
                 buttons.extend(inner.out);
             } else {
                 let mut inner = f.nested();
@@ -204,14 +249,24 @@ impl Converter<'_, '_> {
 
     /// `div.wp-block-button` met in HTML: the button its link makes. `align` is the
     /// group's; a lone button's own `aligncenter` (and so on) class, from before
-    /// buttons came in groups, counts when there is none.
-    pub(crate) fn button_element(&mut self, el: ElementRef, align: Option<&str>, f: &mut Flow) {
+    /// buttons came in groups, counts when there is none. `look` is the `core/button`
+    /// block it was saved by, if any ([`Self::button`]).
+    pub(crate) fn button_element(
+        &mut self,
+        el: ElementRef,
+        align: Option<&str>,
+        look: Option<&GBlock>,
+        f: &mut Flow,
+    ) {
         let link = el
             .descendent_elements()
             .find(|e| has(*e, "wp-block-button__link"))
             .or_else(|| el.descendent_elements().find(|e| e.value().name() == "a"));
         let Some(link) = link else {
             // No button inside: whatever it holds, as blocks.
+            if let Some(b) = look {
+                self.look_not_kept(b, "button");
+            }
             self.block_children(*el, f);
             return;
         };
@@ -221,7 +276,7 @@ impl Converter<'_, '_> {
         let label: String = link.text().collect();
         let href = link.value().attr("href");
         let new_window = link.value().attr("target") == Some("_blank");
-        if let Some(b) = self.button(&label, href, new_window, align.or(own)) {
+        if let Some(b) = self.button(&label, href, new_window, align.or(own), look) {
             f.out.push(b);
         }
     }

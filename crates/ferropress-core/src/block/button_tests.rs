@@ -7,6 +7,7 @@ fn block(kind: BlockKind) -> Block {
         uid: "b".to_owned(),
         kind,
         children: Vec::new(),
+        style: None,
     }
 }
 
@@ -93,6 +94,7 @@ fn a_save_refuses_a_blank_label_an_unsafe_link_a_bad_alignment_or_children() {
         uid: "c".to_owned(),
         kind: BlockKind::Separator {},
         children: Vec::new(),
+        style: None,
     });
     let err = BlockTree::from_blocks(vec![b])
         .validate()
@@ -110,7 +112,9 @@ fn a_button_in_a_cell_is_checked_too() {
             uid: "c".into(),
             kind: BlockKind::cell(),
             children: vec![block(with(|_, h, _| *h = "javascript:x".into()))],
+            style: None,
         }],
+        style: None,
     }]);
     let err = tree.validate().unwrap_err().to_string();
     assert!(

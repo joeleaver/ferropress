@@ -2,7 +2,9 @@
 //! `[settings]`). They call [`crate::admin::theme_settings::service`], the code the admin's
 //! Appearance screen runs, as the token's user (`ManageSettings`: Administrators). Which
 //! theme the site uses is a site setting (`appearance.theme`), covered by
-//! `get_settings`/`update_settings`.
+//! `get_settings`/`update_settings`. `list_block_styles` lists the styles the active theme
+//! declares (`[block_styles]`), as the editor's Style menu does
+//! ([`crate::admin::block_styles`]).
 
 use axum::http::request::Parts;
 use rmcp::handler::server::wrapper::Parameters;
@@ -10,7 +12,9 @@ use rmcp::model::CallToolResult;
 use rmcp::schemars::{self, JsonSchema};
 use rmcp::{ErrorData, handler::server::tool::Extension, tool, tool_router};
 use serde::Deserialize;
+use serde_json::json;
 
+use crate::admin::block_styles;
 use crate::admin::theme_settings::service;
 
 use super::FerropressMcp;
@@ -47,6 +51,18 @@ pub(super) struct UpdateThemeSettings {
 
 #[tool_router(router = appearance_router, vis = "pub(super)")]
 impl FerropressMcp {
+    #[tool(
+        description = "List the block styles the active theme declares: each style's `name`, `label` and the block kinds it applies to (`blocks`, from layout, cell, image, gallery, button). A block wears one by name as its `style` field in block-tree JSON (`{\"uid\": …, \"kind\": {…}, \"style\": \"card\"}`) and renders with the class `fp-style-<name>`, which the theme's CSS draws. A style the theme doesn't declare is kept but draws nothing under this theme. Markdown has no styles: markdown_omits names any it would lose.",
+        annotations(read_only_hint = true)
+    )]
+    async fn list_block_styles(
+        &self,
+        Extension(parts): Extension<Parts>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let who = caller(&parts)?;
+        reply(block_styles::list(&self.state, &who).map(|styles| json!({ "styles": styles })))
+    }
+
     #[tool(
         description = "Get a theme's own options (what the theme declares it can be configured with): `theme` (its id), `label`, the `schema` describing each option (label, type, range or choices, default), `values` (every option's current value, the saved one or else the theme's default), and `saved` (the keys whose value was saved; a key not listed shows the default). Use `saved` to avoid overwriting a choice someone already made.",
         annotations(read_only_hint = true)

@@ -254,6 +254,7 @@ mod tests {
             holds_layout: false,
             holds_button: false,
             holds_text_align: false,
+            holds_style: false,
         }
     }
 

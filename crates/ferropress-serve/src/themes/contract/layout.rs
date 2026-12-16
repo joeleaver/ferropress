@@ -40,6 +40,7 @@ pub(super) fn probe_body() -> String {
         uid: String::new(),
         kind,
         children,
+        style: None,
     };
     let para = |text: &str| {
         block(
@@ -114,17 +115,7 @@ pub(super) fn layout_blocks(theme: &ThemeUnderCheck) -> Vec<Finding> {
         }
     }
 
-    let mut css = String::new();
-    let inline: Vec<String> = theme
-        .templates
-        .iter()
-        .flat_map(|(_, html)| style_elements(html))
-        .collect();
-    let stylesheets = theme.stylesheets.iter().map(|(_, t)| t.as_str());
-    for text in stylesheets.chain(inline.iter().map(String::as_str)) {
-        css.push_str(&strip_css_comments(text));
-        css.push('\n');
-    }
+    let css = theme_css(theme);
     let missing: Vec<&str> = HOOKS
         .iter()
         .copied()
@@ -145,9 +136,26 @@ pub(super) fn layout_blocks(theme: &ThemeUnderCheck) -> Vec<Finding> {
     f.into_vec()
 }
 
+/// All of the theme's CSS, comments aside: every `.css` asset, then the `<style>` elements
+/// of every template (a theme may inline its CSS). The scan the hook checks read.
+pub(super) fn theme_css(theme: &ThemeUnderCheck) -> String {
+    let mut css = String::new();
+    let inline: Vec<String> = theme
+        .templates
+        .iter()
+        .flat_map(|(_, html)| style_elements(html))
+        .collect();
+    let stylesheets = theme.stylesheets.iter().map(|(_, t)| t.as_str());
+    for text in stylesheets.chain(inline.iter().map(String::as_str)) {
+        css.push_str(&strip_css_comments(text));
+        css.push('\n');
+    }
+    css
+}
+
 /// Whether `text` holds `token` as a whole name: not followed by another name character, so
 /// `--fp-cell-flex` isn't found in `--fp-cell-flex-medium` alone.
-fn mentions(text: &str, token: &str) -> bool {
+pub(super) fn mentions(text: &str, token: &str) -> bool {
     text.match_indices(token).any(|(at, _)| {
         !text[at + token.len()..]
             .chars()

@@ -49,7 +49,7 @@ use ferropress_core::{
     SizeUse, block::Unit,
 };
 
-use crate::blocks::render_block;
+use crate::blocks::{render_block, style_class};
 use crate::{CustomBlockRenderer, RenderMode};
 
 /// The entry of `allowed` equal to `value`: the fixed spelling, never the stored one.
@@ -80,7 +80,10 @@ pub(crate) fn layout(block: &Block, mode: RenderMode, custom: &dyn CustomBlockRe
         return String::new();
     }
     let stack = listed(&LAYOUT_STACK, stack.as_deref()).unwrap_or(LAYOUT_STACK_DEFAULT);
-    let mut open = format!("<div class=\"fp-layout\" data-stack=\"{stack}\"");
+    let mut open = format!(
+        "<div class=\"fp-layout{}\" data-stack=\"{stack}\"",
+        style_class(block)
+    );
     if let Some(justify) = listed(&LAYOUT_JUSTIFY, justify.as_deref()) {
         let _ = write!(open, " data-justify=\"{justify}\"");
     }
@@ -127,7 +130,7 @@ fn cell(block: &Block, mode: RenderMode, custom: &dyn CustomBlockRenderer) -> St
     else {
         return String::new();
     };
-    let mut open = String::from("<div class=\"fp-cell\"");
+    let mut open = format!("<div class=\"fp-cell{}\"", style_class(block));
     let mut style = String::new();
     for (suffix, value) in [
         ("", size),

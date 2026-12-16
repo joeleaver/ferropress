@@ -16,6 +16,7 @@ fn blk(kind: BlockKind, children: Vec<Block>) -> Block {
         uid: String::new(),
         kind,
         children,
+        style: None,
     }
 }
 
@@ -102,6 +103,7 @@ fn no_uids(blocks: &[Block]) -> Vec<Block> {
             uid: String::new(),
             kind: b.kind.clone(),
             children: no_uids(&b.children),
+            style: b.style.clone(),
         })
         .collect()
 }

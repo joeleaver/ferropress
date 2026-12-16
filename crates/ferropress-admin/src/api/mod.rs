@@ -17,6 +17,7 @@ use web_sys::RequestCredentials;
 
 use gloo_net::http::{Request, Response};
 
+mod block_styles;
 mod comments;
 mod import;
 mod media;
@@ -33,6 +34,7 @@ mod trash;
 mod users;
 mod widgets;
 
+pub use block_styles::*;
 pub use comments::*;
 pub use import::*;
 pub use media::*;

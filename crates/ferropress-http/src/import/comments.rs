@@ -339,6 +339,8 @@ fn body_text(run: &Run<'_>, item: &Item, content: &str) -> (String, bool) {
         reusable: &run.reusable,
         item: item.id,
         footnotes: None,
+        // A comment body keeps no blocks that wear a style.
+        styles: &ferropress_import::content::NoStyles,
     };
     let converted = convert::convert_classic(content, &ctx);
     let formatted = converted.tree.blocks.iter().any(|b| !is_plain(b));

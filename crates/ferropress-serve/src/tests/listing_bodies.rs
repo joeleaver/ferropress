@@ -89,6 +89,7 @@ async fn set_body(store: &Arc<dyn RhypeStore>, id: ObjectId, text: &str) {
             align: None,
         },
         children: Vec::new(),
+        style: None,
     }]);
     let mut fields = HashMap::new();
     fields.insert(

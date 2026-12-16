@@ -26,7 +26,7 @@ use super::cell_editor::{CellEditor, cell_editor_host};
 use super::content_list::{load_pages, load_posts};
 use super::content_trash::TrashCall;
 use super::editor_fields::{self, EditorField, Invalid};
-use super::figure_card::{self, Nesting};
+use super::figure_card::{self, Nesting, style_menu};
 use super::media_picker::{Chosen, Picker, featured_choice};
 use super::page_editor::{PageMeta, preview_page, save_page};
 use super::post_editor::{preview_post, save_post};
@@ -151,7 +151,7 @@ pub(super) fn editor_view(
     let tick = change_tick(editor);
     // Figures (images, galleries, layouts, spacers) are drawn as cards while the
     // editor shows; a layout's cells open in cell editors over the view.
-    let cells = CellEditor::new(picker, auth);
+    let cells = CellEditor::new(picker, auth, style_menu::load(auth));
     figure_card::register(editor, picker, Nesting { cells, depth: 0 });
     let hover = BlockHover::new();
     let shown = move || {

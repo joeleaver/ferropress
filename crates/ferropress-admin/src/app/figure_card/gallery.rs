@@ -12,6 +12,7 @@ use rinch_web::NodeViewCtx;
 use super::model::{
     GalleryEdit, ImageEdit, column_choices, columns_value, edit_gallery, image_view,
 };
+use super::style_menu::{BlockStyles, card_style};
 use super::{apply, current};
 use crate::app::media_picker::{Chosen, Picker};
 
@@ -68,7 +69,7 @@ fn count_label(n: usize) -> String {
 }
 
 #[component]
-pub(super) fn gallery_card(ctx: NodeViewCtx, picker: Picker) -> NodeHandle {
+pub(super) fn gallery_card(ctx: NodeViewCtx, picker: Picker, styles: BlockStyles) -> NodeHandle {
     let error = Signal::new(String::new());
     let edit: Edit = {
         let ctx = ctx.clone();
@@ -106,6 +107,7 @@ pub(super) fn gallery_card(ctx: NodeViewCtx, picker: Picker) -> NodeHandle {
         .map(|(value, label)| rsx! { option { value: value, {label} } })
         .collect();
 
+    let style_menu = card_style(__scope, &ctx, "gallery", styles, error);
     rsx! {
         figure {
             class: "figcard",
@@ -127,6 +129,7 @@ pub(super) fn gallery_card(ctx: NodeViewCtx, picker: Picker) -> NodeHandle {
             }
             div { class: "figcard__bar",
                 span { {move || count_label(tiles(current(&c3).as_ref()).len())} }
+                {style_menu}
                 span { class: "figcard__spacer" }
                 label { class: "figcard__columns", "Columns"
                     select {

@@ -83,6 +83,8 @@ pub(super) struct CellView {
     pub size_narrow: String,
     /// Its own alignment (`""`: the layout's).
     pub align: String,
+    /// The theme style it wears, by name.
+    pub theme_style: Option<String>,
     /// The tag on its top edge: its size, or `1fr` for an equal share.
     pub measure: String,
     /// The preview's `style`: its flex share and alignment.
@@ -102,6 +104,8 @@ pub(super) struct LayoutView {
     pub wrap: bool,
     /// Always one of the stack choices (the default when unset).
     pub stack: String,
+    /// The theme style it wears, by name.
+    pub theme_style: Option<String>,
     pub cells: Vec<CellView>,
 }
 
@@ -127,6 +131,7 @@ pub(super) fn layout_view(block: &Block) -> Option<LayoutView> {
         stack: stack
             .clone()
             .unwrap_or_else(|| LAYOUT_STACK_DEFAULT.to_owned()),
+        theme_style: block.style.clone(),
         cells: block.children.iter().filter_map(cell_view).collect(),
     })
 }
@@ -159,6 +164,7 @@ fn cell_view(cell: &Block) -> Option<CellView> {
         size_medium: size_medium.clone().unwrap_or_default(),
         size_narrow: size_narrow.clone().unwrap_or_default(),
         align,
+        theme_style: cell.style.clone(),
         style,
         more: cell.children.len().saturating_sub(lines.len()),
         lines,

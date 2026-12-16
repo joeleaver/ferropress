@@ -252,6 +252,7 @@ pub(super) fn paragraph(text: &str) -> Value {
             align: None,
         },
         children: Vec::new(),
+        style: None,
     }]);
     Value::Json(tree.to_json_value().expect("block tree serializes"))
 }
