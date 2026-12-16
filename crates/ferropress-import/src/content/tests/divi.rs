@@ -406,3 +406,33 @@ fn a_comment_is_never_read_as_divi() {
     assert!(!out.divi);
     assert!(codes(&out).iter().all(|c| *c == "shortcode_dropped"));
 }
+
+#[test]
+fn a_hidden_module_between_columns_leaves_the_row_a_layout() {
+    let fx = Fixture::from_wxr(DIVI);
+    let body = "[et_pb_section][et_pb_row][et_pb_column type=\"1_2\"][et_pb_text]<p>A</p>[/et_pb_text][/et_pb_column][et_pb_text disabled_on=\"on|on|on\"]<p>Gone</p>[/et_pb_text][et_pb_column type=\"1_2\"][et_pb_text]<p>B</p>[/et_pb_text][/et_pb_column][/et_pb_row][/et_pb_section]";
+    let out = convert_divi(&fx, body, &NoStyles);
+    assert_eq!(kinds(&out.tree.blocks), ["layout"]);
+    assert_eq!(codes(&out), ["divi_hidden_dropped"]);
+}
+
+#[test]
+fn an_empty_button_or_image_is_reported_and_a_label_is_text() {
+    let fx = Fixture::from_wxr(DIVI);
+    let body = "[et_pb_section][et_pb_row][et_pb_column type=\"4_4\"][et_pb_button button_url=\"/a\"][/et_pb_button][et_pb_image alt=\"x\"][/et_pb_image][et_pb_button button_url=\"/b\" button_text=\"Tom &amp; Jerry&#8217;s\"][/et_pb_button][/et_pb_column][/et_pb_row][/et_pb_section]";
+    let out = convert_divi(&fx, body, &NoStyles);
+    assert_eq!(kinds(&out.tree.blocks), ["button"]);
+    let BlockKind::Button { label, .. } = &out.tree.blocks[0].kind else {
+        unreachable!()
+    };
+    assert_eq!(label, "Tom & Jerry\u{2019}s");
+    assert_eq!(codes(&out), ["element_dropped", "element_dropped"]);
+    assert_eq!(
+        out.issues[0].message,
+        "a Divi button with no label was removed"
+    );
+    assert_eq!(
+        out.issues[1].message,
+        "a Divi image with no picture was removed"
+    );
+}

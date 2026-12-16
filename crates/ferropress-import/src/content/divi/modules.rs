@@ -93,10 +93,14 @@ impl Converter<'_, '_> {
                         "button_alignment",
                     ],
                 );
-                let label = m.attr("button_text").unwrap_or_default();
+                // The label is text as Divi shows it: character references decoded.
+                let label = super::super::plain_text(m.attr("button_text").unwrap_or_default());
+                if label.is_empty() {
+                    return self.divi_empty(m, "button with no label");
+                }
                 let align = m.attr("button_alignment");
                 out.extend(self.button(
-                    label,
+                    &label,
                     m.attr("button_url"),
                     m.on("url_new_window"),
                     align,
@@ -133,8 +137,23 @@ impl Converter<'_, '_> {
             kept.push("align");
         }
         self.divi_settings(m, &kept);
+        if m.attr("src").is_none() {
+            return self.divi_empty(m, "image with no picture");
+        }
         let link = m.attr("url").and_then(|u| self.link(u));
         self.divi_picture(m.attr("src"), m.attr("alt"), link, center, out);
+    }
+
+    /// A module with nothing to show (`what`): removed, and said so.
+    fn divi_empty(&mut self, m: &Module, what: &str) {
+        self.issue(
+            Issue::new(
+                Level::Warning,
+                "element_dropped",
+                format!("a Divi {what} was removed"),
+            )
+            .with_detail(&m.opener),
+        );
     }
 
     /// An image from a module's `src`, resolved as an `<img>` in the body would be.

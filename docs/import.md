@@ -697,7 +697,9 @@ classic body or in the block editor's Divi placeholder block (`divi/placeholder`
 then are `[et_pb_…]` shortcodes the builder's: in any other body, a lone `[et_pb_text]` is
 a plugin's shortcode like any other (`shortcode_dropped`, its content kept). Text outside
 the builder's shortcodes converts as classic content, and so does every other shortcode
-inside a module's text. A comment is never read as Divi content.
+inside a module's text. A comment is never read as Divi content. As in WordPress, an
+unescaped `[et_pb_section]` anywhere in a classic body counts, even one written as an
+example inside `<code>`: escape it as `[[et_pb_section]]` to keep it text.
 
 - **A section** is a band of rows, which follow one another. A *specialty* section, whose
   columns sit side by side with rows inside them, becomes a layout as a row does; a
@@ -725,7 +727,8 @@ inside a module's text. A comment is never read as Divi content.
   `external_image`), with its `alt`, its link (`url`) and `align="center"`.
 - **Button** (`et_pb_button`) → a [button](#buttons): `button_text` is its label,
   `button_url` its link, `url_new_window` opens it in a new window, `button_alignment` its
-  alignment. One with no usable link is its label as text (`button_unlinked`).
+  alignment. One with no usable link is its label as text (`button_unlinked`); one with no
+  label is removed (`element_dropped`), as is an image module with no `src`.
 - **Divider** (`et_pb_divider`) → a separator; with *Show divider* off (space only), a
   spacer of its `height` (removed, with a `layout_setting_dropped` note, when it has none
   in the size grammar).
@@ -781,7 +784,7 @@ could not be imported).
 | `media_unresolved` | Warning | an upload or attachment that was not imported → a link to where it was |
 | `link_not_rewritten` | Note | a link to an old-site page that was not imported → left pointing at the old site |
 | `unsafe_link_dropped` | Warning | a `javascript:` (or other unsafe) link → its text kept, the link removed |
-| `element_dropped` | Warning | scripts, styles, form controls outside a `<form>`, `<svg>` and the like, an embed with no URL, a gallery with no imported image → removed, the markup in the report |
+| `element_dropped` | Warning | scripts, styles, form controls outside a `<form>`, `<svg>` and the like, an embed with no URL, a gallery with no imported image, a Divi button with no label or image with no picture → removed, the markup in the report |
 | `shortcode_dropped` | Warning | a plugin shortcode other than a form's (has `name=value` attributes, a closing tag or `/]`) → removed; an enclosing one keeps its content |
 | `shortcode_kept_as_text` | Note | a bare `[word]` (could be a shortcode or just brackets) → kept as text |
 | `gallery_order_fixed` | Note | a `[gallery]` with a random or other order → the listed order |

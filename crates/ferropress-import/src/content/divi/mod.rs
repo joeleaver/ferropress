@@ -160,11 +160,16 @@ pub(crate) fn pieces(s: &str) -> Vec<Piece> {
     out
 }
 
+/// The largest denominator a column's share may have. Divi's own are at most 6; past
+/// 12 (a layout's most cells) a share is not one Divi writes, and is read as unknown,
+/// which also bounds the arithmetic in [`cell_sizes`] (the lcm of 1..=12 is 27720).
+const MAX_DENOMINATOR: u64 = 12;
+
 /// A column's share of its row, from Divi's `a_b` (`1_3`): `(a, b)`.
 fn fraction(value: &str) -> Option<(u64, u64)> {
     let (a, b) = value.trim().split_once('_')?;
     let (a, b) = (a.parse::<u64>().ok()?, b.parse::<u64>().ok()?);
-    (a > 0 && b > 0 && a <= b).then_some((a, b))
+    (a > 0 && b > 0 && a <= b && b <= MAX_DENOMINATOR).then_some((a, b))
 }
 
 fn gcd(a: u64, b: u64) -> u64 {
@@ -274,7 +279,8 @@ impl Converter<'_, '_> {
             .into_iter()
             .filter(|p| !p.is_blank())
             .collect();
-        pieces.retain(|p| !matches!(p, Piece::Module(c) if c.is_column() && self.divi_hidden(c)));
+        // A hidden column or module is gone before the row's shape is judged.
+        pieces.retain(|p| !matches!(p, Piece::Module(c) if self.divi_hidden(c)));
         if pieces.is_empty() {
             self.divi_settings(m, ROW_SETTINGS);
             return;
@@ -433,5 +439,11 @@ mod tests {
         );
         // An unknown share: equal shares.
         assert_eq!(cell_sizes(&f("1_2,x")), vec![None, None]);
+        // Shares Divi never writes, whose arithmetic would overflow: unknown too.
+        assert_eq!(
+            cell_sizes(&f("1_10000000019,1_10000000033")),
+            vec![None, None]
+        );
+        assert_eq!(fraction("1_13"), None);
     }
 }
