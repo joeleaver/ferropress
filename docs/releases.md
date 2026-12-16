@@ -283,6 +283,37 @@ such an image 150 px tall unless it has both `width` and `height`, so images in 
 showed squashed. 0.11.1 drops `auto`. Every page cached by 0.11.0 is rendered once more on its next
 request or regeneration. The store schema doesn't change, and nothing in a theme needs to change.
 
+**Changed in 0.12.0:** the store schema grows (see [`docs/remote-store.md`](remote-store.md)),
+so this upgrade, like every one, can't be rolled back.
+
+- **New types.** Forms (`Form`, `FormDefinition`, `FormSubmission` and their delivery records)
+  and `StoredSecret`, plus `SiteFile`. The embedded store adds them when it opens. A remote
+  server needs them added before this build connects. The forms internals are there to store and
+  deliver submissions, but no part of the admin or a theme shows forms yet. Upgrade every
+  instance sharing a remote store before using forms ([`docs/remote-store.md`](remote-store.md)).
+- **The server secret now seals secrets.** A secret an owner enters in the admin (a plugin's
+  `secret` setting, and once forms ship, a form webhook's signing secret) is sealed under a key
+  derived from `FERROPRESS_ADMIN_SECRET`. Every instance sharing the store needs the same one,
+  and changing it makes the sealed secrets unreadable until they are entered again.
+- **Site files** ([`docs/site-files.md`](site-files.md)): an Administrator can publish a file
+  at a path of its own, such as `/tool.html`. It is served exactly as uploaded, on the site's
+  own origin. An older instance still running during a rolling upgrade doesn't serve site files
+  and doesn't refuse content at their paths, so upgrade every instance before uploading one.
+- **Re-running an import converts more.** The importer converts Divi 4 Builder pages, buttons,
+  text alignment, block styles, Kindle preview cards and tracking pixels. Its converter version
+  is now 8, so a re-run converts again the entries an older one carried over less well, and
+  leaves alone the ones edited since ([`docs/import.md`](import.md), *Re-running after an
+  upgrade*). `import` now takes `--themes-dir`, so a look can map to a style the site's own
+  theme declares. `--fetch-external-images` fetches images hosted elsewhere, on request.
+- **Pages render again.** Pages cached before the upgrade are rendered once more on their next
+  request or regeneration.
+- **Themes need no change.** A theme can declare named block styles (`[block_styles.<name>]`
+  in `theme.toml`; [Block styles](themes.md#block-styles)). The contract check's new step
+  applies only to a theme that declares some. A theme without CSS for the new markup still
+  works: a button (`.fp-button`) reads as a plain link and aligned text (`.fp-text-*`) keeps
+  the theme's alignment. To style them, start from the example theme's rules
+  ("The body's markup" in [`docs/themes.md`](themes.md)).
+
 ## Pointing the server at the archive's directories
 
 The defaults for these settings are paths inside a source checkout
