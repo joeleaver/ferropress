@@ -280,7 +280,8 @@ off. See [analytics.md](analytics.md) for what is added to the public pages.
 `formatting.texturize` `true` shows quotes, apostrophes and dashes curled the way WordPress
 does, `false` shows text as typed. It changes how pages look, never what is stored, and every
 cached page is rebuilt when it changes. A site imported from WordPress has it on unless
-someone turned it off (see [Curly quotes](themes.md#curly-quotes)).
+someone turned it off after it was on: `false` sent while it was never on is the default and
+stores nothing, so a later import still turns it on (see [Curly quotes](import.md#curly-quotes)).
 
 A post or page's `excerpt` is plain text of at most 1,000 characters: listings, feeds and the
 page's meta description use it, and fall back to the start of the body when it is empty. Leave it
