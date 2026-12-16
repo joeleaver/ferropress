@@ -291,7 +291,7 @@ so this upgrade, like every one, can't be rolled back.
   server needs them added before this build connects. The forms internals are there to store and
   deliver submissions, but no part of the admin or a theme shows forms yet.
 - **The server secret now seals secrets.** A secret an owner enters in the admin (a plugin's
-  `secret` setting, a form webhook's signing secret) is sealed under a key derived from
+  `secret` setting, and once forms ship, a form webhook's signing secret) is sealed under a key derived from
   `FERROPRESS_ADMIN_SECRET`. Every instance sharing the store needs the same one, and changing it
   makes the sealed secrets unreadable until they are entered again.
 - **Site files** ([`docs/site-files.md`](site-files.md)): an Administrator can publish a file
