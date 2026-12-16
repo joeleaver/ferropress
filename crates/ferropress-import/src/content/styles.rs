@@ -8,12 +8,14 @@
 //! names `card`, the one well-known pattern. A block wears the first one the theme
 //! declares for its kind ([`Styles`], which the caller backs with the active theme).
 //! When none is declared, the look is reported (`style_dropped`), naming what was lost.
+//! The style is decided where the block of that kind is made
+//! ([`Converter::block_style`]); a conversion that makes none reports the look instead
+//! ([`Converter::look_not_kept`]), so each look is worn or reported once.
 //!
 //! [`container_style`] is the pure mapping: any source that knows a block's signals (a
 //! page builder's module with a background and a shadow, say) maps through it the same
 //! way.
 
-use ferropress_core::Block;
 use serde_json::Value;
 
 use super::Converter;
@@ -127,7 +129,7 @@ impl Converter<'_, '_> {
         self.look_of(b, kind, false);
     }
 
-    /// [`Self::block_style`], or with `mappable` false (`b` did not become one block of
+    /// [`Self::block_style`], or with `mappable` false (`b` did not become a block of
     /// its kind, so nothing can wear the style) only the report of what was lost. What
     /// the style kept is not reported; anything else of the look is (a named block style
     /// the theme lacks, when the decorations became a `card`).
@@ -176,17 +178,6 @@ impl Converter<'_, '_> {
             );
         }
         kept
-    }
-
-    /// Give the block `b` became its style: the one block in `made` of kind `kind`, when
-    /// `b` became exactly one. Otherwise (a layout flattened, say) its look is reported.
-    pub(crate) fn style_made(&mut self, b: &GBlock, kind: &str, made: &mut [Block]) {
-        match made {
-            [one] if one.kind.type_name() == kind => one.style = self.block_style(b, kind),
-            _ => {
-                self.look_of(b, kind, false);
-            }
-        }
     }
 }
 

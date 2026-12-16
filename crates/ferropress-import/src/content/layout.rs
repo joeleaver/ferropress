@@ -159,10 +159,9 @@ impl Converter<'_, '_> {
     /// here): the group then flattens as any container does.
     pub(crate) fn styled_group(&mut self, b: &GBlock, out: &mut Vec<Block>) -> bool {
         let signals = super::Signals::of_block(b);
-        let Some(style) = super::container_style(self.ctx.styles, "layout", &signals) else {
-            return false;
-        };
-        if self.cannot_lay_out(1, "blocks").is_some() {
+        if super::container_style(self.ctx.styles, "layout", &signals).is_none()
+            || self.cannot_lay_out(1, "blocks").is_some()
+        {
             return false;
         }
         let content = self.inside("a group", |conv| {
@@ -174,7 +173,9 @@ impl Converter<'_, '_> {
             Settings::default().into_kind(),
             vec![cell(None, None, content)],
         );
-        layout.style = Some(style);
+        // The same style, now that a layout wears it, with whatever of the look it
+        // doesn't keep (a block style the theme lacks) reported.
+        layout.style = self.block_style(b, "layout");
         out.push(layout);
         true
     }

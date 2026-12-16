@@ -23,6 +23,7 @@ mod embeds;
 mod figures;
 mod flat;
 mod forms;
+mod galleries;
 mod gutenberg;
 mod html;
 mod inline;

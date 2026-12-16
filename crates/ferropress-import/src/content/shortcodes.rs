@@ -568,7 +568,7 @@ impl Converter<'_, '_> {
                 .with_detail(&code.raw),
             );
         }
-        self.push_gallery(images, Some(columns), f);
+        self.push_gallery(images, Some(columns), None, f);
     }
 }
 

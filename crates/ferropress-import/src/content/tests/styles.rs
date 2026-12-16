@@ -4,14 +4,17 @@
 use super::*;
 use crate::content::{CARD, Styles};
 
-/// A theme declaring `card` for layouts and cells, `rounded` for images and `outline`
-/// for buttons: the example theme's kind of set.
+/// A theme declaring `card` for layouts and cells, `rounded` for images, `framed` for
+/// galleries and `outline` for buttons: the example theme's kind of set.
 struct Theme;
 impl Styles for Theme {
     fn declares(&self, name: &str, kind: &str) -> bool {
         matches!(
             (name, kind),
-            (CARD, "layout" | "cell") | ("rounded", "image") | ("outline", "button")
+            (CARD, "layout" | "cell")
+                | ("rounded", "image")
+                | ("framed", "gallery")
+                | ("outline", "button")
         )
     }
 }
@@ -98,6 +101,119 @@ fn an_image_in_a_gallery_wears_its_block_style() {
     let out = fx.convert_str(body, 1);
     assert_eq!(out.tree.blocks[0].children[0].style, None);
     assert_eq!(codes(&out), ["style_dropped"], "{:#?}", out.issues);
+}
+
+/// A framed gallery with a caption, which becomes a paragraph after the gallery.
+const CAPTIONED_GALLERY: &str = r#"<!-- wp:gallery {"linkTo":"none","className":"is-style-framed"} -->
+<figure class="wp-block-gallery has-nested-images columns-default is-cropped is-style-framed"><!-- wp:image {"id":20} -->
+<figure class="wp-block-image"><img src="https://www.example.org/wp-content/uploads/2024/03/cat.jpg" alt="A" class="wp-image-20"/></figure>
+<!-- /wp:image --><figcaption class="blocks-gallery-caption wp-element-caption">Our cats</figcaption></figure>
+<!-- /wp:gallery -->"#;
+
+/// The `style_dropped` messages of `out`.
+fn dropped(out: &Converted) -> Vec<&str> {
+    out.issues
+        .iter()
+        .filter(|i| i.code == "style_dropped")
+        .map(|i| i.message.as_str())
+        .collect()
+}
+
+#[test]
+fn a_captioned_gallery_wears_its_block_style() {
+    let fx = Fixture::new();
+    let out = fx.convert_styled(CAPTIONED_GALLERY, 1, &Theme);
+    assert_eq!(
+        kinds(&out.tree.blocks),
+        ["gallery", "p"],
+        "{:#?}",
+        out.issues
+    );
+    assert_eq!(out.tree.blocks[0].style.as_deref(), Some("framed"));
+    assert_eq!(out.tree.blocks[1].style, None);
+    assert!(dropped(&out).is_empty(), "{:#?}", out.issues);
+}
+
+#[test]
+fn a_captioned_gallery_under_no_styles_is_reported_once() {
+    let fx = Fixture::new();
+    let out = fx.convert_str(CAPTIONED_GALLERY, 1);
+    assert_eq!(
+        kinds(&out.tree.blocks),
+        ["gallery", "p"],
+        "{:#?}",
+        out.issues
+    );
+    assert!(out.tree.blocks.iter().all(|b| b.style.is_none()));
+    let dropped = dropped(&out);
+    assert_eq!(dropped.len(), 1, "{dropped:#?}");
+    assert!(
+        dropped[0].starts_with(
+            "a gallery block's look (its block style \"framed\") was not kept: the active \
+             theme declares no matching block style for a gallery"
+        ),
+        "{}",
+        dropped[0]
+    );
+}
+
+#[test]
+fn a_spilled_caption_leaves_the_image_and_its_gallery_styled() {
+    let fx = Fixture::new();
+    // The caption holds a list, which can't be caption text: it follows the picture.
+    let image = r#"<!-- wp:image {"id":20,"className":"is-style-rounded"} -->
+<figure class="wp-block-image is-style-rounded"><img src="https://www.example.org/wp-content/uploads/2024/03/cat.jpg" alt="A" class="wp-image-20"/><figcaption class="wp-element-caption">Cats<ul><li>Tom</li></ul></figcaption></figure>
+<!-- /wp:image -->"#;
+    let out = fx.convert_styled(image, 1, &Theme);
+    assert_eq!(
+        kinds(&out.tree.blocks),
+        ["img", "p", "list"],
+        "{:#?}",
+        out.issues
+    );
+    assert_eq!(out.tree.blocks[0].style.as_deref(), Some("rounded"));
+    assert!(dropped(&out).is_empty(), "{:#?}", out.issues);
+
+    let gallery = format!(
+        r#"<!-- wp:gallery {{"linkTo":"none","className":"is-style-framed"}} -->
+<figure class="wp-block-gallery has-nested-images columns-default is-style-framed">{image}</figure>
+<!-- /wp:gallery -->"#
+    );
+    let out = fx.convert_styled(&gallery, 1, &Theme);
+    assert_eq!(
+        kinds(&out.tree.blocks),
+        ["gallery", "p", "list"],
+        "{:#?}",
+        out.issues
+    );
+    assert_eq!(out.tree.blocks[0].style.as_deref(), Some("framed"));
+    assert_eq!(
+        out.tree.blocks[0].children[0].style.as_deref(),
+        Some("rounded")
+    );
+    assert!(dropped(&out).is_empty(), "{:#?}", out.issues);
+}
+
+#[test]
+fn a_decorated_group_reports_the_block_style_its_card_replaces() {
+    let fx = Fixture::new();
+    let body = r##"<!-- wp:group {"className":"is-style-x","style":{"border":{"width":"1px","color":"#ccc"}},"layout":{"type":"constrained"}} -->
+<div class="wp-block-group is-style-x has-border-color"><!-- wp:paragraph -->
+<p>Details</p>
+<!-- /wp:paragraph --></div>
+<!-- /wp:group -->"##;
+    let out = fx.convert_styled(body, 1, &Theme);
+    assert_eq!(kinds(&out.tree.blocks), ["layout"], "{:#?}", out.issues);
+    assert_eq!(out.tree.blocks[0].style.as_deref(), Some(CARD));
+    assert_eq!(codes(&out), ["style_dropped"], "{:#?}", out.issues);
+    assert!(
+        out.issues[0].message.starts_with(
+            "a group block's look (its block style \"x\") was not kept: the active theme \
+             declares no matching block style for a layout"
+        ),
+        "{}",
+        out.issues[0].message
+    );
 }
 
 #[test]
