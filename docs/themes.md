@@ -774,6 +774,11 @@ The endless-scroll script is theme-agnostic: copy it from the built-in theme
 into your `base.html` if you want the enhancement. Without it the pager is a plain set of
 links, which is a fine theme too.
 
+Core also adds to every public page, itself, the site's analytics snippet when an
+Administrator has turned analytics on: just before the first `</head>`, after your own head
+markup. A theme needs nothing for it and its templates see nothing of it; keep `</head>` in
+`base.html` and `404.html`. See [analytics.md](analytics.md#for-theme-authors).
+
 The islands are a WebAssembly bundle. Load it once, at the end of `base.html`, when the page has
 something to mount:
 

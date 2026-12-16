@@ -271,6 +271,11 @@ that key) unless the id is a published page, and when it is the `reading.page_on
 too (on whichever key the call changed). `get_page`'s `is_posts_page` says a page is the live
 posts page, so trashing it would leave the list of posts without an address.
 
+`update_settings` turns on analytics as **Settings › Analytics** does: `analytics.provider`
+`"ga4"` with `analytics.id` a GA4 measurement ID (`G-` then letters and digits), saved in upper
+case; a bad or missing id is refused (`invalid_input` on `analytics.id`), and `"none"` turns it
+off. See [analytics.md](analytics.md) for what is added to the public pages.
+
 A post or page's `excerpt` is plain text of at most 1,000 characters: listings, feeds and the
 page's meta description use it, and fall back to the start of the body when it is empty. Leave it
 out of `update_*` to keep it; `""` clears it. `get_post` and `get_page` also answer the entry's
