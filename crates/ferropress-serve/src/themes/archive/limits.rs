@@ -75,7 +75,7 @@ const APPLE_DOUBLE_BYTES: usize = 4096;
 /// which leaves room for a README or a licence beside a theme with fewer files.
 pub(super) const IGNORED_BYTES: usize = MAX_ARCHIVE_ENTRIES * APPLE_DOUBLE_BYTES;
 
-/// The most file bytes an admissible theme holds: its assets and its text files (the six fixed
+/// The most file bytes an admissible theme holds: its assets and its text files (the seven fixed
 /// ones and its declared page templates).
 const MAX_THEME_BYTES: usize =
     MAX_THEME_ASSET_BYTES as usize + MAX_TEXT_FILES * MAX_TEXT_FILE_BYTES;

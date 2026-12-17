@@ -20,7 +20,7 @@ pub fn builtin_name() -> String {
     builtin_sources().label
 }
 
-/// The built-in theme's tree: its seven templates and a `theme.toml` declaring its id, name,
+/// The built-in theme's tree: its six templates and a `theme.toml` declaring its id, name,
 /// nav locations and widget areas, so the tree loads as exactly the theme the built-in is.
 pub fn builtin_files() -> ThemeFiles {
     let sources = builtin_sources();

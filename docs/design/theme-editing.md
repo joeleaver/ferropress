@@ -44,7 +44,7 @@ The facts this design builds on, from the code as of `581d81d`:
 
 - **A theme is a value.** `ThemeRegistry` (`crates/ferropress-serve/src/themes/mod.rs`) holds
   `ThemeSources` per id: a label, the four template sources (`base.html`, `single.html`,
-  `home.html`, `page-wide.html`), the optional `404.html`, the menus and widget areas from
+  `home.html`, `page-wide.html`), the optional `404.html` and `form.html`, the menus and widget areas from
   `theme.toml`, the declared options, and the assets as bytes in memory (`ThemeAssets`). The
   module docs already anticipate this work: "a later store-backed theme source only has to
   produce the same value."
@@ -60,7 +60,7 @@ The facts this design builds on, from the code as of `581d81d`:
   hash over every asset's path and bytes. The current version is served `immutable`; a stale
   version gets the current file with `no-cache`. Limits: 16 MiB a file, 64 MiB and 4096 files a
   theme. `ThemeAssets::from_files` already builds the set from in-memory bytes.
-- **The template slots are fixed.** A theme fills four slots plus `404.html`; it cannot add
+- **The template slots are fixed.** A theme fills four slots plus `404.html` and `form.html`; it cannot add
   partials or new page templates. This design does not change that.
 - **The sandbox is incomplete.** `ferropress-theme` caps recursion and output size, but the
   wall-clock render budget and the function allow-list are still `TODO`s
@@ -90,8 +90,8 @@ The facts this design builds on, from the code as of `581d81d`:
 
 A **theme tree** is exactly what the loader reads, and nothing else:
 
-- `theme.toml`, `base.html`, `single.html`, `home.html`, `page-wide.html`, and `404.html` if
-  present;
+- `theme.toml`, `base.html`, `single.html`, `home.html`, `page-wide.html`, and `404.html` and
+  `form.html` if present;
 - the page template files `page-<name>.html` at the top (a theme declares them in
   `[page_templates]`; at most 32, see [Page templates](../themes.md#page-templates));
 - every admitted file under `assets/`, by its path (`assets/css/site.css`).

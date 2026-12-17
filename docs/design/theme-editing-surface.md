@@ -228,7 +228,7 @@ fragment); `rev` absent previews the draft.
 
 As built (P3, zips; the design named no import route or tool, so these follow this section's
 conventions): `POST /admin/api/themes/import` takes the archive as its raw body (up to about 183 MiB:
-the largest admissible theme, its 64 MiB of assets and its text files of 1 MiB each (six fixed
+the largest admissible theme, its 64 MiB of assets and its text files of 1 MiB each (seven fixed
 ones and up to 32 page templates), plus room for the archive's headers and compression; the
 admin refuses a larger file before uploading it) and answers `{id, name, revision: Rev, warnings, folder,
 ignored}`. The theme's id is the one its `theme.toml` declares and must be free under the same
@@ -270,7 +270,7 @@ gate with the fork's own tree as both live and draft, so a finding the source al
 warns. `new_id` is refused on that field if it is malformed or taken by a theme folder, the
 built-in, or any stored theme, deleted ones included; two racing forks of one id make one theme.
 The fork's manifest is rewritten (id and name) keeping its comments, and the built-in forks from
-a generated folder (its five templates and a `theme.toml` naming its menus and widget areas). A
+a generated folder (its six templates and a `theme.toml` naming its menus and widget areas). A
 fork of a deleted theme is refused. `forked_from` (history section 11) also records the source's
 label, `name`, so a built-in ancestor can be named without a stored theme. `lineage` answers 404
 for an id that is neither stored, registered, a folder, nor the built-in; its ancestors add
