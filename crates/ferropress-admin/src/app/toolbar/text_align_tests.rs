@@ -1,113 +1,16 @@
-//! The alignment buttons' transactions, on a document holding every kind of block
-//! they meet: headings and paragraphs (aligned or not), a list item, a quote and a
-//! code block.
+//! The alignment buttons' transactions, on [`test_doc`](super::super::test_doc): every
+//! kind of block they meet.
 
-use std::rc::Rc;
+use ferropress_core::block::{BlockKind, BlockTree};
+use ferropress_editor_bridge::Figures;
+use rinch_editor_core::EditorState;
 
-use ferropress_core::block::{Block, BlockKind, BlockTree, InlineRun};
-use ferropress_editor_bridge::{Figures, block_tree_json_to_node};
-use rinch_editor_core::{EditorState, Node, Pos, Schema, Selection, default_plugins};
-
+use super::super::test_doc::{across, attr_of, caret, state};
 use super::*;
-
-fn blk(kind: BlockKind, children: Vec<Block>) -> Block {
-    Block {
-        uid: String::new(),
-        kind,
-        children,
-        style: None,
-    }
-}
-
-fn runs(text: &str) -> Vec<InlineRun> {
-    vec![InlineRun {
-        text: text.to_owned(),
-        marks: Vec::new(),
-        href: None,
-        new_window: false,
-    }]
-}
-
-fn para(text: &str, align: Option<&str>) -> Block {
-    blk(
-        BlockKind::Paragraph {
-            runs: runs(text),
-            align: align.map(str::to_owned),
-        },
-        vec![],
-    )
-}
-
-fn state() -> EditorState {
-    let tree = BlockTree::from_blocks(vec![
-        blk(
-            BlockKind::Heading {
-                level: 2,
-                runs: runs("Title"),
-                align: Some("center".to_owned()),
-            },
-            vec![],
-        ),
-        para("Plain", None),
-        para("Even", Some("justify")),
-        blk(BlockKind::List { ordered: false }, vec![para("Item", None)]),
-        blk(
-            BlockKind::Quote {
-                runs: runs("Quoted"),
-            },
-            vec![],
-        ),
-        blk(
-            BlockKind::Code {
-                language: None,
-                source: "code".to_owned(),
-            },
-            vec![],
-        ),
-    ]);
-    let schema = Rc::new(Schema::starter_kit());
-    let doc = block_tree_json_to_node(&schema, &tree.to_json_value().unwrap(), &mut Figures::new())
-        .expect("the editor takes the document");
-    EditorState::create(schema, doc, default_plugins())
-}
-
-/// The position inside the textblock whose text is `text`, at its start.
-fn inside(doc: &Node, text: &str) -> usize {
-    let mut found = None;
-    doc.nodes_between(0, doc.content_size(), &mut |node, pos, _| {
-        if node.is_textblock() && found.is_none() {
-            let own: String = (0..node.child_count())
-                .filter_map(|i| node.child(i).text())
-                .collect();
-            if own == text {
-                found = Some(pos + 1);
-            }
-        }
-        true
-    });
-    found.unwrap_or_else(|| panic!("no block reads {text:?}"))
-}
-
-/// `st` with its caret at the start of `text`'s block.
-fn caret(st: &EditorState, text: &str) -> EditorState {
-    let at = Pos(inside(&st.doc, text));
-    let mut tr = st.tr();
-    tr.set_selection(Selection::cursor(at));
-    st.apply(tr)
-}
-
-/// `st` with `from`'s block through `to`'s selected.
-fn across(st: &EditorState, from: &str, to: &str) -> EditorState {
-    let (a, b) = (inside(&st.doc, from), inside(&st.doc, to) + to.len());
-    let mut tr = st.tr();
-    tr.set_selection(Selection::text(Pos(a), Pos(b)));
-    st.apply(tr)
-}
 
 /// The alignment of `text`'s block.
 fn align_of(st: &EditorState, text: &str) -> Option<String> {
-    let at = st.doc.resolve(Pos(inside(&st.doc, text))).unwrap();
-    at.parent().attrs().get_str(ATTR).map(str::to_owned)
+    attr_of(st, text, ATTR)
 }
 
 fn press(st: &EditorState, which: &str) -> EditorState {

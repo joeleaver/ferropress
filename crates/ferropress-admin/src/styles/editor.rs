@@ -26,9 +26,10 @@ pub(super) const EDITOR_CSS: &str = r#"
 .ed .masthead__bar .btn { width: auto; }
 .ed__toggle[aria-pressed="true"] { background: var(--paper-hover); color: var(--ink); }
 
-/* ── Toolbar: one quiet row, grouped, aligned to the text column ──── */
-.tb { display: flex; justify-content: center; padding: .35rem 1.5rem; border-bottom: 1px solid var(--rule); }
-.tb__row { display: flex; align-items: center; gap: .1rem; width: 100%; max-width: var(--ed-col); }
+/* ── Toolbar: one quiet row, grouped, starting where the text column does.
+   It may run on past the column's right edge, and wraps when the space ends. ── */
+.tb { position: relative; display: flex; padding: .35rem .75rem .35rem max(1.5rem, (100% - var(--ed-col)) / 2); border-bottom: 1px solid var(--rule); }
+.tb__row { display: flex; flex-wrap: wrap; align-items: center; gap: .15rem .1rem; min-width: min(100%, var(--ed-col)); }
 .tb__sep { width: 1px; height: 1.2rem; margin: 0 .35rem; background: var(--rule-strong); flex: none; }
 .tb__right { margin-left: auto; display: flex; align-items: center; gap: .1rem; }
 .tool {
@@ -52,6 +53,9 @@ pub(super) const EDITOR_CSS: &str = r#"
   background-size: .25rem .25rem; background-repeat: no-repeat;
 }
 .blocktype:hover { background-color: var(--paper-hover); }
+.blocktype:disabled { opacity: .45; cursor: default; background-color: transparent; }
+.blocktype--size { max-width: 12rem; text-overflow: ellipsis; }
+.blocktype--size[data-missing="true"] { color: var(--minium-deep); }
 .blocktype option { background: var(--paper-raise); color: var(--ink); }
 
 /* The error banner: what the last save refused. The menu and term editors
@@ -351,17 +355,21 @@ pub(super) const EDITOR_CSS: &str = r#"
     box-shadow: var(--shadow-lg);
   }
 }
+/* The image form hangs from the toolbar's right edge, not its button: that is so near
+   the edge that the form's 22rem would run past the screen. */
+@media (min-width: 900px) {
+  .tb .tb__endpop { position: static; }
+  .ed .tb .tb__endpop .rinch-popover__dropdown { left: auto; right: .75rem; }
+}
 @media (max-width: 899px) {
   .ed__top { border-radius: 0; }
   .ed .masthead__bar { padding: .5rem .75rem; }
   .ed .masthead__bar .btn-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; }
   .tb { padding: .3rem .5rem; }
-  .tb__row { flex-wrap: wrap; row-gap: .15rem; }
   .tb__right { margin-left: 0; }
   /* A tool's popover (link, image) spans the toolbar instead of hanging
      off its button: anchored to a button near the right edge, its 22rem
      would run past the screen, and even closed it widens the page. */
-  .tb { position: relative; }
   .tb .rinch-popover { position: static; }
   .ed .tb .rinch-popover__dropdown { left: .5rem; right: .5rem; width: auto; }
   .ed .editor__error { width: calc(100% - 2rem); }

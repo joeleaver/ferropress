@@ -97,7 +97,7 @@ pub(super) const LAYOUT_BLOCK_CSS: &str = r#"
 .celled__crumb { font-size: .74rem; color: var(--steel); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .celled__title { margin: 0; font: 600 1.1rem/1.2 var(--ff-display); color: var(--ink); }
 .celled__spacer { flex: 1; }
-.celled .tb { position: static; border-bottom: 1px solid var(--rule); }
+.celled .tb { border-bottom: 1px solid var(--rule); }
 .celled .sheet { flex: 1; overflow-y: auto; padding: 1.75rem 1rem 3rem 3.25rem; }
 .celled .sheet__col { max-width: none; }
 .celled__notice { margin: 0; padding: .5rem 1.1rem; border-top: 1px solid var(--rule);

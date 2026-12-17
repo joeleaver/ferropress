@@ -4,7 +4,8 @@
 //! paste and undo history are rinch's own and need nothing here. Pictures (the image
 //! button, and a picture pasted or dropped) go through [`super::image_insert`].
 //!
-//! The row reads: the block type (Paragraph, a heading, code), the marks, the link;
+//! The row reads: the block type (Paragraph, a heading, code), the theme's text sizes
+//! ([`font_size`]), the marks, the link;
 //! the alignment of paragraphs and headings ([`text_align`]); then the lists, quote,
 //! code block and image; undo and redo at the right.
 //!
@@ -16,12 +17,16 @@
 use rinch::prelude::*;
 use rinch_web::EditorHandle;
 
+use super::cell_editor::CellEditor;
 use super::image_insert::image_insert;
 use super::link_popover::link_popover;
-use super::media_picker::Picker;
-use super::{AuthCtx, Icon, icon};
+use super::{Icon, icon};
 
+pub(super) mod font_size;
+#[cfg(test)]
+mod test_doc;
 mod text_align;
+mod text_attr;
 
 /// The alignment buttons: the alignment each sets, its label, and its icon.
 const ALIGNMENTS: [(&str, &str, Icon); 4] = [
@@ -105,15 +110,15 @@ pub(super) fn change_tick(editor: Signal<EditorHandle>) -> Signal<u64> {
     tick
 }
 
-/// The toolbar for the editor in `editor`; `tick` is its [`change_tick`].
+/// The toolbar for the editor in `editor`; `tick` is its [`change_tick`], and `cells` the
+/// view it belongs to (its login, media picker and theme sizes).
 #[component]
 pub(super) fn editor_toolbar(
     editor: Signal<EditorHandle>,
     tick: Signal<u64>,
     editor_session: Signal<u64>,
     notice: Signal<String>,
-    auth: AuthCtx,
-    picker: Picker,
+    cells: CellEditor,
 ) -> NodeHandle {
     // Run a named command, then refresh the on-states: a mark toggled at a caret
     // changes neither the selection nor the document.
@@ -175,6 +180,7 @@ pub(super) fn editor_toolbar(
                         option { key: value, value: value, {label} }
                     }
                 }
+                {font_size::size_menu(__scope, editor, tick, cells.sizes)}
                 span { class: "tb__sep" }
                 button {
                     class: {move || tool_class("tool", mark_on("bold"))},
@@ -251,7 +257,7 @@ pub(super) fn editor_toolbar(
                     title: "Code block", aria-label: "Code block",
                     onclick: move || run("setCodeBlock"), "{ }"
                 }
-                {image_insert(__scope, editor, editor_session, notice, auth, picker)}
+                {image_insert(__scope, editor, editor_session, notice, cells.auth, cells.picker)}
                 div { class: "tb__right",
                     button {
                         class: "tool",

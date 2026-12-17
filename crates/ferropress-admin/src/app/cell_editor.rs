@@ -39,6 +39,7 @@ use super::figure_card::{self, Nesting};
 use super::figure_store::{self, Nested};
 use super::media_picker::Picker;
 use super::modal::close_on_escape;
+use super::toolbar::font_size::FontSizes;
 use super::toolbar::{change_tick, editor_toolbar};
 use super::{AuthCtx, dom};
 
@@ -78,22 +79,30 @@ impl PartialEq for Session {
 pub(super) struct CellEditor {
     sessions: Signal<Vec<Session>>,
     next_id: Signal<u64>,
-    picker: Picker,
-    auth: AuthCtx,
+    pub(super) picker: Picker,
+    pub(super) auth: AuthCtx,
     /// The active theme's block styles, for the cards' Style menus in every editor
     /// of the view (the post's own and each cell's).
     pub(super) styles: BlockStyles,
+    /// The active theme's font sizes, for the toolbar of each of those editors.
+    pub(super) sizes: FontSizes,
 }
 
 impl CellEditor {
     /// No cell editor open yet. Created by the editor view, so they close with it.
-    pub(super) fn new(picker: Picker, auth: AuthCtx, styles: BlockStyles) -> Self {
+    pub(super) fn new(
+        picker: Picker,
+        auth: AuthCtx,
+        styles: BlockStyles,
+        sizes: FontSizes,
+    ) -> Self {
         CellEditor {
             sessions: Signal::new(Vec::new()),
             next_id: Signal::new(1),
             picker,
             auth,
             styles,
+            sizes,
         }
     }
 
@@ -258,7 +267,7 @@ fn cell_dialog(cells: CellEditor, session: Session) -> NodeHandle {
                     button { class: "btn btn--primary", r#type: "button", style: "width:auto",
                         disabled: !can_keep, onclick: done, "Done" }
                 }
-                {editor_toolbar(__scope, editor, tick, doc_session, notice, cells.auth, cells.picker)}
+                {editor_toolbar(__scope, editor, tick, doc_session, notice, cells)}
                 div { class: "sheet",
                     onmousemove: move || hover.track(),
                     onmouseleave: move || hover.leave(),
