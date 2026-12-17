@@ -12,13 +12,13 @@
 //! as an empty box (an image whose media was deleted, a menu that no longer exists, a list
 //! with no entries yet).
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use ferropress_core::{encode_path, sanitize_href, sanitize_widget_html};
 use serde_json::{Map, Value as JsonValue};
 
 use super::sources::{MAX_LIST_ITEMS, Sources};
-use crate::content::escape_html;
+use crate::content::{DatePeriod, escape_html};
 use crate::content_index::ContentEntry;
 use crate::datefmt;
 use crate::menus::{MenuItemCtx, compose_forest};
@@ -204,6 +204,53 @@ pub(crate) fn recent_comments(config: &WidgetConfig, sources: &Sources) -> Optio
     (!items.is_empty()).then(|| wrap("ul", "recent_comments", "fp-widget-list", &items))
 }
 
+/// Every month whose archive lists a published post, newest first. Months are the site
+/// timezone's, as the archives' are ([`datefmt::local_date`]). A month is left out when its
+/// address is not its archive: a published page at `2024/03` wins over the archive there.
+/// With date archives off (`reading.date_archives`) there is nothing to link to, so nothing
+/// shows.
+pub(crate) fn archives(config: &WidgetConfig, sources: &Sources) -> Option<String> {
+    let settings = &sources.settings;
+    if !settings.date_archives {
+        return None;
+    }
+    let show_counts = cfg_bool(config, "show_counts");
+    let mut months: BTreeMap<(i32, Option<u8>), (DatePeriod, usize)> = BTreeMap::new();
+    for at in sources.index.post_publish_dates() {
+        if let Some(month) = DatePeriod::month_of(datefmt::local_date(at, &settings.timezone)) {
+            let (_, count) = months
+                .entry((month.year, month.month))
+                .or_insert((month, 0));
+            *count += 1;
+        }
+    }
+    let pages: HashSet<&str> = sources.index.pages().map(|p| p.href.as_str()).collect();
+    let items: String = months
+        .values()
+        .rev()
+        .map(|(month, count)| (format!("/{}", month.path()), month, *count))
+        .filter(|(href, ..)| !pages.contains(href.as_str()))
+        .map(|(href, month, count)| {
+            format!(
+                r#"<li><a href="{}">{}</a>{}</li>"#,
+                site_href(&href),
+                escape_html(&month.display_name(settings)),
+                count_suffix(show_counts, count)
+            )
+        })
+        .collect();
+    (!items.is_empty()).then(|| wrap("ul", "archives", "fp-widget-list", &items))
+}
+
+/// The published-post count after a list item's link, when the widget shows counts.
+fn count_suffix(show: bool, count: usize) -> String {
+    if show {
+        format!(r#" <span class="fp-widget-count">({count})</span>"#)
+    } else {
+        String::new()
+    }
+}
+
 /// Every category with at least one published post, in the taxonomy's pinned name order.
 /// Empty categories are hidden (WordPress's default), so a link never leads to an empty
 /// archive. With `top_level_only` (WordPress's "Show only top level categories") only root
@@ -226,15 +273,11 @@ pub(crate) fn categories(config: &WidgetConfig, sources: &Sources) -> Option<Str
     let items: String = links
         .into_iter()
         .map(|(name, href, count)| {
-            let count = if show_counts {
-                format!(r#" <span class="fp-widget-count">({count})</span>"#)
-            } else {
-                String::new()
-            };
             format!(
-                r#"<li><a href="{}">{}</a>{count}</li>"#,
+                r#"<li><a href="{}">{}</a>{}</li>"#,
                 site_href(&href),
-                escape_html(name)
+                escape_html(name),
+                count_suffix(show_counts, count)
             )
         })
         .collect();

@@ -423,7 +423,7 @@ custom menu link (`nav.<location>[].href`) is sent as the author wrote it.
 | `widgets` | object | all | The widgets placed in the theme's widget areas. |
 | `widgets.<area>` | list | all | The widgets in that area, in order. Absent when the area has nothing to show. |
 | `widgets.<area>[].id` | number | all | The widget's stable id. |
-| `widgets.<area>[].kind` | string | all | The widget type (`text`, `custom_html`, `newsletter`, `recent_posts`, `recent_comments`, `categories`, `tag_cloud`, `nav_menu`, `pages`, `search`, `meta`, `image`), for styling. |
+| `widgets.<area>[].kind` | string | all | The widget type (`text`, `custom_html`, `newsletter`, `recent_posts`, `recent_comments`, `archives`, `categories`, `tag_cloud`, `nav_menu`, `pages`, `search`, `meta`, `image`), for styling. |
 | `widgets.<area>[].title` | string | all | The widget's heading; empty when it has none. |
 | `widgets.<area>[].html` | HTML | all | The widget's body, sanitized; write it with `\| safe`. |
 | `features` | object | all | Optional capabilities this server can provide. |

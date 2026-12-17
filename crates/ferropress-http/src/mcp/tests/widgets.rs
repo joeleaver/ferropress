@@ -363,3 +363,64 @@ fn categories_list(body: &str) -> &str {
     let rest = &body[start..];
     &rest[..rest.find("</ul>").unwrap_or(rest.len())]
 }
+
+/// An agent adds the Archives widget with counts: the sidebar lists the month of the post it
+/// published, linking to that month's archive, which lists the post.
+#[tokio::test]
+async fn an_agent_adds_the_archives_widget() {
+    let dir = tempfile::tempdir().unwrap();
+    let site = boot_live(dir.path()).await;
+    let token = token_for(&site.store, "eve", "editor").await;
+
+    let board = ok(&site.state, &token, "list_widgets", json!({})).await;
+    let kind = board["kinds"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|k| k["id"] == "archives")
+        .unwrap_or_else(|| panic!("the archives kind is listed: {board}"));
+    assert!(kind["schema"].to_string().contains("show_counts"), "{kind}");
+
+    ok(
+        &site.state,
+        &token,
+        "create_post",
+        json!({ "title": "Monthly", "markdown": "Dated.", "status": "published" }),
+    )
+    .await;
+    ok(
+        &site.state,
+        &token,
+        "create_widget",
+        json!({ "area": "sidebar", "kind": "archives", "title": "Archives",
+                "config": { "show_counts": true } }),
+    )
+    .await;
+
+    let body = front_until(&site, "the month in the sidebar", |body| {
+        archives_list(body).contains(r#"<span class="fp-widget-count">(1)</span>"#)
+    })
+    .await;
+    let list = archives_list(&body);
+    let start = list.find(r#"<a href=""#).expect("a month link") + r#"<a href=""#.len();
+    let href = &list[start..start + list[start..].find('"').expect("closing quote")];
+    assert!(
+        href.len() == "/2026/12".len() && href.starts_with('/'),
+        "a month's archive path: {list}"
+    );
+    site.visit_until(
+        href,
+        "the month's archive lists the post",
+        |status, body| status == StatusCode::OK && body.contains("Monthly"),
+    )
+    .await;
+}
+
+/// The Archives widget's list in `body` (empty when it is not rendered).
+fn archives_list(body: &str) -> &str {
+    let Some(start) = body.find(r#"data-fp-widget="archives""#) else {
+        return "";
+    };
+    let rest = &body[start..];
+    &rest[..rest.find("</ul>").unwrap_or(rest.len())]
+}
