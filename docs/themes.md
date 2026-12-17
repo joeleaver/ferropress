@@ -88,7 +88,7 @@ max = 10
 | `id` | The theme's identity: the stored setting value, and part of its asset URLs. ASCII letters, digits, `-` and `_`; no dots. Must be unique across the themes dir. |
 | `name` | The label the admin shows. Defaults to `id`. |
 | `[menus]` | The nav locations the theme renders, as `key = "Label"`. The admin assigns a menu to each; templates read it as `nav.<key>`. Absent or empty means one location, `primary`. |
-| `[widget_areas]` | The widget areas the theme renders, as `key = "Label"`. Keys use ASCII letters, digits, `-` and `_`, and may not start with `_`. Templates read an area as `widgets.<key>` (or `widgets["below-post"]` for a key with a `-`). Absent means none. |
+| `[widget_areas]` | The widget areas the theme renders, as `key = "Label"`. Keys use ASCII letters, digits, `-` and `_`, and may not start with `_`. Templates read an area as `widgets.<key>` (or `widgets["below-post"]` for a key with a `-`). Every page gets `widgets`, so an area may be drawn in any template core renders: `base.html` (every page), `single.html`, `page-wide.html`, a declared page template's `page-<name>.html`, `home.html` (the front page and archives), `404.html` or `form.html`. The [contract check](#checking-a-theme-against-the-contract) passes an area that at least one of them shows; one drawn in none of them (only in a partial no page includes, say) fails. Absent means none. |
 | `[page_templates]` | The theme's own page templates, as `name = "Label"`, each rendered from `page-<name>.html`. See [Page templates](#page-templates). |
 | `[settings.<key>]` | An option the site owner can set in the admin, read by templates as `theme_settings.<key>`. See [Theme options](#theme-options). |
 | `[listing]` | How listings present their rows. `excerpt_chars` is the length of a row's derived excerpt. See [Listing excerpts](#listing-excerpts). |
@@ -1216,7 +1216,7 @@ A whole-theme zip from another site's Export screen imports as the very same fil
 Ferropress ships a checker for the structural contract above: that every theme folder loads
 (including that templates read only declared [theme options](#theme-options), and that
 `[listing]` is valid), the pager and
-archive hooks, that terms, archive fields and every declared widget area reach the page, that search is not
+archive hooks, that terms and archive fields reach the page, that every declared widget area reaches some page that can show it (see `[widget_areas]` in [`theme.toml`](#themetoml)), that search is not
 mounted when `features.search` is false, that a listing row's body shown as markup is not
 escaped, that every page shape renders (every declared [page template](#page-templates)
 included, with a body of several `<h2>` sections), that every literal `asset_url` reference

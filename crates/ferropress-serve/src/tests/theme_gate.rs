@@ -609,3 +609,52 @@ async fn a_draft_that_drops_a_template_in_use_warns() {
         warnings[0].message
     );
 }
+
+/// The example theme with `area` declared and drawn only by `file`, whose source is passed
+/// through `draw` (given the loop that draws the area).
+fn with_area_only_in(
+    tree: BTreeMap<String, Vec<u8>>,
+    area: &str,
+    file: &str,
+    draw: impl FnOnce(String, &str) -> String,
+) -> BTreeMap<String, Vec<u8>> {
+    let tree = edited(tree, "theme.toml", |s| {
+        s.replace(
+            "[widget_areas]\nsidebar = \"Sidebar\"\n",
+            &format!("[widget_areas]\nsidebar = \"Sidebar\"\n{area} = \"{area}\"\n"),
+        )
+    });
+    let draws = format!(
+        "{{% for w in widgets[\"{area}\"] %}}<h2>{{{{ w.title }}}}</h2>{{{{ w.html | safe }}}}{{% endfor %}}"
+    );
+    edited(tree, file, |s| draw(s, &draws))
+}
+
+/// An area drawn only by `404.html` or only by a declared page template publishes (#291); one
+/// drawn nowhere is still refused.
+#[tokio::test]
+async fn an_area_drawn_only_by_404_or_a_page_template_publishes_and_one_drawn_nowhere_fails() {
+    let site = seeded_site().await;
+    let in_404 = with_area_only_in(example_tree(), "not-found", "404.html", |s, draws| {
+        s.replacen("{% endblock %}", &format!("{draws}{{% endblock %}}"), 1)
+    });
+    let in_template = with_area_only_in(
+        with_chapter(in_404),
+        "promo",
+        "page-chapter.html",
+        |s, draws| s.replacen("{% endblock %}", &format!("{draws}{{% endblock %}}"), 1),
+    );
+    let report = run(&site, "minimal", example_tree(), in_template).await;
+    assert_clean(&report);
+
+    let nowhere = with_area_only_in(example_tree(), "nowhere", "404.html", |s, _| s);
+    let report = run(&site, "minimal", example_tree(), nowhere).await;
+    assert!(!report.passed());
+    let contract = report.step(Step::Contract);
+    assert_eq!(contract.status, StepStatus::Fail, "{contract:#?}");
+    assert_eq!(contract.issues.len(), 1, "{:#?}", contract.issues);
+    let issue = &contract.issues[0];
+    assert_eq!(issue.check, "widget-areas-render");
+    assert_eq!(issue.severity, Severity::Error);
+    assert!(issue.message.contains("`nowhere`"), "{issue:#?}");
+}

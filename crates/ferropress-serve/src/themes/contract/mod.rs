@@ -56,6 +56,7 @@ mod layout;
 pub(crate) mod probes;
 #[cfg(test)]
 mod tests;
+mod widget_areas;
 
 /// One contract check. Its [`key`](Self::key) is the stable name results carry.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
@@ -64,8 +65,9 @@ pub enum Check {
     /// Every literal `asset_url("…")` in every template (any branch, comments excluded) names
     /// a file under the theme's `assets/`.
     AssetUrlsResolve,
-    /// Every declared widget area renders a widget's title and unescaped body on a single or
-    /// home page.
+    /// Every declared widget area renders a widget's title and unescaped body on some page
+    /// that can show it: a post, page or declared page template, the front page or an
+    /// archive, the not-found page or a form's result page.
     WidgetAreasRender,
     /// The listing pager carries the endless-scroll hook attributes.
     PagerHooks,
@@ -413,7 +415,7 @@ pub fn check_only(theme: &ThemeUnderCheck, checks: &[Check]) -> ContractReport {
 fn run(theme: &ThemeUnderCheck, check: Check) -> Vec<Finding> {
     match check {
         Check::AssetUrlsResolve => asset_refs::asset_urls_resolve(theme),
-        Check::WidgetAreasRender => checks::widget_areas_render(theme),
+        Check::WidgetAreasRender => widget_areas::widget_areas_render(theme),
         Check::PagerHooks => checks::pager_hooks(theme),
         Check::ArchiveIdentity => checks::archive_identity(theme),
         Check::TermChips => checks::term_chips(theme),
