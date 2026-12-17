@@ -141,10 +141,18 @@ mod tests {
         }
     }
 
+    /// The caption's link, which opens a new window.
+    fn ann(text: &str) -> InlineRun {
+        InlineRun {
+            new_window: true,
+            ..run(text, &["bold"], Some("https://example.com/ann"))
+        }
+    }
+
     fn caption() -> Vec<InlineRun> {
         vec![
             run("Photo by ", &[], None),
-            run("Ann", &["bold"], Some("https://example.com/ann")),
+            ann("Ann"),
             run(", 2026", &[], None),
         ]
     }
@@ -162,7 +170,7 @@ mod tests {
             got,
             vec![
                 run("Photo by ", &[], None),
-                run("Ann", &["bold"], Some("https://example.com/ann")),
+                ann("Ann"),
                 run(", 2025", &[], None),
             ]
         );
@@ -171,10 +179,7 @@ mod tests {
     #[test]
     fn text_typed_at_the_end_of_a_link_continues_it() {
         let got = recaption(&caption(), "Photo by Anna, 2026");
-        assert_eq!(
-            got[1],
-            run("Anna", &["bold"], Some("https://example.com/ann"))
-        );
+        assert_eq!(got[1], ann("Anna"));
     }
 
     #[test]
@@ -190,6 +195,16 @@ mod tests {
     fn deleting_a_whole_run_drops_it_and_joins_the_rest() {
         let got = recaption(&caption(), "Photo by , 2026");
         assert_eq!(got, vec![run("Photo by , 2026", &[], None)]);
+    }
+
+    #[test]
+    fn links_that_differ_only_in_their_window_stay_apart() {
+        let same = InlineRun {
+            new_window: false,
+            ..ann(" Lee")
+        };
+        let runs = vec![ann("Ann"), same.clone()];
+        assert_eq!(recaption(&runs, "Anna Lee"), vec![ann("Anna"), same]);
     }
 
     #[test]

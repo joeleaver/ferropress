@@ -86,6 +86,14 @@ fn a_link_that_is_not_kept_loses_nothing_more() {
     assert!(links(&out.tree.blocks[0]).is_empty());
     let codes: Vec<_> = out.issues.iter().map(|i| i.code).collect();
     assert_eq!(codes, ["unsafe_link_dropped"]);
+
+    // Nor does a button that has no link to keep.
+    let out = Fixture::new().convert_str(
+        r#"<div class="wp-block-button"><a class="wp-block-button__link" target="preview" rel="nofollow">Go</a></div>"#,
+        1,
+    );
+    let codes: Vec<_> = out.issues.iter().map(|i| i.code).collect();
+    assert_eq!(codes, ["button_unlinked"]);
 }
 
 #[test]
