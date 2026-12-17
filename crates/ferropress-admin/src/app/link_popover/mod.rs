@@ -3,9 +3,9 @@
 //!
 //! Opening captures the range the link applies to — the selection, or, for a caret
 //! inside a link, that link's whole span — and pre-fills the field with the link
-//! already there. Apply (or Enter) validates the URL with the renderer's own
-//! [`ferropress_core::is_safe_href`] policy, then replaces any link on the range with
-//! the new one; an empty URL unlinks. Remove unlinks; Cancel, Escape or a click
+//! already there, and the "Open in new tab" box with whether it does. Apply (or Enter)
+//! validates the URL with the renderer's own [`ferropress_core::is_safe_href`] policy,
+//! then replaces any link on the range with the new one ([`edit`]); an empty URL unlinks. Remove unlinks; Cancel, Escape or a click
 //! outside close it unchanged. Every exit hands the keyboard back to the editor.
 
 use rinch::prelude::*;
@@ -13,6 +13,8 @@ use rinch_editor_core::Selection;
 use rinch_web::EditorHandle;
 
 use super::{Icon, icon, select_field};
+
+mod edit;
 
 /// The URL field's element id, so opening can move the keyboard into it.
 const HREF_FIELD_ID: &str = "fp-link-href";
@@ -70,6 +72,7 @@ pub(super) fn link_popover(
 ) -> NodeHandle {
     let open = Signal::new(false);
     let href = Signal::new(String::new());
+    let new_tab = Signal::new(false);
     let error = Signal::new(String::new());
     // Whether the range already carries a link (shows Remove).
     let has_link = Signal::new(false);
@@ -93,6 +96,7 @@ pub(super) fn link_popover(
         let current = handle.active_link_href();
         has_link.set(current.is_some());
         href.set(current.unwrap_or_default());
+        new_tab.set(edit::opens_new_tab(&handle.doc(), &range));
         error.set(String::new());
         target.set(Some(range));
         open.set(true);
@@ -112,12 +116,7 @@ pub(super) fn link_popover(
             }
             HrefVerdict::Link(url) => {
                 handle.set_selection(range);
-                // `toggle_link` removes when the range already has a link, so clear
-                // it first: the new URL replaces the old rather than toggling it off.
-                if handle.is_mark_active("link") {
-                    handle.command("removeLink");
-                }
-                if handle.toggle_link(&url) {
+                if handle.update(|state| edit::link(state, &url, new_tab.get())) {
                     close();
                 } else {
                     error.set("Couldn't add the link \u{2014} select the text again.".to_owned());
@@ -170,6 +169,14 @@ pub(super) fn link_popover(
                             error.set(String::new());
                         },
                         onsubmit: apply,
+                    }
+                    label { class: "popform__check",
+                        input {
+                            r#type: "checkbox",
+                            checked: {move || new_tab.get()},
+                            oninput: move |v: String| new_tab.set(v == "true"),
+                        }
+                        "Open in new tab"
                     }
                     if !error.get().is_empty() {
                         p { class: "popform__error", role: "alert", {move || error.get()} }

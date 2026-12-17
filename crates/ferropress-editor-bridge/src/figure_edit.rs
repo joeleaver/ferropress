@@ -50,6 +50,7 @@ pub fn recaption(runs: &[InlineRun], text: &str) -> Vec<InlineRun> {
             text: inserted.to_owned(),
             marks: style.map(|r| r.marks.clone()).unwrap_or_default(),
             href: style.and_then(|r| r.href.clone()),
+            new_window: style.is_some_and(|r| r.new_window),
         });
     }
     out.extend(slice(runs, old.len() - suffix, old.len()));
@@ -101,6 +102,7 @@ fn slice(runs: &[InlineRun], from: usize, to: usize) -> Vec<InlineRun> {
                 text: run.text[a - start..b - start].to_owned(),
                 marks: run.marks.clone(),
                 href: run.href.clone(),
+                new_window: run.new_window,
             });
         }
         start = end;
@@ -113,7 +115,11 @@ fn join(runs: Vec<InlineRun>) -> Vec<InlineRun> {
     let mut out: Vec<InlineRun> = Vec::new();
     for run in runs.into_iter().filter(|r| !r.text.is_empty()) {
         match out.last_mut() {
-            Some(last) if last.marks == run.marks && last.href == run.href => {
+            Some(last)
+                if last.marks == run.marks
+                    && last.href == run.href
+                    && last.new_window == run.new_window =>
+            {
                 last.text.push_str(&run.text);
             }
             _ => out.push(run),
@@ -131,13 +137,22 @@ mod tests {
             text: text.to_owned(),
             marks: marks.iter().map(|m| (*m).to_owned()).collect(),
             href: href.map(str::to_owned),
+            new_window: false,
+        }
+    }
+
+    /// The caption's link, which opens a new window.
+    fn ann(text: &str) -> InlineRun {
+        InlineRun {
+            new_window: true,
+            ..run(text, &["bold"], Some("https://example.com/ann"))
         }
     }
 
     fn caption() -> Vec<InlineRun> {
         vec![
             run("Photo by ", &[], None),
-            run("Ann", &["bold"], Some("https://example.com/ann")),
+            ann("Ann"),
             run(", 2026", &[], None),
         ]
     }
@@ -155,7 +170,7 @@ mod tests {
             got,
             vec![
                 run("Photo by ", &[], None),
-                run("Ann", &["bold"], Some("https://example.com/ann")),
+                ann("Ann"),
                 run(", 2025", &[], None),
             ]
         );
@@ -164,10 +179,7 @@ mod tests {
     #[test]
     fn text_typed_at_the_end_of_a_link_continues_it() {
         let got = recaption(&caption(), "Photo by Anna, 2026");
-        assert_eq!(
-            got[1],
-            run("Anna", &["bold"], Some("https://example.com/ann"))
-        );
+        assert_eq!(got[1], ann("Anna"));
     }
 
     #[test]
@@ -183,6 +195,16 @@ mod tests {
     fn deleting_a_whole_run_drops_it_and_joins_the_rest() {
         let got = recaption(&caption(), "Photo by , 2026");
         assert_eq!(got, vec![run("Photo by , 2026", &[], None)]);
+    }
+
+    #[test]
+    fn links_that_differ_only_in_their_window_stay_apart() {
+        let same = InlineRun {
+            new_window: false,
+            ..ann(" Lee")
+        };
+        let runs = vec![ann("Ann"), same.clone()];
+        assert_eq!(recaption(&runs, "Anna Lee"), vec![ann("Anna"), same]);
     }
 
     #[test]

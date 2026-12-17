@@ -492,6 +492,12 @@ pub struct InlineRun {
     /// Present when the run is a link.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub href: Option<String>,
+    /// Open the link in a new window or tab (`target="_blank"`, with
+    /// `rel="noopener"`), as a button's `new_window`. Says nothing on a run that is
+    /// not a link. Serde-defaulted and left out when false, so a run written before it
+    /// existed reads and writes back unchanged.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub new_window: bool,
 }
 
 #[cfg(test)]

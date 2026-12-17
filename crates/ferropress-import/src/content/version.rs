@@ -18,7 +18,7 @@
 
 use std::collections::BTreeSet;
 
-use ferropress_core::{Block, BlockKind, BlockTree};
+use ferropress_core::{Block, BlockKind, BlockTree, InlineRun};
 
 use super::Converted;
 
@@ -53,7 +53,14 @@ use super::Converted;
 /// - **8**: a Divi Builder body (`[et_pb_section]`…) becomes layouts, cells and blocks
 ///   (`super::divi`), where version 7 removed each of the builder's shortcodes, keeping
 ///   only their text, and reported each `shortcode_dropped` (see [`DIVI_FLATTENED`]).
-pub const CONVERTER_VERSION: u64 = 8;
+/// - **9**: a link in text that opens a new window (`target="_blank"`) keeps it, where
+///   version 8 dropped it without a word (see [`LINK_WINDOW_DROPPED`]).
+pub const CONVERTER_VERSION: u64 = 9;
+
+/// What a converter before version 9 lost when it dropped a text link's new window. It
+/// never reported it; [`earlier_codes`] assumes it for a body this converter keeps such a
+/// link in, so a re-run converts that entry again.
+pub const LINK_WINDOW_DROPPED: &str = "link_window_dropped";
 
 /// What a converter before version 8 lost of a Divi Builder body: its sections, rows,
 /// columns and modules, each removed (`shortcode_dropped`) and only their text kept. It
@@ -104,6 +111,8 @@ pub struct Summary {
     pub holds_style: bool,
     /// Divi Builder content, read as the builder's layout.
     pub holds_divi: bool,
+    /// A link in text that opens a new window.
+    pub holds_window_link: bool,
 }
 
 impl Summary {
@@ -123,6 +132,9 @@ impl Summary {
             }),
             holds_style: holds_styled(&converted.tree.blocks),
             holds_divi: converted.divi,
+            holds_window_link: holds(&converted.tree.blocks, &|k| {
+                text_runs(k).iter().any(|r| r.new_window)
+            }),
         }
     }
 }
@@ -130,7 +142,8 @@ impl Summary {
 /// What the converter of `version` reported for a body this converter converts as
 /// `now`, as far as is known from what each version changed, together with the losses
 /// it never reported (a re-run reads those as reported, beside a record's own codes:
-/// [`BUTTON_FLATTENED`], [`TEXT_ALIGN_DROPPED`], [`STYLE_LOST`], [`DIVI_FLATTENED`]). `stored` is the tree that
+/// [`BUTTON_FLATTENED`], [`TEXT_ALIGN_DROPPED`], [`STYLE_LOST`], [`DIVI_FLATTENED`],
+/// [`LINK_WINDOW_DROPPED`]). `stored` is the tree that
 /// conversion wrote, when it is still as written (the record's stamp matches): it tells
 /// a version-0 record made by 0.9.0 (already holding layouts) from one made by an older
 /// converter. `None` predicts the most an older converter can have lost.
@@ -155,6 +168,9 @@ pub fn earlier_codes(
     }
     if version < 8 && now.holds_divi {
         codes.insert(DIVI_FLATTENED);
+    }
+    if version < 9 && now.holds_window_link {
+        codes.insert(LINK_WINDOW_DROPPED);
     }
     codes
 }
@@ -200,6 +216,17 @@ fn holds_styled(blocks: &[Block]) -> bool {
     blocks
         .iter()
         .any(|b| b.style.is_some() || holds_styled(&b.children))
+}
+
+/// The inline text a block of this kind holds (an image's is its caption).
+fn text_runs(kind: &BlockKind) -> &[InlineRun] {
+    match kind {
+        BlockKind::Paragraph { runs, .. }
+        | BlockKind::Heading { runs, .. }
+        | BlockKind::Quote { runs }
+        | BlockKind::Image { caption: runs, .. } => runs,
+        _ => &[],
+    }
 }
 
 /// Whether `blocks`, or any block inside them, is of a kind `is` picks.

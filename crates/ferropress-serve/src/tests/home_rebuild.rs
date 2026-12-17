@@ -215,6 +215,7 @@ async fn home_rebuild_reflects_edited_static_front_after_eviction() {
                 text: "Updated body.".to_owned(),
                 marks: Vec::new(),
                 href: None,
+                new_window: false,
             }],
             align: None,
         },

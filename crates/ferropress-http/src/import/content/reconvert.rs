@@ -256,6 +256,7 @@ mod tests {
             holds_text_align: false,
             holds_style: false,
             holds_divi: false,
+            holds_window_link: false,
         }
     }
 

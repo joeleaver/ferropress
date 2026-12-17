@@ -54,6 +54,7 @@ fn paragraph_block_tree_json() -> serde_json::Value {
                 text: "Body.".to_owned(),
                 marks: Vec::new(),
                 href: None,
+                new_window: false,
             }],
             align: None,
         },

@@ -11,6 +11,7 @@ pub(crate) fn one_paragraph(text: &str) -> serde_json::Value {
                 text: text.to_owned(),
                 marks: Vec::new(),
                 href: None,
+                new_window: false,
             }],
             align: None,
         },

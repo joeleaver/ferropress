@@ -50,8 +50,7 @@ impl Converter<'_, '_> {
                 .filter_map(ElementRef::wrap)
                 .take_while(|a| a.id() != gallery.id())
                 .find(|a| a.value().name() == "a")
-                .and_then(|a| a.value().attr("href"))
-                .and_then(|h| self.link(h));
+                .and_then(|a| self.image_link(a));
             let hint = ImageHint {
                 caption,
                 link,

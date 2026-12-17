@@ -15,6 +15,7 @@ fn text_block(kind: BlockKind, text: &str) -> Block {
             text: text.to_owned(),
             marks: Vec::new(),
             href: None,
+            new_window: false,
         });
     }
     Block {

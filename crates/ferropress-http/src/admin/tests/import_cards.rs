@@ -2,7 +2,7 @@
 //! over a real store: a front page of three cards, each with its button, a group of two
 //! buttons side by side, and an older post with a lone button, their headings and
 //! paragraphs aligned; and a re-run converting again an entry an older converter made a
-//! link of a button in, or dropped an alignment from.
+//! link of a button in, or dropped an alignment or a link's new window from.
 
 use super::import_apply::{apply, by_field, field, site};
 use super::*;
@@ -126,6 +126,15 @@ async fn the_cards_buttons_are_imported_as_buttons() {
             false
         )
     );
+    // A link in its text still opens a new window.
+    let html =
+        ferropress_render::render(&older, ferropress_render::RenderMode::Publish).into_string();
+    assert!(
+        html.contains(
+            "<a href=\"https://editor.example.com/classic\" target=\"_blank\" rel=\"noopener\">classic editor</a>"
+        ),
+        "{html}"
+    );
 
     // And the page shows them as buttons.
     let html =
@@ -145,10 +154,12 @@ async fn the_cards_buttons_are_imported_as_buttons() {
 #[tokio::test]
 async fn an_entry_an_older_converter_made_a_link_of_a_button_in_is_converted_again() {
     // As if converter 4 had imported the older post: its lone button, a link, reported
-    // nothing (that converter never said it lost a button, or the alignments).
+    // nothing (that converter never said it lost a button, the link's new window, or the alignments).
     let message = reconverted_as_if_by(4).await;
     assert!(
-        message.contains("by converter 4, reported button_flattened, text_align_dropped"),
+        message.contains(
+            "by converter 4, reported button_flattened, link_window_dropped, text_align_dropped"
+        ),
         "{message}"
     );
 }
@@ -158,7 +169,17 @@ async fn an_entry_an_older_converter_dropped_an_alignment_from_is_converted_agai
     // Converter 5 kept the button, but not the paragraphs' alignment.
     let message = reconverted_as_if_by(5).await;
     assert!(
-        message.contains("by converter 5, reported text_align_dropped"),
+        message.contains("by converter 5, reported link_window_dropped, text_align_dropped"),
+        "{message}"
+    );
+}
+
+#[tokio::test]
+async fn an_entry_an_older_converter_dropped_a_links_new_window_from_is_converted_again() {
+    // Converter 8 kept everything but the link's `target="_blank"`.
+    let message = reconverted_as_if_by(8).await;
+    assert!(
+        message.contains("by converter 8, reported link_window_dropped"),
         "{message}"
     );
 }

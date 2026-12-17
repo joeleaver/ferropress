@@ -172,6 +172,7 @@ pub(crate) fn block_to_doc(block: &Block, mut figures: Option<&mut Figures>) -> 
                 text: label.clone(),
                 marks: Vec::new(),
                 href: Some(href.clone()),
+                new_window: false,
             }]),
         ),
 
@@ -281,9 +282,13 @@ fn run_to_text(run: &InlineRun, text: &str) -> Option<DocNode> {
         }
     }
     if let Some(href) = &run.href {
+        let mut attrs = attrs1("href", JsonAttr::Str(href.clone()));
+        if run.new_window {
+            attrs.insert("target".to_owned(), JsonAttr::Str("_blank".to_owned()));
+        }
         marks.push(DocMark {
             mark_type: "link".to_owned(),
-            attrs: attrs1("href", JsonAttr::Str(href.clone())),
+            attrs,
         });
     }
     Some(text_node(text.to_owned(), marks))

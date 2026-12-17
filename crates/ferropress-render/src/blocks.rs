@@ -244,6 +244,16 @@ fn is_renderable_href(href: &str) -> bool {
     !href.is_empty() && ferropress_core::is_safe_href(href)
 }
 
+/// What a link's `<a>` says of the window it opens in: a new one, which then can't reach
+/// back into this page (`noopener`), or nothing.
+fn window_attrs(new_window: bool) -> &'static str {
+    if new_window {
+        " target=\"_blank\" rel=\"noopener\""
+    } else {
+        ""
+    }
+}
+
 /// An image block as a `<figure class="fp-image …">`: the `<img>` (wrapped in an
 /// `<a>` when it links somewhere), then its `<figcaption>` (`caption`, already
 /// rendered, or `None` for none). Every optional part is
@@ -318,11 +328,7 @@ fn render_button(
         };
     let inner = if is_renderable_href(href) {
         let href = html_escape::encode_double_quoted_attribute(href);
-        let target = if new_window {
-            " target=\"_blank\" rel=\"noopener\""
-        } else {
-            ""
-        };
+        let target = window_attrs(new_window);
         format!("<a class=\"fp-button\" href=\"{href}\"{target}>{label}</a>")
     } else {
         format!("<span class=\"fp-button\">{label}</span>")
@@ -357,7 +363,8 @@ fn render_runs(runs: &[InlineRun]) -> String {
             // losing nothing and leaking nothing.
             if is_renderable_href(href) {
                 let href = html_escape::encode_double_quoted_attribute(href);
-                piece = format!("<a href=\"{href}\">{piece}</a>");
+                let target = window_attrs(run.new_window);
+                piece = format!("<a href=\"{href}\"{target}>{piece}</a>");
             }
         }
         out.push_str(&piece);

@@ -119,6 +119,7 @@ impl Converter<'_, '_> {
                     text: label,
                     marks: Vec::new(),
                     href: None,
+                    new_window: false,
                 }],
                 align: None,
             }));
@@ -275,8 +276,11 @@ impl Converter<'_, '_> {
             .find(|a| has(el, &format!("align{a}")));
         let label: String = link.text().collect();
         let href = link.value().attr("href");
-        let new_window = link.value().attr("target") == Some("_blank");
-        if let Some(b) = self.button(&label, href, new_window, align.or(own), look) {
+        if let Some(mut b) = self.button(&label, href, false, align.or(own), look) {
+            // Only a button that was made keeps a link, and can lose some of it.
+            if let BlockKind::Button { new_window, .. } = &mut b.kind {
+                *new_window = self.opens_new_window(link);
+            }
             f.out.push(b);
         }
     }

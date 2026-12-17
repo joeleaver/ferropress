@@ -417,7 +417,7 @@ impl Converter<'_, '_> {
             Parsed::Text(text) => return f.out.extend(text),
         };
         let root = doc.root_element();
-        let Some((img, href)) = find_image(root) else {
+        let Some((img, a)) = find_image(root) else {
             // No image: whatever is there, as blocks.
             let blocks = self.html_blocks(&inner, Mode::Autop, &inner_codes);
             f.out.extend(blocks);
@@ -430,6 +430,7 @@ impl Converter<'_, '_> {
                     text,
                     marks: Vec::new(),
                     href: None,
+                    new_window: false,
                 }]
             }
             None => {
@@ -441,7 +442,7 @@ impl Converter<'_, '_> {
             .into_iter()
             .filter(|r| !r.text.trim().is_empty())
             .collect();
-        let link = href.and_then(|h| self.link(h));
+        let link = a.and_then(|a| self.image_link(a));
         let hint = ImageHint {
             id: code
                 .attr("id")
@@ -540,6 +541,7 @@ impl Converter<'_, '_> {
                     text: super::plain_text(&info.caption),
                     marks: Vec::new(),
                     href: None,
+                    new_window: false,
                 }]
             };
             images.push(block(BlockKind::Image {

@@ -131,7 +131,7 @@ impl Converter<'_, '_> {
     /// An image module: its `src`, `alt`, link and centring.
     fn divi_image(&mut self, m: &Module, out: &mut Vec<Block>) {
         let center = m.attr("align") == Some("center");
-        let mut kept = vec!["src", "alt", "url"];
+        let mut kept = vec!["src", "alt", "url", "url_new_window"];
         if center || m.attr("align") == Some("left") {
             // `left` is where a module's image sits anyway.
             kept.push("align");
@@ -141,7 +141,16 @@ impl Converter<'_, '_> {
             return self.divi_empty(m, "image with no picture");
         }
         let link = m.attr("url").and_then(|u| self.link(u));
+        self.divi_image_window(m, link.is_some());
         self.divi_picture(m.attr("src"), m.attr("alt"), link, center, out);
+    }
+
+    /// Note the new window a module's image opened its link in, when it is `linked`: an
+    /// image's link has no such setting.
+    fn divi_image_window(&mut self, m: &Module, linked: bool) {
+        if linked && m.on("url_new_window") {
+            self.image_window_lost(m.attr("url").unwrap_or_default());
+        }
     }
 
     /// A module with nothing to show (`what`): removed, and said so.
@@ -222,6 +231,7 @@ impl Converter<'_, '_> {
             &[
                 "title",
                 "url",
+                "url_new_window",
                 "image",
                 "alt",
                 "header_level",
@@ -231,6 +241,7 @@ impl Converter<'_, '_> {
         );
         let link = m.attr("url").and_then(|u| self.link(u));
         if !m.on("use_icon") {
+            self.divi_image_window(m, link.is_some() && m.attr("image").is_some());
             self.divi_picture(m.attr("image"), m.attr("alt"), link.clone(), false, out);
         }
         let level = m
@@ -244,8 +255,13 @@ impl Converter<'_, '_> {
             // The title is HTML, as Divi shows it.
             html = match &link {
                 Some(href) => format!(
-                    "<h{level}><a href=\"{}\">{title}</a></h{level}>\n\n",
-                    attr_html(href)
+                    "<h{level}><a href=\"{}\"{}>{title}</a></h{level}>\n\n",
+                    attr_html(href),
+                    if m.on("url_new_window") {
+                        " target=\"_blank\""
+                    } else {
+                        ""
+                    }
                 ),
                 None => format!("<h{level}>{title}</h{level}>\n\n"),
             };

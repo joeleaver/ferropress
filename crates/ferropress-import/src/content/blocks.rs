@@ -244,8 +244,7 @@ impl Converter<'_, '_> {
             .ancestors()
             .filter_map(ElementRef::wrap)
             .find(|a| a.value().name() == "a")
-            .and_then(|a| a.value().attr("href"))
-            .and_then(|h| self.link(h));
+            .and_then(|a| self.image_link(a));
         let caption = root
             .descendent_elements()
             .find(|e| e.value().name() == "figcaption")

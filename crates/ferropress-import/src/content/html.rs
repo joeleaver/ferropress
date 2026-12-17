@@ -401,10 +401,14 @@ impl Converter<'_, '_> {
                         self.drop_tracking_pixel(img);
                     } else {
                         self.flush(f);
+                        if href.is_some() {
+                            self.image_link_attributes(el);
+                        }
                         self.loose_image(img, href, f);
                     }
                 } else {
-                    self.inline_children(node, &style.with_href(href), f);
+                    let new_window = href.is_some() && self.opens_new_window(el);
+                    self.inline_children(node, &style.with_link(href, new_window), f);
                 }
             }
             // Left out of the running text, which stays one paragraph around it.

@@ -48,6 +48,23 @@ pub(crate) fn boot_on_disk(dir: &Path) -> (Arc<dyn RhypeStore>, AppState) {
     (store, state)
 }
 
+/// Shut an app down, as a server does before its store can be opened again: let go of it,
+/// then wait for its background work to (an upload's image sizes are made in a task that
+/// holds the store after the upload has answered).
+pub(crate) async fn shut_down(store: Arc<dyn RhypeStore>, state: AppState) {
+    let held = Arc::downgrade(&store);
+    drop(state);
+    drop(store);
+    let released = async {
+        while held.strong_count() > 0 {
+            tokio::time::sleep(std::time::Duration::from_millis(1)).await;
+        }
+    };
+    tokio::time::timeout(std::time::Duration::from_secs(30), released)
+        .await
+        .expect("something still holds the store after 30 s");
+}
+
 /// POST /admin/api/posts (create) with the given cookie + JSON body; return
 /// (status, body json).
 pub(super) async fn do_create(

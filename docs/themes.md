@@ -493,7 +493,8 @@ custom menu link (`nav.<location>[].href`) is sent as the author wrote it.
 ### The body's markup
 
 `body` (and `posts[].body`) is the post's blocks as plain HTML: `<p>`, `<h2>`–`<h6>`, `<ul>`/`<ol>`,
-`<blockquote>`, `<pre><code>`, and these, which a theme should style:
+`<blockquote>`, `<pre><code>`, and these, which a theme should style. A link in text that opens a new
+window is `<a href="…" target="_blank" rel="noopener">`; any other is `<a href="…">`.
 
 | Block | Markup |
 |---|---|
