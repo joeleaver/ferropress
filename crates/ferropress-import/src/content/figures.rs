@@ -11,23 +11,24 @@ use ferropress_core::{Block, BlockKind, IMAGE_ALIGNMENTS, IMAGE_WIDTH_RANGE, Inl
 use scraper::{CaseSensitivity, ElementRef};
 
 use super::embeds;
+use super::font_size::worn::Text;
 use super::galleries::columns_from_classes;
 use super::html::{Flow, sole_image};
-use super::inline::{Runs, Style};
+use super::inline::Style;
 use super::{Converter, block};
 use crate::report::{Issue, Level};
 use crate::urls::LinkTarget;
 
 /// What a block's attributes (or a shortcode's) say about an image, over what its
 /// HTML says.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Default)]
 pub(crate) struct ImageHint {
     /// The attachment id.
     pub(crate) id: Option<u64>,
     /// `left`, `right`, `center`, `wide`, `full` (WordPress's `none` is `None`).
     pub(crate) align: Option<String>,
     pub(crate) width: Option<u32>,
-    pub(crate) caption: Vec<InlineRun>,
+    pub(crate) caption: Text,
     /// The link the picture opens, already rewritten.
     pub(crate) link: Option<String>,
 }
@@ -130,11 +131,7 @@ impl Converter<'_, '_> {
             let caption = if hint.caption.is_empty() {
                 Vec::new()
             } else {
-                vec![block(BlockKind::Paragraph {
-                    runs: hint.caption,
-                    align: None,
-                    font_size: None,
-                })]
+                vec![self.paragraph(hint.caption)]
             };
             return ImageOutcome::Fallback(caption);
         }
@@ -214,7 +211,7 @@ impl Converter<'_, '_> {
         ImageOutcome::Image(block(BlockKind::Image {
             media,
             alt,
-            caption: hint.caption,
+            caption: self.bare(hint.caption),
             align: hint
                 .align
                 .filter(|a| IMAGE_ALIGNMENTS.contains(&a.as_str())),
@@ -229,7 +226,7 @@ impl Converter<'_, '_> {
         src: &str,
         on_old_site: bool,
         alt: &str,
-        caption: Vec<InlineRun>,
+        caption: Text,
     ) -> Vec<Block> {
         let (code, message) = if on_old_site {
             (
@@ -262,27 +259,24 @@ impl Converter<'_, '_> {
             }));
         }
         if !caption.is_empty() {
-            out.push(block(BlockKind::Paragraph {
-                runs: caption,
-                align: None,
-                font_size: None,
-            }));
+            out.push(self.paragraph(caption));
         }
         out
     }
 
-    /// The runs of a caption element. Anything block-level inside it (a list, an
-    /// image) is not caption text: it goes to `after`, for the caller to place
-    /// after what the caption belongs to.
+    /// The words of a caption element, under its own font size if it sets one. Anything
+    /// block-level inside it (a list, an image) is not caption text: it goes to `after`,
+    /// for the caller to place after what the caption belongs to.
     pub(crate) fn caption_runs(
         &mut self,
         el: ElementRef,
         f: &Flow,
         after: &mut Vec<Block>,
-    ) -> Vec<InlineRun> {
+    ) -> Text {
         let mut cap = f.nested();
+        self.size_in(*el, &mut cap);
         self.inline_children(*el, &Style::default(), &mut cap);
-        let mut runs = cap.runs.take();
+        let mut text = cap.take_text();
         if !cap.out.is_empty() {
             // Text after a block inside the caption was flushed into `cap.out` as
             // paragraphs too; it all goes after, in order.
@@ -291,16 +285,12 @@ impl Converter<'_, '_> {
                 "layout_flattened",
                 "block content inside a caption was moved after what the caption belongs to",
             ));
-            if !runs.is_empty() {
-                cap.out.push(block(BlockKind::Paragraph {
-                    runs: std::mem::take(&mut runs),
-                    align: None,
-                    font_size: f.size.clone(),
-                }));
+            if !text.is_empty() {
+                cap.out.push(self.paragraph(std::mem::take(&mut text)));
             }
             after.extend(cap.out);
         }
-        runs
+        text
     }
 
     /// A `<figure>`: an image, a gallery, an embed, a table, a pull quote, or just
@@ -321,13 +311,13 @@ impl Converter<'_, '_> {
             return;
         }
         if el.has_class("wp-block-embed", NO_CASE) {
-            let url: String = fig
+            let wrapper = fig
                 .descendent_elements()
-                .find(|e| e.value().has_class("wp-block-embed__wrapper", NO_CASE))
-                .map(|w| w.text().collect())
-                .unwrap_or_default();
+                .find(|e| e.value().has_class("wp-block-embed__wrapper", NO_CASE));
+            let url: String = wrapper.map(|w| w.text().collect()).unwrap_or_default();
             let url = url.trim();
-            if !url.is_empty() {
+            if let Some(wrapper) = wrapper.filter(|_| !url.is_empty()) {
+                self.not_words_in(wrapper);
                 let provider = embeds::provider_from_classes(el.attr("class").unwrap_or_default())
                     .unwrap_or_else(|| embeds::provider_from_url(url));
                 self.embed(&provider, url, f);
@@ -380,17 +370,11 @@ impl Converter<'_, '_> {
     /// A caption on its own: a paragraph (and whatever block content it held).
     pub(crate) fn caption_paragraph(&mut self, cap: ElementRef, f: &mut Flow) {
         let mut after = Vec::new();
-        let size = self.size_in(*cap, f);
-        let runs = self.caption_runs(cap, f, &mut after);
-        if !runs.is_empty() {
-            f.out.push(block(BlockKind::Paragraph {
-                runs,
-                align: None,
-                font_size: f.size.clone(),
-            }));
+        let text = self.caption_runs(cap, f, &mut after);
+        if !text.is_empty() {
+            f.out.push(self.paragraph(text));
         }
         f.out.extend(after);
-        self.size_out(size, f);
     }
 
     /// An embed block for a URL. A Kindle Instant Preview card is the `kindle` embed
@@ -612,13 +596,10 @@ pub(crate) fn find_image(root: ElementRef<'_>) -> Option<(ElementRef<'_>, Option
     None
 }
 
-/// Collect the runs of everything in `root` but the image.
-pub(crate) fn text_around_image(
-    conv: &mut Converter,
-    root: ElementRef,
-    f: &Flow,
-) -> Vec<InlineRun> {
+/// Collect the words of everything in `root` but the image.
+pub(crate) fn text_around_image(conv: &mut Converter, root: ElementRef, f: &Flow) -> Text {
     let mut cap = f.nested();
+    let logged = conv.logged();
     for child in root.children() {
         let skip = ElementRef::wrap(child).is_some_and(|e| {
             e.value().name() == "img" || (e.value().name() == "a" && sole_image(e).is_some())
@@ -627,7 +608,7 @@ pub(crate) fn text_around_image(
             conv.inline_node(child, &Style::default(), &mut cap);
         }
     }
-    let mut runs = Runs::default();
-    std::mem::swap(&mut runs, &mut cap.runs);
-    runs.take()
+    // Only the words after the last block among them are the caption.
+    conv.discarded_since(logged);
+    cap.take_text()
 }

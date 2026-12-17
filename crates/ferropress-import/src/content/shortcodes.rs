@@ -27,18 +27,22 @@
 
 use std::collections::HashMap;
 
-use ferropress_core::{BlockKind, InlineRun, media_url};
+use ferropress_core::{Block, BlockKind, InlineRun, media_url};
 use scraper::ElementRef;
 
 use super::figures::{ImageHint, find_image, text_around_image};
+use super::font_size::worn::Text;
 use super::html::{Flow, Mode};
 use super::markup::Markup;
-use super::parse::Parsed;
+use super::parse::plain_text;
 use super::{Converter, block, embeds};
 use crate::report::{Issue, Level};
 
 /// The placeholder element's name.
 pub(crate) const SHORTCODE_TAG: &str = "fp-shortcode";
+
+/// The attribute of a placeholder whose shortcode has words of its own.
+pub(crate) const HAS_WORDS: &str = "data-words";
 
 /// Shortcodes the importer turns into blocks.
 const KNOWN: [&str; 9] = [
@@ -74,6 +78,18 @@ impl Shortcode {
             .find(|(k, _)| k == key)
             .map(|(_, v)| v.trim())
             .filter(|v| !v.is_empty())
+    }
+
+    /// Whether it shows words written in it, and not only what it names.
+    fn has_words(&self) -> bool {
+        let content = || self.content.as_deref().unwrap_or_default();
+        match self.name.as_str() {
+            "code" | "sourcecode" => !content().trim().is_empty(),
+            "caption" | "wp_caption" => {
+                self.attr("caption").is_some() || !plain_text(content()).is_empty()
+            }
+            _ => false,
+        }
     }
 }
 
@@ -292,15 +308,17 @@ impl Converter<'_, '_> {
         if KNOWN.contains(&name.as_str()) {
             let (attrs, positional) = parse_attrs(tag.attr_text);
             let index = codes.len();
-            codes.push(Shortcode {
+            let code = Shortcode {
                 name,
                 attrs,
                 positional,
                 content,
                 raw: raw.to_owned(),
-            });
+            };
+            let words = if code.has_words() { HAS_WORDS } else { "" };
+            codes.push(code);
             out.push_str(&format!(
-                "<{SHORTCODE_TAG} data-i=\"{index}\"></{SHORTCODE_TAG}>"
+                "<{SHORTCODE_TAG} data-i=\"{index}\" {words}></{SHORTCODE_TAG}>"
             ));
             return end;
         }
@@ -343,6 +361,10 @@ impl Converter<'_, '_> {
 
     /// A placeholder met by the HTML walker.
     pub(crate) fn shortcode_element(&mut self, el: ElementRef, f: &mut Flow) {
+        self.under_shortcode(el, f, |conv, f| conv.placeholder(el, f));
+    }
+
+    fn placeholder(&mut self, el: ElementRef, f: &mut Flow) {
         let Some(code) = el
             .value()
             .attr("data-i")
@@ -400,6 +422,7 @@ impl Converter<'_, '_> {
                 let source = code.content.unwrap_or_default();
                 let source = source.trim_matches(['\n', '\r']).trim_end().to_owned();
                 if !source.is_empty() {
+                    self.shown_bare();
                     f.out.push(block(BlockKind::Code { language, source }));
                 }
             }
@@ -412,36 +435,38 @@ impl Converter<'_, '_> {
         let content = code.content.clone().unwrap_or_default();
         // The content may hold further shortcodes and HTML; it is read as HTML.
         let (inner, inner_codes) = self.expand_shortcodes(&content);
-        let doc = match self.parse_html(&inner) {
-            Parsed::Tree(doc) => doc,
-            Parsed::Text(text) => return f.out.extend(text),
-        };
-        let root = doc.root_element();
+        let mut nested = Flow::new(Mode::Html, &inner_codes);
+        nested.size = f.size.clone();
+        let blocks = self
+            .read_html(&inner, |conv, doc| {
+                conv.captioned(code, doc.root_element(), nested)
+            })
+            .unwrap_or_else(|text| text);
+        f.out.extend(blocks);
+    }
+
+    /// What a `[caption]` holds (`root`), its text collected by `f`.
+    fn captioned(&mut self, code: &Shortcode, root: ElementRef, mut f: Flow) -> Vec<Block> {
         let Some((img, a)) = find_image(root) else {
             // No image: whatever is there, as blocks.
-            let blocks = self.html_blocks(&inner, Mode::Autop, &inner_codes);
-            f.out.extend(blocks);
-            return;
+            f.mode = Mode::Autop;
+            self.block_children(*root, &mut f);
+            self.flush(&mut f);
+            return f.out;
         };
         let caption = match code.attr("caption") {
             Some(text) => {
-                let text = super::plain_text(text);
-                vec![InlineRun {
-                    text,
+                let run = InlineRun {
+                    text: self.text_of(text),
                     marks: Vec::new(),
                     href: None,
                     new_window: false,
-                }]
+                };
+                Text::unplaced(vec![run], f.size.clone())
             }
-            None => {
-                let nested = Flow::new(Mode::Html, &inner_codes);
-                text_around_image(self, root, &nested)
-            }
+            None => text_around_image(self, root, &f),
         };
-        let caption = caption
-            .into_iter()
-            .filter(|r| !r.text.trim().is_empty())
-            .collect();
+        let caption = caption.without_blank_runs();
         let link = a.and_then(|a| self.image_link(a));
         let hint = ImageHint {
             id: code
@@ -457,9 +482,7 @@ impl Converter<'_, '_> {
             caption,
             link,
         };
-        let outcome = self.image(img, hint);
-        f.out.extend(outcome.into_blocks());
-        self.sizes_left(&doc, None);
+        self.image(img, hint).into_blocks()
     }
 
     /// `[gallery ids="1,2,3" columns="3" link="file"]`, or with no ids the images
@@ -538,8 +561,9 @@ impl Converter<'_, '_> {
             let caption = if info.caption.trim().is_empty() {
                 Vec::new()
             } else {
+                self.shown_bare();
                 vec![InlineRun {
-                    text: super::plain_text(&info.caption),
+                    text: self.text_of(&info.caption),
                     marks: Vec::new(),
                     href: None,
                     new_window: false,

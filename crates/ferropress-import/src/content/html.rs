@@ -13,14 +13,14 @@
 //! Figures, images, tables and media elements are in [`super::figures`]; lists,
 //! quotes and preformatted text in [`super::structure`].
 
-use ego_tree::NodeRef;
+use ego_tree::{NodeId, NodeRef};
 use scraper::{ElementRef, Node};
 
 use ferropress_core::{BlockKind, media_url};
 
 use super::embeds;
+use super::font_size::worn::{Size, Text};
 use super::inline::{Runs, Style};
-use super::parse::Parsed;
 use super::shortcodes::{SHORTCODE_TAG, Shortcode};
 use super::{Converter, block};
 use crate::report::{Issue, Level};
@@ -53,10 +53,7 @@ pub(crate) struct Flow<'s> {
     pub(crate) align: Option<&'static str>,
     /// The theme's font size the text in hand is under ([`super::font_size`]), which a
     /// paragraph or heading made from it keeps.
-    pub(crate) size: Option<String>,
-    /// Whether a block's attribute gave [`Self::size`], so its saved `<p>` or heading
-    /// (which says the same) is not asked again.
-    pub(crate) size_settled: bool,
+    pub(crate) size: Option<Size>,
     pub(crate) mode: Mode,
     /// Inside `<pre>`: text is shown as written.
     pub(crate) pre: bool,
@@ -71,7 +68,6 @@ impl<'s> Flow<'s> {
             kind: TextKind::Paragraph,
             align: None,
             size: None,
-            size_settled: false,
             mode,
             pre: false,
             codes,
@@ -93,9 +89,8 @@ impl<'s> Flow<'s> {
 pub(crate) struct Look {
     /// The alignment, where the markup says nothing else.
     pub(crate) align: Option<&'static str>,
-    /// The font size ([`Converter::block_size`]): `None` when the attributes say
-    /// nothing, so the markup decides.
-    pub(crate) size: Option<Option<String>>,
+    /// The font size ([`Converter::block_size`]), where the markup says nothing else.
+    pub(crate) size: Option<Size>,
 }
 
 /// Elements whose content never reaches the page as text.
@@ -171,55 +166,51 @@ impl Converter<'_, '_> {
         codes: &[Shortcode],
         look: Look,
     ) -> Vec<ferropress_core::Block> {
-        let doc = match self.parse_html(html) {
-            Parsed::Tree(doc) => doc,
-            Parsed::Text(text) => return text,
-        };
         let mut flow = Flow::new(mode, codes);
         flow.align = look.align;
-        flow.size_settled = look.size.is_some();
-        flow.size = look.size.flatten();
-        self.block_children(*doc.root_element(), &mut flow);
-        self.flush(&mut flow);
-        self.sizes_left(&doc, None);
-        flow.out
+        flow.size = look.size;
+        self.read_html(html, |conv, doc| {
+            conv.block_children(*doc.root_element(), &mut flow);
+            conv.flush(&mut flow);
+            flow.out
+        })
+        .unwrap_or_else(|text| text)
     }
 
     /// Turn the collected runs into a block of the flow's kind.
     pub(crate) fn flush(&mut self, f: &mut Flow) {
-        let runs = f.runs.take();
-        if runs.is_empty() {
+        let text = f.take_text();
+        if text.is_empty() {
             return;
         }
+        let align = f.align.map(str::to_owned);
         let kind = match f.kind {
-            TextKind::Heading(level) => BlockKind::Heading {
-                level,
-                runs,
-                align: f.align.map(str::to_owned),
-                font_size: f.size.clone(),
-            },
-            TextKind::Quote => BlockKind::Quote { runs },
-            TextKind::Paragraph => {
-                // WordPress turns a URL alone on its line into an embed (classic
-                // content only; the block editor writes an embed block).
-                if f.mode == Mode::Autop
-                    && let [only] = runs.as_slice()
-                    && only.marks.is_empty()
-                    && only.href.is_none()
-                    && let Some(provider) = embeds::autoembed_provider(&only.text)
-                {
-                    BlockKind::Embed {
-                        provider,
-                        url: only.text.clone(),
-                    }
-                } else {
-                    BlockKind::Paragraph {
-                        runs,
-                        align: f.align.map(str::to_owned),
-                        font_size: f.size.clone(),
-                    }
+            TextKind::Heading(level) => {
+                let (runs, font_size) = self.wear(text);
+                BlockKind::Heading {
+                    level,
+                    runs,
+                    align,
+                    font_size,
                 }
             }
+            TextKind::Quote => BlockKind::Quote {
+                runs: self.bare(text),
+            },
+            TextKind::Paragraph => match autoembed(f.mode, &text) {
+                Some(provider) => BlockKind::Embed {
+                    provider,
+                    url: self.not_words(text).remove(0).text,
+                },
+                None => {
+                    let (runs, font_size) = self.wear(text);
+                    BlockKind::Paragraph {
+                        runs,
+                        align,
+                        font_size,
+                    }
+                }
+            },
         };
         f.out.push(block(kind));
     }
@@ -394,7 +385,7 @@ impl Converter<'_, '_> {
     fn inline_element(&mut self, node: NodeRef<Node>, style: &Style, f: &mut Flow) {
         let Some(el) = ElementRef::wrap(node) else {
             match node.value() {
-                Node::Text(t) => self.text(t, style, f),
+                Node::Text(t) => self.text(node.id(), t, style, f),
                 Node::Comment(c) => self.comment(c, f),
                 _ => {}
             }
@@ -473,7 +464,7 @@ impl Converter<'_, '_> {
                 }
             };
             match node.value() {
-                Node::Text(t) => self.text(t, style, f),
+                Node::Text(t) => self.text(node.id(), t, style, f),
                 Node::Element(e) => {
                     let name = e.name();
                     if DROPPED.contains(&name) {
@@ -498,12 +489,14 @@ impl Converter<'_, '_> {
     }
 
     /// A text node, by the flow's rules.
-    fn text(&mut self, text: &str, style: &Style, f: &mut Flow) {
+    fn text(&mut self, node: NodeId, text: &str, style: &Style, f: &mut Flow) {
         if f.pre {
+            f.runs.at_node(node);
             f.runs.preformatted(style, text);
             return;
         }
         if f.mode == Mode::Html {
+            f.runs.at_node(node);
             f.runs.text(style, text);
             return;
         }
@@ -513,6 +506,7 @@ impl Converter<'_, '_> {
         if !text.contains('\n') {
             // No line in it: plain text, a space between two inline elements
             // included (`<a>link</a> <b>bold</b>`).
+            f.runs.at_node(node);
             f.runs.text(style, &text);
             return;
         }
@@ -526,6 +520,7 @@ impl Converter<'_, '_> {
             }
             self.autop_break(newlines, style, f);
             newlines = 0;
+            f.runs.at_node(node);
             f.runs.text(style, line);
         }
         self.autop_break(newlines, style, f);
@@ -634,6 +629,17 @@ impl Converter<'_, '_> {
             ),
         };
         self.issue(Issue::new(level, code, message).with_detail(href));
+    }
+}
+
+/// The provider of the embed WordPress makes of a URL alone on its line (classic content
+/// only; the block editor writes an embed block).
+fn autoembed(mode: Mode, text: &Text) -> Option<String> {
+    match text.runs() {
+        [only] if mode == Mode::Autop && only.marks.is_empty() && only.href.is_none() => {
+            embeds::autoembed_provider(&only.text)
+        }
+        _ => None,
     }
 }
 

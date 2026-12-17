@@ -11,6 +11,7 @@ mod divi;
 mod embeds;
 mod external;
 mod font_size;
+mod font_size_everywhere;
 mod forms;
 mod layout;
 mod links;

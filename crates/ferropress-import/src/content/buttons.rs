@@ -152,7 +152,7 @@ impl Converter<'_, '_> {
         let mut buttons = Vec::new();
         for inner in b.blocks() {
             if inner.name == "core/button" {
-                self.button_block(inner, &mut buttons);
+                self.under_block(inner, |conv| conv.button_block(inner, &mut buttons));
             } else {
                 self.map_block(inner, &mut buttons);
             }
@@ -164,34 +164,27 @@ impl Converter<'_, '_> {
     /// block's style, and anything else its HTML holds, as blocks.
     fn button_block(&mut self, b: &GBlock, out: &mut Vec<Block>) {
         self.button_style(b);
-        // A button has no size, the block's or its markup's.
-        self.block_size_lost(b);
         let (html, codes) = self.expand_shortcodes(&b.html());
-        let doc = match self.parse_html(&html) {
-            Parsed::Tree(doc) => doc,
-            Parsed::Text(text) => {
-                self.look_not_kept(b, "button");
-                return out.extend(text);
-            }
-        };
         let mut f = Flow::new(Mode::Html, &codes);
+        f.size = self.block_size(b);
         // The look goes to the first button markup; once taken, it is worn or reported.
         let mut look = Some(b);
-        for node in doc.root_element().children() {
-            match ElementRef::wrap(node) {
-                Some(el) if look.is_some() && has(el, "wp-block-button") => {
-                    self.flush(&mut f);
-                    self.button_element(el, None, look.take(), &mut f);
+        let read = self.read_html(&html, |conv, doc| {
+            for node in doc.root_element().children() {
+                match ElementRef::wrap(node) {
+                    Some(el) if look.is_some() && has(el, "wp-block-button") => {
+                        conv.flush(&mut f);
+                        conv.button_element(el, None, look.take(), &mut f);
+                    }
+                    _ => conv.block_node(node, &mut f),
                 }
-                _ => self.block_node(node, &mut f),
             }
-        }
-        self.flush(&mut f);
-        self.sizes_left(&doc, Some(b));
+            conv.flush(&mut f);
+        });
         if let Some(b) = look {
             self.look_not_kept(b, "button");
         }
-        out.extend(f.out);
+        out.extend(read.map_or_else(|text| text, |()| f.out));
     }
 
     /// A `core/button` block's own colours and width, which the theme now decides. (Its
@@ -263,6 +256,20 @@ impl Converter<'_, '_> {
         look: Option<&GBlock>,
         f: &mut Flow,
     ) {
+        let size = self.size_in(*el, f);
+        self.sized_button(el, align, look, f);
+        self.size_out(size, f);
+    }
+
+    /// [`Self::button_element`], `f` under the element's font size (which only a label
+    /// kept as a paragraph wears).
+    fn sized_button(
+        &mut self,
+        el: ElementRef,
+        align: Option<&str>,
+        look: Option<&GBlock>,
+        f: &mut Flow,
+    ) {
         let link = el
             .descendent_elements()
             .find(|e| has(*e, "wp-block-button__link"))
@@ -281,9 +288,13 @@ impl Converter<'_, '_> {
         let label: String = link.text().collect();
         let href = link.value().attr("href");
         if let Some(mut b) = self.button(&label, href, false, align.or(own), look) {
-            // Only a button that was made keeps a link, and can lose some of it.
-            if let BlockKind::Button { new_window, .. } = &mut b.kind {
-                *new_window = self.opens_new_window(link);
+            match &mut b.kind {
+                // Only a button that was made keeps a link, and can lose some of it.
+                BlockKind::Button { new_window, .. } => {
+                    *new_window = self.opens_new_window(link);
+                }
+                BlockKind::Paragraph { font_size, .. } => *font_size = self.wear_label(link, f),
+                _ => {}
             }
             f.out.push(b);
         }

@@ -79,13 +79,14 @@ impl Converter<'_, '_> {
         let n = columns.len();
         let mut cells = Vec::with_capacity(n);
         for (k, column) in columns.into_iter().enumerate() {
-            self.block_size_lost(column);
             let size = self.column_width(column);
             let align = vertical_alignment(column);
-            let content = self.inside(&format!("column {} of {n}", k + 1), |conv| {
-                let mut content = Vec::new();
-                conv.walk_pieces(column, &mut content);
-                content
+            let content = self.under_block(column, |conv| {
+                conv.inside(&format!("column {} of {n}", k + 1), |conv| {
+                    let mut content = Vec::new();
+                    conv.walk_pieces(column, &mut content);
+                    content
+                })
             });
             let mut cell = cell(size, align, content);
             cell.style = self.block_style(column, "cell");
@@ -257,7 +258,7 @@ impl Converter<'_, '_> {
             match piece {
                 Inner::Block(column) if column.name == "core/column" => {
                     self.look_not_kept(column, "cell");
-                    self.walk_pieces(column, out)
+                    self.under_block(column, |conv| conv.walk_pieces(column, out));
                 }
                 Inner::Block(other) => self.map_block(other, out),
                 Inner::Html(_) => self.walk_html(piece, out),

@@ -94,7 +94,7 @@ impl Converter<'_, '_> {
                     ],
                 );
                 // The label is text as Divi shows it: character references decoded.
-                let label = super::super::plain_text(m.attr("button_text").unwrap_or_default());
+                let label = self.text_of(m.attr("button_text").unwrap_or_default());
                 if label.is_empty() {
                     return self.divi_empty(m, "button with no label");
                 }

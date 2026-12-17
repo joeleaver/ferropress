@@ -48,9 +48,13 @@ codes an entry reported, not each size).
 `docs/import.md` (*Font sizes*) has the rules. In short: the `fontSize` attribute or the
 `has-<name>-font-size` class becomes the theme's size of that name. A size set on a list,
 or on a container in classic markup, is inherited by the paragraphs in it, as CSS would, but
-not by a heading, which has a size of its own. One set on anything else (a quote, a button, a
-group or column block, a few words in a paragraph) is reported. **Converter version 11**: an entry an older converter made
-whose body now keeps a size counts as having reported `font_size_lost`, so a re-run converts it
+not by a heading, which has a size of its own. One on text that became anything else (a quote, a
+button, a few words in a paragraph), or on a group or column block, is reported. The importer
+accounts for every piece of text a body shows: what it doesn't know to wear its size is reported,
+so a kind of markup nobody thought of costs a report too many, not a size lost in silence.
+
+**Converter version 11**: an entry an older converter made whose body now keeps a size counts as
+having reported `font_size_lost`, so a re-run converts it
 again.
 
 ## What it does not do

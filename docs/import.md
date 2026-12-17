@@ -765,9 +765,9 @@ the same name ([Font sizes](themes.md#font-sizes)). Only the name is stored; the
 - The name is read from the block's `fontSize` attribute, or from the `has-<name>-font-size`
   class. Case and hyphens don't count, since WordPress writes `2xl` as `has-2-xl-font-size`.
 - A size on a list, or on a container (a `<div>`) in classic markup, is taken by the paragraphs and
-  list items in it, as a browser would. So is one on the parts of a definition list, a
-  `<summary>`, or a table as a whole, which become paragraphs. A heading takes only a size set on
-  itself.
+  list items in it, as a browser would. So is one on whatever else becomes paragraphs: the parts of
+  a definition list, a `<summary>`, a table as a whole, the caption of a picture that became a
+  link, the label of a button that had no link. A heading takes only a size set on itself.
 - **A name the theme doesn't declare** is dropped and reported (`font_size_dropped`). To keep it,
   declare the size in the theme and run the import again. A plain re-run converts an entry again
   when its last conversion reported `font_size_dropped` and this one reports none (the theme now
@@ -776,10 +776,17 @@ the same name ([Font sizes](themes.md#font-sizes)). Only the name is stored; the
 - **A custom size** (`22px`, typed in the block editor or inline in classic markup) is dropped and
   reported too. It is not matched to the nearest declared size: a theme declares names, and
   their lengths are in its CSS ([why](design/font-sizes.md)).
-- **A size on anything else** (a quote or its citation, a button, a picture's caption, a table's
-  cell, a group or column block, a few words in a paragraph) is reported the same way, since only a paragraph or a heading has one.
+- **A size on anything else** (a quote or its citation, a button, a picture's caption, code, a
+  table's cell, a few words in a paragraph) is reported the same way, since only a paragraph or a
+  heading has one. The words stay where they are, at the size of the text around them.
+- A size on a group, column or other container block is not passed down to the blocks in it. It is
+  reported when some text in it has no size of its own.
 
-Each size is reported once per body for each reason, with where it was first found.
+A size is reported only for text the page shows that doesn't wear it: not on an empty element, not
+where everything inside sets its own, and not where it repeats the size already around it. Each is
+reported once per body for each reason, with where it was first found. The sizes written inside
+markup too deep to read are not listed one by one: `nesting_too_deep` says that only its text was
+kept.
 
 ### Text alignment
 
@@ -877,7 +884,7 @@ could not be imported).
 | `button_unlinked` | Warning | a button with no usable link (none, or an unsafe one) → its label as a paragraph |
 | `style_dropped` | Note | a button's own colours, gradient, border or width → dropped, the button kept and drawn by the theme; a block's style or boxed look that maps to no style the active theme declares ([Block styles](#block-styles)) → dropped, the block kept |
 | `style_lost` | Note | never reported by this converter: what converter 6 and older did with a look the active theme now has a style for (dropped it), named so a re-run converts those entries again ([Re-running after an upgrade](#re-running-after-an-upgrade)) |
-| `font_size_dropped` | Note | a font size the active theme doesn't declare, a custom one (`22px`), or one set on something other than a paragraph or heading ([Font sizes](#font-sizes)) → dropped, the text kept at the theme's size; reported once per body for each size and reason |
+| `font_size_dropped` | Note | a font size the active theme doesn't declare, a custom one (`22px`), or one on text that did not become a paragraph or heading of that size ([Font sizes](#font-sizes)) → dropped, the text kept at the theme's size; reported once per body for each size and reason |
 | `font_size_lost` | Note | never reported by this converter: what converter 10 and older did with a font size the active theme declares (dropped it), named so a re-run converts those entries again ([Re-running after an upgrade](#re-running-after-an-upgrade)) |
 | `button_flattened` | Note | never reported by this converter: what converter 4 and older did with a button (its link in a paragraph), named so a re-run converts those entries again ([Re-running after an upgrade](#re-running-after-an-upgrade)) |
 | `text_align_dropped` | Note | never reported by this converter: what converter 5 and older did with a paragraph's or heading's alignment (dropped it), named so a re-run converts those entries again ([Re-running after an upgrade](#re-running-after-an-upgrade)) |

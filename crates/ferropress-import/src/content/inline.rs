@@ -3,6 +3,7 @@
 //! break (`\n` in a run), and the space around a line break or at either end of a
 //! block is not shown.
 
+use ego_tree::NodeId;
 use ferropress_core::InlineRun;
 
 /// The marks Ferropress renders, in the order a run lists them.
@@ -43,6 +44,9 @@ impl Style {
 #[derive(Debug, Default)]
 pub(crate) struct Runs {
     runs: Vec<(Style, String)>,
+    /// The text nodes the words came from, for the account of their font size
+    /// ([`super::font_size::worn`]).
+    nodes: Vec<NodeId>,
 }
 
 /// Whitespace as HTML collapses it (not the no-break space).
@@ -66,6 +70,19 @@ impl Runs {
             Some((s, t)) if s == style => t.push_str(text),
             _ => self.runs.push((style.clone(), text.to_owned())),
         }
+    }
+
+    /// The words that follow are from the text node `node`.
+    pub(crate) fn at_node(&mut self, node: NodeId) {
+        if self.nodes.last() != Some(&node) {
+            self.nodes.push(node);
+        }
+    }
+
+    /// [`Self::take`], with the text nodes the runs came from.
+    pub(crate) fn take_from(&mut self) -> (Vec<InlineRun>, Vec<NodeId>) {
+        let nodes = std::mem::take(&mut self.nodes);
+        (self.take(), nodes)
     }
 
     /// Text whose whitespace collapses.

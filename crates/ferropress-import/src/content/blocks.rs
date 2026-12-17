@@ -14,6 +14,7 @@ use scraper::{ElementRef, Html};
 use serde_json::Value;
 
 use super::figures::{ImageHint, ImageOutcome};
+use super::font_size::saved_html;
 use super::galleries::columns_from_classes;
 use super::gutenberg::{GBlock, Inner};
 use super::html::{Flow, Look, Mode};
@@ -48,31 +49,18 @@ const HTML_BLOCKS: [&str; 17] = [
 /// [`is_row`]; a column outside a columns block has no layout to sit in.)
 const CONTAINERS: [&str; 4] = ["core/group", "core/column", "core/cover", "core/row"];
 
-/// Blocks that may carry a font size for the text of the blocks in them, and that the
-/// converter reads from their attributes: the size has nowhere to sit, and is reported.
-/// (A block converted from its HTML reports it from there.)
-const SIZELESS: [&str; 9] = [
-    "core/group",
-    "core/row",
-    "core/column",
-    "core/columns",
-    "core/cover",
-    "core/media-text",
-    "core/buttons",
-    "core/gallery",
-    "core/image",
-];
-
 impl Converter<'_, '_> {
     /// Map one block (and what it holds) onto `out`.
     pub(crate) fn map_block(&mut self, b: &GBlock, out: &mut Vec<Block>) {
+        self.under_block(b, |conv| conv.map_kind(b, out));
+    }
+
+    /// [`Self::map_block`], by what kind of block it is.
+    fn map_kind(&mut self, b: &GBlock, out: &mut Vec<Block>) {
         let name = b.name.as_str();
         if let Some(plugin) = crate::forms::block_plugin(name) {
             // The form and its field blocks: one finding, nothing imported.
             return self.form_block(b, &plugin);
-        }
-        if SIZELESS.contains(&name) {
-            self.block_size_lost(b);
         }
         match name {
             // Divi wraps its builder's shortcodes in a placeholder block when the block
@@ -93,35 +81,16 @@ impl Converter<'_, '_> {
                     align: text_align::of_block(b),
                     size: self.block_size(b),
                 };
-                let (size, at) = (look.size.clone().flatten(), out.len());
                 self.html_into_looking(&b.html(), look, out);
-                if let Some(size) = size {
-                    self.block_size_worn(b, &size, &out[at..]);
-                }
             }
-            n if HTML_BLOCKS.contains(&n) => self.html_into(&b.html(), out),
+            n if HTML_BLOCKS.contains(&n) => self.whole_block(b, out),
             "core/image" => out.extend(self.image_block(b)),
             "core/gallery" => self.gallery_block(b, out),
             "core/embed" => self.embed_block(b, out),
             n if n.starts_with("core-embed/") => self.embed_block(b, out),
             "core/video" | "core/audio" => {
-                let mut f = Flow::new(Mode::Html, &[]);
-                let html = b.html();
-                let doc = match self.parse_html(&html) {
-                    Parsed::Tree(doc) => doc,
-                    Parsed::Text(text) => return out.extend(text),
-                };
-                match doc
-                    .root_element()
-                    .descendent_elements()
-                    .find(|e| matches!(e.value().name(), "video" | "audio"))
-                {
-                    Some(el) => self.media_element(el, &mut f),
-                    None => self.unsupported(b, "it holds no media source"),
-                }
-                self.caption_after(&doc, &mut f);
-                self.sizes_left(&doc, Some(b));
-                out.extend(f.out);
+                let read = self.read_html(&b.html(), |conv, doc| conv.media_block(b, doc));
+                out.extend(read.unwrap_or_else(|text| text));
             }
             "core/more" => self.issue(Issue::new(
                 Level::Note,
@@ -148,7 +117,7 @@ impl Converter<'_, '_> {
                     );
                 }
             }
-            "core/footnotes" => self.footnotes(out),
+            "core/footnotes" => self.footnotes(b, out),
             n if CONTAINERS.contains(&n) => {
                 self.issue(
                     Issue::new(
@@ -178,6 +147,15 @@ impl Converter<'_, '_> {
     fn html_into_looking(&mut self, html: &str, look: Look, out: &mut Vec<Block>) {
         let (html, codes) = self.expand_shortcodes(html);
         out.extend(self.html_blocks_looking(&html, Mode::Html, &codes, look));
+    }
+
+    /// A block converted from all the HTML it saved, its text under the block's font size.
+    fn whole_block(&mut self, b: &GBlock, out: &mut Vec<Block>) {
+        let look = Look {
+            align: None,
+            size: self.block_size(b),
+        };
+        self.html_into_looking(&saved_html(b), look, out);
     }
 
     /// A container's pieces in order: its own HTML (a cover's background image) and its
@@ -221,7 +199,7 @@ impl Converter<'_, '_> {
             )
             .with_detail(b.opener()),
         );
-        self.html_into(&html, out);
+        self.whole_block(b, out);
     }
 
     /// Report a block that left nothing behind.
@@ -239,14 +217,15 @@ impl Converter<'_, '_> {
     /// `core/image`: the picture, its caption and link from the HTML; its
     /// attachment, alignment and width from the attributes.
     fn image_block(&mut self, b: &GBlock) -> Vec<Block> {
-        let html = b.html();
-        let doc = match self.parse_html(&html) {
-            Parsed::Tree(doc) => doc,
-            Parsed::Text(text) => {
+        self.read_html(&b.html(), |conv, doc| conv.image_in(b, doc))
+            .unwrap_or_else(|text| {
                 self.look_not_kept(b, "image");
-                return text;
-            }
-        };
+                text
+            })
+    }
+
+    /// [`Self::image_block`], its HTML parsed.
+    fn image_in(&mut self, b: &GBlock, doc: &Html) -> Vec<Block> {
         let root = doc.root_element();
         let Some(img) = root
             .descendent_elements()
@@ -259,7 +238,7 @@ impl Converter<'_, '_> {
             self.look_not_kept(b, "image");
             return Vec::new();
         };
-        let f = Flow::new(Mode::Html, &[]);
+        let f = self.block_flow(b);
         let mut after = Vec::new();
         let link = img
             .ancestors()
@@ -300,7 +279,6 @@ impl Converter<'_, '_> {
             }
         };
         out.extend(after);
-        self.sizes_left(&doc, Some(b));
         out
     }
 
@@ -312,19 +290,30 @@ impl Converter<'_, '_> {
             .attr_u64("columns")
             .and_then(|c| u8::try_from(c).ok())
             .filter(|c| *c > 0);
-        let html = b.html();
-        let doc = match self.parse_html(&html) {
-            Parsed::Tree(doc) => doc,
-            Parsed::Text(text) => {
-                self.look_not_kept(b, "gallery");
-                return out.extend(text);
-            }
-        };
+        if let Parsed::Text(text) = self.parse_html(&b.html()) {
+            self.look_not_kept(b, "gallery");
+            return out.extend(text);
+        }
+        // Its image blocks are converted each from its own HTML, not from here.
+        let own: String = b
+            .inner
+            .iter()
+            .filter_map(|piece| match piece {
+                Inner::Html(html) => Some(html.as_str()),
+                Inner::Block(_) => None,
+            })
+            .collect();
+        let read = self.read_html(&own, |conv, doc| conv.gallery_in(b, columns, doc));
+        out.extend(read.unwrap_or_else(|text| text));
+    }
+
+    /// [`Self::gallery_block`], the HTML that is the gallery's own parsed.
+    fn gallery_in(&mut self, b: &GBlock, columns: Option<u8>, doc: &Html) -> Vec<Block> {
         let gallery = doc
             .root_element()
             .descendent_elements()
             .find(|e| e.value().name() == "figure" || e.value().name() == "ul");
-        let mut f = Flow::new(Mode::Html, &[]);
+        let mut f = self.block_flow(b);
         if b.blocks().next().is_none() {
             match gallery {
                 Some(g) => {
@@ -336,15 +325,13 @@ impl Converter<'_, '_> {
                     self.look_not_kept(b, "gallery");
                 }
             }
-            self.sizes_left(&doc, Some(b));
-            out.extend(f.out);
-            return;
+            return f.out;
         }
         let mut images = Vec::new();
         let mut rest = Vec::new();
         for inner in b.blocks() {
             if inner.name == "core/image" {
-                for got in self.image_block(inner) {
+                for got in self.under_block(inner, |conv| conv.image_block(inner)) {
                     if matches!(got.kind, BlockKind::Image { .. }) {
                         images.push(got);
                     } else {
@@ -369,29 +356,31 @@ impl Converter<'_, '_> {
                 self.caption_paragraph(cap, &mut f);
             }
         }
-        self.sizes_left(&doc, Some(b));
-        out.extend(f.out);
+        f.out
     }
 
     /// `core/embed` (and the older `core-embed/youtube` and so on).
     fn embed_block(&mut self, b: &GBlock, out: &mut Vec<Block>) {
-        let html = b.html();
-        let doc = match self.parse_html(&html) {
-            Parsed::Tree(doc) => doc,
-            Parsed::Text(text) => return out.extend(text),
-        };
-        let url = b.attr_str("url").map(str::to_owned).or_else(|| {
-            doc.root_element()
-                .descendent_elements()
-                .find(|e| {
-                    e.value().has_class(
-                        "wp-block-embed__wrapper",
-                        scraper::CaseSensitivity::AsciiCaseInsensitive,
-                    )
-                })
-                .map(|w| w.text().collect::<String>().trim().to_owned())
+        let read = self.read_html(&b.html(), |conv, doc| conv.embed_in(b, doc));
+        out.extend(read.unwrap_or_else(|text| text));
+    }
+
+    /// [`Self::embed_block`], its HTML parsed.
+    fn embed_in(&mut self, b: &GBlock, doc: &Html) -> Vec<Block> {
+        let wrapper = doc.root_element().descendent_elements().find(|e| {
+            e.value().has_class(
+                "wp-block-embed__wrapper",
+                scraper::CaseSensitivity::AsciiCaseInsensitive,
+            )
         });
-        let mut f = Flow::new(Mode::Html, &[]);
+        if let Some(wrapper) = wrapper {
+            self.not_words_in(wrapper);
+        }
+        let url = b
+            .attr_str("url")
+            .map(str::to_owned)
+            .or_else(|| wrapper.map(|w| w.text().collect::<String>().trim().to_owned()));
+        let mut f = self.block_flow(b);
         match url.filter(|u| !u.is_empty()) {
             Some(url) => {
                 let provider = b
@@ -404,9 +393,31 @@ impl Converter<'_, '_> {
             }
             None => self.unsupported(b, "it has no URL"),
         }
-        self.caption_after(&doc, &mut f);
-        self.sizes_left(&doc, Some(b));
-        out.extend(f.out);
+        self.caption_after(doc, &mut f);
+        f.out
+    }
+
+    /// `core/video` and `core/audio`, the block's HTML parsed: a link to the file, then
+    /// the caption.
+    fn media_block(&mut self, b: &GBlock, doc: &Html) -> Vec<Block> {
+        let mut f = self.block_flow(b);
+        match doc
+            .root_element()
+            .descendent_elements()
+            .find(|e| matches!(e.value().name(), "video" | "audio"))
+        {
+            Some(el) => self.media_element(el, &mut f),
+            None => self.unsupported(b, "it holds no media source"),
+        }
+        self.caption_after(doc, &mut f);
+        f.out
+    }
+
+    /// A flow for the text `b` saved, under the block's font size.
+    fn block_flow(&self, b: &GBlock) -> Flow<'static> {
+        let mut f = Flow::new(Mode::Html, &[]);
+        f.size = self.block_size(b);
+        f
     }
 
     /// A figure's caption, as a paragraph after what the figure became.
@@ -421,7 +432,7 @@ impl Converter<'_, '_> {
     }
 
     /// `core/footnotes`: the post's `footnotes` meta, as a numbered list.
-    fn footnotes(&mut self, out: &mut Vec<Block>) {
+    fn footnotes(&mut self, b: &GBlock, out: &mut Vec<Block>) {
         let notes: Vec<Value> = self
             .ctx
             .footnotes
@@ -433,23 +444,18 @@ impl Converter<'_, '_> {
                 .get("content")
                 .and_then(Value::as_str)
                 .unwrap_or_default();
-            let mut f = Flow::new(Mode::Html, &[]);
-            let doc = match self.parse_html(content) {
-                Parsed::Tree(doc) => doc,
-                Parsed::Text(text) => {
-                    items.extend(text);
-                    continue;
-                }
-            };
-            self.inline_children(*doc.root_element(), &Style::default(), &mut f);
-            self.sizes_left(&doc, None);
-            let runs = f.runs.take();
-            if !runs.is_empty() {
-                items.push(super::block(BlockKind::Paragraph {
-                    runs,
-                    align: None,
-                    font_size: None,
-                }));
+            let mut f = self.block_flow(b);
+            let item = self.read_html(content, |conv, doc| {
+                let logged = conv.logged();
+                conv.inline_children(*doc.root_element(), &Style::default(), &mut f);
+                // Only the words after the last block among them are the note.
+                conv.discarded_since(logged);
+                let text = f.take_text();
+                (!text.is_empty()).then(|| conv.paragraph(text))
+            });
+            match item {
+                Ok(item) => items.extend(item),
+                Err(text) => items.extend(text),
             }
         }
         if items.is_empty() {

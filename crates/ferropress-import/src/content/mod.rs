@@ -195,8 +195,8 @@ pub(crate) struct Converter<'c, 'a> {
     lost_links: links::LostAttributes,
     /// Whether a media-and-text block became a layout.
     pub(crate) media_text: bool,
-    /// The font sizes kept and reported so far.
-    sizes: font_size::Sizes,
+    /// Which text came to wear its font size.
+    sizes: font_size::worn::Sizes,
 }
 
 impl<'c, 'a> Converter<'c, 'a> {
@@ -216,7 +216,7 @@ impl<'c, 'a> Converter<'c, 'a> {
             divi: divi::State::default(),
             lost_links: links::LostAttributes::default(),
             media_text: false,
-            sizes: font_size::Sizes::default(),
+            sizes: font_size::worn::Sizes::default(),
         }
     }
 

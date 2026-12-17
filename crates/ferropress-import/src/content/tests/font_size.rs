@@ -7,7 +7,7 @@ use crate::content::version::{FONT_SIZE_LOST, Summary, earlier_codes};
 use crate::content::{Styles, matching_size};
 
 /// A theme with these sizes.
-struct Sizes(&'static [&'static str]);
+pub(super) struct Sizes(&'static [&'static str]);
 
 impl Styles for Sizes {
     fn declares(&self, _: &str, _: &str) -> bool {
@@ -18,14 +18,14 @@ impl Styles for Sizes {
     }
 }
 
-const THEME: Sizes = Sizes(&["small", "medium", "large", "x-large", "2xl"]);
+pub(super) const THEME: Sizes = Sizes(&["small", "medium", "large", "x-large", "2xl"]);
 
 fn convert_sized(body: &str) -> Converted {
     Fixture::new().convert_styled(body, 1, &THEME)
 }
 
 /// Every paragraph's and heading's text and size, in order, at any depth.
-fn sized(blocks: &[Block]) -> Vec<(String, Option<&str>)> {
+pub(super) fn sized(blocks: &[Block]) -> Vec<(String, Option<&str>)> {
     blocks
         .iter()
         .flat_map(|b| {
@@ -43,7 +43,7 @@ fn sized(blocks: &[Block]) -> Vec<(String, Option<&str>)> {
         .collect()
 }
 
-fn dropped(c: &Converted) -> Vec<&str> {
+pub(super) fn dropped(c: &Converted) -> Vec<&str> {
     c.issues
         .iter()
         .filter(|i| i.code == "font_size_dropped")
@@ -160,12 +160,12 @@ fn a_size_on_anything_else_is_reported() {
         "<ul><li class=\"has-large-font-size\"><h3>A heading</h3></li></ul>",
         "<ul><li>One <em class=\"has-large-font-size\">larger</em></li></ul>",
         "<table><tr><td class=\"has-large-font-size\">A cell</td><td>B</td></tr></table>",
-        "<figure><img src=\"https://old.example/a.png\"><figcaption class=\"has-small-font-size\">A caption</figcaption></figure>",
+        "<figure><img class=\"wp-image-20\"><figcaption class=\"has-small-font-size\">A caption</figcaption></figure>",
         "<!-- wp:image --><figure class=\"wp-block-image\"><img src=\"https://old.example/a.png\"/><figcaption>A <span style=\"font-size:9px\">caption</span></figcaption></figure><!-- /wp:image -->",
         "[caption width=\"9\"]<img src=\"https://old.example/a.png\"> A <span style=\"font-size:9px\">caption</span>[/caption]",
         "<div class=\"wp-block-buttons has-large-font-size\"><div class=\"wp-block-button\"><a class=\"wp-block-button__link\" href=\"/go\">Go</a></div></div>",
         "<div class=\"wp-block-button\"><a class=\"wp-block-button__link\" href=\"/go\"><span style=\"font-size:20px\">Go</span></a></div>",
-        "<!-- wp:button --><div class=\"wp-block-button\"><a class=\"wp-block-button__link\" href=\"/go\"><span style=\"font-size:20px\">Go</span></a></div><!-- /wp:button -->",
+        "<!-- wp:buttons --><div class=\"wp-block-buttons\"><!-- wp:button --><div class=\"wp-block-button\"><a class=\"wp-block-button__link\" href=\"/go\"><span style=\"font-size:20px\">Go</span></a></div><!-- /wp:button --></div><!-- /wp:buttons -->",
     ] {
         let out = convert_sized(body);
         assert_eq!(dropped(&out).len(), 1, "{body}: {:?}", out.issues);
@@ -251,10 +251,174 @@ fn a_size_on_nothing_shown_is_no_loss() {
 }
 
 #[test]
+fn a_caption_or_label_kept_as_a_paragraph_wears_its_size() {
+    let figure = "<img src=\"https://other.example/x.png\"><figcaption>Cap</figcaption>";
+    let button = "<a class=\"wp-block-button__link\">Cap</a>";
+    let large = "class=\"has-large-font-size\"";
+    for body in [
+        format!("<figure {large}>{figure}</figure>"),
+        format!("<div {large}><figure>{figure}</figure></div>"),
+        format!(
+            "<figure>{}</figure>",
+            figure.replace("<figcaption", &format!("<figcaption {large}"))
+        ),
+        format!(
+            "<div {large}>[caption]<img src=\"https://other.example/x.png\"> Cap[/caption]</div>"
+        ),
+        format!(
+            "<div {large}>[caption caption=\"Cap\"]<img src=\"https://other.example/x.png\">[/caption]</div>"
+        ),
+        format!(
+            "<!-- wp:video {{\"fontSize\":\"large\"}} --><figure {large}><video src=\"/a.mp4\"></video><figcaption>Cap</figcaption></figure><!-- /wp:video -->"
+        ),
+        format!("<div {large}><div class=\"wp-block-button\">{button}</div></div>"),
+        format!(
+            "<div class=\"wp-block-button\">{}</div>",
+            button.replace("__link", "__link has-large-font-size")
+        ),
+        format!(
+            "<!-- wp:buttons --><div><!-- wp:button {{\"fontSize\":\"large\"}} --><div class=\"wp-block-button\">{button}</div><!-- /wp:button --></div><!-- /wp:buttons -->"
+        ),
+        format!("<div class=\"wp-block-button has-large-font-size\">{button}</div>"),
+        format!(
+            "<div class=\"wp-block-buttons\"><div class=\"wp-block-button has-large-font-size\">{button}</div></div>"
+        ),
+        // Not a caption: a list right in a list, its size its own.
+        format!("<ul><ul {large}><li>Cap</li></ul></ul>"),
+    ] {
+        let out = convert_sized(&body);
+        let got = sized(&out.tree.blocks);
+        assert_eq!(
+            got.last(),
+            Some(&("Cap".to_owned(), Some("large"))),
+            "{body}"
+        );
+        assert!(dropped(&out).is_empty(), "{body}: {:?}", out.issues);
+    }
+}
+
+#[test]
+fn only_the_size_that_was_lost_is_reported() {
+    let out =
+        convert_sized("<div class=\"has-large-font-size\"><p style=\"font-size:9px\">x</p></div>");
+    assert_eq!(sized(&out.tree.blocks), pairs(&[("x", None)]));
+    let lost = dropped(&out);
+    assert!(lost.len() == 1 && lost[0].contains("9px"), "{lost:?}");
+    // A group's size, all of whose text has its own.
+    let out = convert_sized(
+        "<!-- wp:group {\"fontSize\":\"huge\"} --><div class=\"wp-block-group has-huge-font-size\"><!-- wp:paragraph {\"fontSize\":\"small\"} --><p class=\"has-small-font-size\">x</p><!-- /wp:paragraph --></div><!-- /wp:group -->",
+    );
+    assert_eq!(sized(&out.tree.blocks), pairs(&[("x", Some("small"))]));
+    assert!(out.issues.iter().all(|i| i.code != "font_size_dropped"));
+}
+
+#[test]
+fn a_heading_takes_nothing_from_around_it_so_words_in_it_lose_the_same_size() {
+    let out = convert_sized(
+        "<div class=\"has-large-font-size\"><p>x</p><h3><span class=\"has-large-font-size\">Title</span></h3></div>",
+    );
+    assert_eq!(
+        sized(&out.tree.blocks),
+        pairs(&[("x", Some("large")), ("Title", None)])
+    );
+    assert_eq!(dropped(&out).len(), 1, "{:?}", out.issues);
+}
+
+#[test]
+fn text_a_shortcode_stands_for_is_under_the_size_around_it() {
+    for body in [
+        "[code]let x;[/code]",
+        "[caption]<img class=\"wp-image-20\"> Cap[/caption]",
+        "[caption caption=\"Cap\"]<img class=\"wp-image-20\">[/caption]",
+        "[gallery ids=\"20\"]",
+    ] {
+        let sized_body = format!("<div class=\"has-large-font-size\">{body}</div>");
+        let mut fx = Fixture::new();
+        fx.attachments.get_mut(&20).unwrap().caption = "Cap".to_owned();
+        let out = fx.convert_styled(&sized_body, 1, &THEME);
+        assert_eq!(dropped(&out).len(), 1, "{body}: {:?}", out.issues);
+        assert!(dropped(&fx.convert_styled(body, 1, &THEME)).is_empty());
+    }
+    let mut fx = Fixture::new();
+    fx.attachments.get_mut(&20).unwrap().caption = "<i style=\"font-size:9px\">Cap</i>".to_owned();
+    let caption = "[caption caption=\"<i style='font-size:9px'>Cap</i>\"]<img class=\"wp-image-20\">[/caption]";
+    for body in ["[gallery ids=\"20\"]", caption] {
+        let out = fx.convert_styled(body, 1, &THEME);
+        assert_eq!(dropped(&out).len(), 1, "{body}: {:?}", out.issues);
+    }
+}
+
+#[test]
+fn footnotes_wear_their_blocks_size_and_report_their_own() {
+    let fx = Fixture::new();
+    let notes = r#"[{"id":"a","content":"One <b style=\"font-size:9px\">note</b>"},{"id":"b","content":"Two"}]"#;
+    let with = |notes: &str, body: &str| {
+        let ctx = Context {
+            urls: &fx.urls,
+            resolve: &Fake,
+            attachments: &fx.attachments,
+            reusable: &fx.reusable,
+            item: 1,
+            footnotes: Some(notes),
+            styles: &THEME,
+        };
+        super::convert(body, &ctx)
+    };
+    let convert = |body: &str| with(notes, body);
+    let out = convert("<!-- wp:footnotes {\"fontSize\":\"small\"} /-->");
+    assert_eq!(
+        sized(&out.tree.blocks),
+        pairs(&[("One note", Some("small")), ("Two", Some("small"))])
+    );
+    let lost = dropped(&out);
+    assert!(lost.len() == 1 && lost[0].contains("9px"), "{lost:?}");
+    let out = convert("<!-- wp:footnotes {\"fontSize\":\"huge\"} /-->");
+    assert_eq!(dropped(&out).len(), 2, "{:?}", out.issues);
+    // A block in a note is not kept, nor is the size its text had.
+    let notes = r#"[{"id":"a","content":"<ul class=\"has-large-font-size\"><li>x</li></ul>One"}]"#;
+    let out = with(notes, "<!-- wp:footnotes /-->");
+    assert_eq!(sized(&out.tree.blocks), pairs(&[("One", None)]));
+    assert_eq!(dropped(&out).len(), 1, "{:?}", out.issues);
+}
+
+#[test]
+fn a_size_around_a_button_label_or_a_reusable_block_is_accounted_for() {
+    let mut fx = Fixture::new();
+    fx.reusable.insert(
+        900,
+        "<!-- wp:paragraph --><p>Shared</p><!-- /wp:paragraph -->".to_owned(),
+    );
+    let out = fx.convert_styled(
+        "<!-- wp:group {\"fontSize\":\"large\"} --><div><!-- wp:block {\"ref\":900} /--></div><!-- /wp:group -->",
+        1,
+        &THEME,
+    );
+    assert_eq!(sized(&out.tree.blocks), pairs(&[("Shared", None)]));
+    assert_eq!(dropped(&out).len(), 1, "{:?}", out.issues);
+    let out = convert_sized(
+        "[et_pb_section][et_pb_button button_text=\"<b style='font-size:9px'>Go</b>\" button_url=\"/go\"][/et_pb_section]",
+    );
+    assert_eq!(dropped(&out).len(), 1, "{:?}", out.issues);
+}
+
+#[test]
+fn a_blocks_size_is_reported_when_its_markup_is_too_deep_to_read() {
+    let deep = format!("{}Deep{}", "<div>".repeat(400), "</div>".repeat(400));
+    let out = convert_sized(&format!(
+        "<!-- wp:paragraph {{\"fontSize\":\"large\"}} -->{deep}<!-- /wp:paragraph -->"
+    ));
+    assert_eq!(sized(&out.tree.blocks), pairs(&[("Deep", None)]));
+    assert_eq!(dropped(&out).len(), 1, "{:?}", out.issues);
+}
+
+#[test]
 fn each_lost_size_is_reported_once_for_a_body() {
     let body = "<p><span style=\"font-size:14px\">Pasted</span></p>".repeat(50)
         + "<p><span style=\"font-size:15px\">Pasted</span></p>";
     assert_eq!(dropped(&convert_sized(&body)).len(), 2);
+    // However WordPress spelled its name.
+    let body = "<p><i class=\"has-2-xl-font-size\">a</i> b</p><p><i style=\"font-size:var(--wp--preset--font-size--2xl)\">a</i> b</p>";
+    assert_eq!(dropped(&convert_sized(body)).len(), 1);
 }
 
 #[test]
