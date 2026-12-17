@@ -186,9 +186,16 @@ fn an_unsaid_stacking_or_width_is_what_the_saved_classes_say() {
 }
 
 #[test]
-fn a_featured_image_is_named_and_the_text_kept() {
+fn a_featured_image_is_named_and_media_chosen_over_one_is_kept() {
     let body = one("{\"useFeaturedImage\":true,\"mediaType\":\"image\"}");
+    // WordPress can leave the setting on when a picture replaces the featured image.
     let out = folio(Some(&body), 301);
+    assert_eq!(kinds(&out.tree.blocks[0].children[0].children), ["img"]);
+    assert!(out.issues.is_empty(), "{:#?}", out.issues);
+
+    let (start, end) = (body.find("<img").unwrap(), body.find("</figure>").unwrap());
+    let empty = format!("{}{}", &body[..start], &body[end..]);
+    let out = folio(Some(&empty), 301);
     let layout = &out.tree.blocks[0];
     assert!(layout.children[0].children.is_empty());
     assert_eq!(kinds(&layout.children[1].children), ["p"]);

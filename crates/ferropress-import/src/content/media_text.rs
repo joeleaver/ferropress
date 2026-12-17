@@ -131,14 +131,6 @@ impl Converter<'_, '_> {
     /// What the media's `figure` holds: the picture with its link, or a video as any
     /// video comes over. Nothing when the block has no media yet.
     fn media_of(&mut self, b: &GBlock, figure: Option<&str>) -> Vec<Block> {
-        if b.attrs.get("useFeaturedImage") == Some(&Value::Bool(true)) {
-            self.unsupported(
-                b,
-                "its picture is the entry's featured image, which its own HTML doesn't hold \
-                 (its text was)",
-            );
-            return Vec::new();
-        }
         let html = figure.unwrap_or_default();
         let doc = match self.parse_html(html) {
             Parsed::Tree(doc) => doc,
@@ -150,7 +142,11 @@ impl Converter<'_, '_> {
             .find(|e| matches!(e.value().name(), "img" | "video" | "audio" | "iframe"));
         let Some(media) = found else {
             if b.attrs.get("mediaId").is_some() || b.attrs.get("mediaType").is_some() {
-                self.unsupported(b, "its saved HTML holds no picture or video (its text was)");
+                self.unsupported(
+                    b,
+                    "its saved HTML holds no picture or video, as when it shows the entry's \
+                     featured image (its text was)",
+                );
             }
             return Vec::new();
         };
