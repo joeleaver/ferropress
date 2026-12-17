@@ -321,13 +321,15 @@ async fn a_delivery_row_reaches_a_local_receiver_signed() {
         &format!("http://127.0.0.1:{}/hook?src=fp", addr.port()),
     )
     .await;
-    let time = ManualTime::at(ferropress_core::value::now_millis());
+    // One reading for both: a delivery is due from its submission's time on.
+    let now = ferropress_core::value::now_millis();
+    let time = ManualTime::at(now);
     let sub = submit(
         store.as_ref(),
         &form,
         Verdict::Ok,
         json!({"email": "reader@example.org"}),
-        ferropress_core::value::now_millis(),
+        now,
     )
     .await;
     let w = worker(&store, WebhookRunner::new(sealer(), local_policy()), &time);
