@@ -4,7 +4,9 @@
 //! saves none) and the content cell the rest; `mediaPosition: right` puts the content
 //! cell first. `verticalAlignment` becomes the layout's `align` (centred when unset, as
 //! WordPress draws it), `isStackedOnMobile: false` a layout that never stacks, and a wide
-//! or full `align` the layout's `width`. What a layout doesn't say is reported
+//! or full `align` the layout's `width`. An attribute at its default is not saved, and
+//! both of those defaults have changed between WordPress versions, so an absent one is
+//! read from the wrapper's class, which every version writes. What a layout doesn't say is reported
 //! (`layout_setting_dropped`): a picture cropped to fill its side, its link's new window,
 //! and that a right-hand picture comes after its text once stacked, where WordPress puts
 //! it first.
@@ -29,11 +31,21 @@ impl Converter<'_, '_> {
             return self.flatten(b, &why, out);
         }
         let on_right = b.attr_str("mediaPosition") == Some("right");
-        let stacks = b.attrs.get("isStackedOnMobile") != Some(&Value::Bool(false));
+        let saved = saved_classes(b);
+        let stacks = match (b.attrs.get("isStackedOnMobile"), &saved) {
+            (Some(Value::Bool(stacks)), _) => *stacks,
+            // WordPress 5.0 to 5.3 stacked a block only when told to.
+            (_, Some(saved)) => saved.stacks,
+            (_, None) => true,
+        };
         let settings = Settings {
             align: Some(vertical_alignment(b).unwrap_or("center").to_owned()),
             stack: (!stacks).then(|| "never".to_owned()),
-            width: self.layout_width(b).or_else(|| self.saved_width(b)),
+            width: self.layout_width(b).or_else(|| {
+                // Wide was the default before WordPress 6.3.
+                let unsaid = self.layouts == 0 && b.attrs.get("align").is_none();
+                saved.and_then(|s| s.width).filter(|_| unsaid)
+            }),
             ..Settings::default()
         };
         if on_right && stacks {
@@ -119,6 +131,14 @@ impl Converter<'_, '_> {
     /// What the media's `figure` holds: the picture with its link, or a video as any
     /// video comes over. Nothing when the block has no media yet.
     fn media_of(&mut self, b: &GBlock, figure: Option<&str>) -> Vec<Block> {
+        if b.attrs.get("useFeaturedImage") == Some(&Value::Bool(true)) {
+            self.unsupported(
+                b,
+                "its picture is the entry's featured image, which its own HTML doesn't hold \
+                 (its text was)",
+            );
+            return Vec::new();
+        }
         let html = figure.unwrap_or_default();
         let doc = match self.parse_html(html) {
             Parsed::Tree(doc) => doc,
@@ -161,22 +181,32 @@ impl Converter<'_, '_> {
         };
         self.image(media, hint).into_blocks()
     }
+}
 
-    /// The wide or full width its saved markup's class says: before WordPress 6.1 a
-    /// media-text block was wide unless told otherwise, so its attributes don't say it.
-    fn saved_width(&mut self, b: &GBlock) -> Option<String> {
-        if self.layouts > 0 || b.attrs.get("align").is_some() {
-            return None;
-        }
-        let Some(Inner::Html(html)) = b.inner.first() else {
-            return None;
-        };
-        // The wrapper's opening tag alone.
-        let tag = &html[..=html.find('>')?];
-        let doc = scraper::Html::parse_fragment(tag);
-        let wrapper = doc.root_element().child_elements().next()?;
-        align_from_classes(wrapper).filter(|a| ferropress_core::LAYOUT_WIDTHS.contains(&a.as_str()))
-    }
+/// What the classes of a block's saved wrapper say.
+struct SavedClasses {
+    /// `alignwide` or `alignfull`.
+    width: Option<String>,
+    stacks: bool,
+}
+
+/// The classes of the wrapper `b` was saved with, `None` when its HTML has none.
+fn saved_classes(b: &GBlock) -> Option<SavedClasses> {
+    let Some(Inner::Html(html)) = b.inner.first() else {
+        return None;
+    };
+    // The wrapper's opening tag alone.
+    let tag = &html[..=html.find('>')?];
+    let doc = scraper::Html::parse_fragment(tag);
+    let wrapper = doc.root_element().child_elements().next()?;
+    Some(SavedClasses {
+        width: align_from_classes(wrapper)
+            .filter(|a| ferropress_core::LAYOUT_WIDTHS.contains(&a.as_str())),
+        stacks: wrapper
+            .value()
+            .classes()
+            .any(|c| c == "is-stacked-on-mobile"),
+    })
 }
 
 /// `html`'s first `<figure>…</figure>`, and `html` without it.

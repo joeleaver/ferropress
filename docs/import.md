@@ -640,8 +640,9 @@ cell holds blocks):
   the block saves none) and the text's cell takes the rest; `mediaPosition: right` puts
   the text's first. `verticalAlignment` becomes the layout's `align`, centred when unset
   as in WordPress. It stacks on narrow screens unless `isStackedOnMobile` is `false`
-  (`stack: never`). `align: wide` or `full` becomes the layout's `width`; so does the
-  `alignwide` class of a block saved before WordPress 6.1, where wide was the default and
+  (`stack: never`); a block that doesn't say is read by its `is-stacked-on-mobile`
+  class, since WordPress 5.3 and older stacked none by default. `align: wide` or `full` becomes the layout's `width`; so does the
+  `alignwide` class of a block saved before WordPress 6.3, where wide was the default and
   left out of the attributes. The picture comes over as any image does, with its link
   (`mediaLink`); a video becomes a link to its file (`non_image_media`). What a layout
   can't say is reported, `layout_setting_dropped`: a right-hand picture stacks after its

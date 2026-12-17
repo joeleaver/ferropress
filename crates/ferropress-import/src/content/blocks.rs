@@ -6,8 +6,8 @@
 //! blocks with no HTML at all (dynamic blocks, reusable-block references,
 //! footnotes), and the layout containers, whose pieces are walked one by one so
 //! the blocks inside keep their attributes (columns, rows and spacers become
-//! Ferropress layouts: [`super::layout`]; a picture beside text too: [`super::media_text`]; a group of buttons, buttons:
-//! [`super::buttons`]).
+//! Ferropress layouts: [`super::layout`]; a picture beside text too:
+//! [`super::media_text`]; a group of buttons, buttons: [`super::buttons`]).
 
 use ferropress_core::{Block, BlockKind};
 use scraper::{ElementRef, Html};

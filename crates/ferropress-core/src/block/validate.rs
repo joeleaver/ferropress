@@ -35,8 +35,8 @@ impl BlockTree {
     /// - a `layout` holds [`LAYOUT_CELLS_RANGE`] blocks, all of them `cell`s; its
     ///   `gap` and `row_gap` parse as [`SizeUse::Gap`], `justify` is one of
     ///   [`LAYOUT_JUSTIFY`], `align` one of [`LAYOUT_ALIGN`], `stack` one of
-    ///   [`LAYOUT_STACK`], `width` one of [`LAYOUT_WIDTHS`]; and it sits inside at most `LAYOUT_DEPTH_MAX - 1` other
-    ///   layouts;
+    ///   [`LAYOUT_STACK`], `width` one of [`LAYOUT_WIDTHS`]; and it sits inside at most
+    ///   `LAYOUT_DEPTH_MAX - 1` other layouts;
     /// - a `cell` is a layout's child, its sizes parse as [`SizeUse::Track`] and its
     ///   `align` is one of [`LAYOUT_ALIGN`];
     /// - a `spacer`'s `height` parses as [`SizeUse::Height`], and it has no children;

@@ -71,10 +71,10 @@ fn messages<'c>(c: &'c Converted, code: &str) -> Vec<&'c str> {
         .collect()
 }
 
-/// A media-text block of `attrs` with the gate picture and one paragraph.
+/// A media-text block of `attrs`, as WordPress 6.3 and later save it, with the gate picture and one paragraph.
 fn one(attrs: &str) -> String {
     format!(
-        "<!-- wp:media-text {attrs} --><div class=\"wp-block-media-text\">\
+        "<!-- wp:media-text {attrs} --><div class=\"wp-block-media-text is-stacked-on-mobile\">\
          <figure class=\"wp-block-media-text__media\"><img src=\"https://folio.example.org/wp-content/uploads/2026/11/gate.png\" alt=\"\" class=\"wp-image-311\"/></figure>\
          <div class=\"wp-block-media-text__content\"><!-- wp:paragraph --><p>Text</p><!-- /wp:paragraph --></div></div>\
          <!-- /wp:media-text -->"
@@ -154,6 +154,47 @@ fn a_media_width_that_leaves_no_row_for_the_text_is_half_and_reported() {
     let out = folio(Some(&one("{\"mediaWidth\":33.333333333}")), 301);
     assert_eq!(sizes(&out.tree.blocks[0]), [Some("33.3333%"), None]);
     assert!(out.issues.is_empty(), "{:#?}", out.issues);
+}
+
+#[test]
+fn an_unsaid_stacking_or_width_is_what_the_saved_classes_say() {
+    // WordPress 5.3: wide and unstacked were the defaults, so neither is an attribute; a
+    // right-hand picture's figure came first in the markup too.
+    let classes = |attrs: &str, classes: &str| {
+        one(attrs).replace("wp-block-media-text is-stacked-on-mobile", classes)
+    };
+    let old = classes(
+        "{\"mediaPosition\":\"right\"}",
+        "wp-block-media-text alignwide has-media-on-the-right",
+    );
+    let out = folio(Some(&old), 301);
+    let layout = &out.tree.blocks[0];
+    assert_eq!(
+        settings(layout),
+        (Some("center"), Some("never"), Some("wide"))
+    );
+    assert_eq!(sizes(layout), [None, Some("50%")]);
+    assert_eq!(kinds(&layout.children[1].children), ["img"]);
+    assert!(out.issues.is_empty(), "{:#?}", out.issues);
+    // What the attributes say wins, a cleared alignment (`""`) included.
+    let told = classes(
+        "{\"align\":\"\",\"isStackedOnMobile\":true}",
+        "wp-block-media-text alignwide",
+    );
+    let out = folio(Some(&told), 301);
+    assert_eq!(settings(&out.tree.blocks[0]), (Some("center"), None, None));
+}
+
+#[test]
+fn a_featured_image_is_named_and_the_text_kept() {
+    let body = one("{\"useFeaturedImage\":true,\"mediaType\":\"image\"}");
+    let out = folio(Some(&body), 301);
+    let layout = &out.tree.blocks[0];
+    assert!(layout.children[0].children.is_empty());
+    assert_eq!(kinds(&layout.children[1].children), ["p"]);
+    let found = messages(&out, "block_unsupported");
+    assert_eq!(found.len(), 1);
+    assert!(found[0].contains("featured image"), "{}", found[0]);
 }
 
 #[test]
