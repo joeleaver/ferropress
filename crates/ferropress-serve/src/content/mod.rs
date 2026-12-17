@@ -102,6 +102,20 @@ pub use self::not_found::{NOT_FOUND_TITLE, render_not_found, status_page};
 pub(crate) use self::not_found::{not_found_fallback, render_theme_not_found};
 pub use self::serve::serve_path;
 
+/// What core shows in place of a blank entry title where the title is a link's only text (a
+/// widget's list, a comment's target in the comments feed), as WordPress does: a link with no
+/// text has nothing to see, click or announce. Themes get the title as stored, blank or not.
+pub const NO_TITLE: &str = "(no title)";
+
+/// `title`, or [`NO_TITLE`] when it is blank.
+pub fn title_or_placeholder(title: &str) -> &str {
+    if title.trim().is_empty() {
+        NO_TITLE
+    } else {
+        title
+    }
+}
+
 /// Build a [`ThemeEngine`] for the **default** theme (the built-in letterpress "Composing
 /// Room" — `appearance.theme`'s default) from a builtin-only registry. The integration tests
 /// and any pre-settings boot use this; the composition root instead builds the registry from

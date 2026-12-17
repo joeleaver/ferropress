@@ -321,3 +321,25 @@ async fn a_post_change_evicts_the_term_feeds_and_the_comments_feed() {
         "a retitled post renames its comments' entries"
     );
 }
+
+/// A comment on an untitled post is titled "Comment on (no title) by …", as in WordPress.
+#[tokio::test]
+async fn a_comment_on_an_untitled_post_names_it_no_title() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (store, blobs, _theme) = boot(tmp.path());
+    let post = seed_feed_post(&store, "185", "  ", "u-1", 1_000).await;
+    seed_comment_on(&store, post, "Ada", "Hi", "approved", 5_000).await;
+    let index = crate::load_content_index(&store).await.unwrap();
+    let rss = crate::serve_comments_feed(
+        &store,
+        &PrerenderCache::new(Arc::clone(&blobs)).begin_render(),
+        &index,
+        &SiteSettings::defaults(),
+        &AuthorDirectory::default(),
+        FeedFormat::Rss,
+        None,
+    )
+    .await
+    .unwrap();
+    assert!(rss.contains("Comment on (no title) by Ada"), "{rss}");
+}

@@ -18,7 +18,7 @@ use ferropress_core::{encode_path, sanitize_href, sanitize_widget_html};
 use serde_json::{Map, Value as JsonValue};
 
 use super::sources::{MAX_LIST_ITEMS, Sources};
-use crate::content::{DatePeriod, escape_html};
+use crate::content::{DatePeriod, escape_html, title_or_placeholder};
 use crate::content_index::ContentEntry;
 use crate::datefmt;
 use crate::menus::{MenuItemCtx, compose_forest};
@@ -179,7 +179,7 @@ pub(crate) fn recent_posts(config: &WidgetConfig, sources: &Sources) -> Option<S
             format!(
                 r#"<li><a href="{}">{}</a>{date}</li>"#,
                 site_href(&post.href),
-                escape_html(&post.title)
+                escape_html(title_or_placeholder(&post.title))
             )
         })
         .collect();
@@ -197,7 +197,7 @@ pub(crate) fn recent_comments(config: &WidgetConfig, sources: &Sources) -> Optio
                 r##"<li><span class="fp-widget-comment__author">{}</span> on <a href="{}#fp-comments">{}</a></li>"##,
                 escape_html(&c.author),
                 site_href(&c.target_href),
-                escape_html(&c.target_title)
+                escape_html(title_or_placeholder(&c.target_title))
             )
         })
         .collect();

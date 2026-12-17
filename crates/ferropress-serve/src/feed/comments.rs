@@ -132,7 +132,10 @@ pub async fn serve_comments_feed(
                 .or_else(|| Some(item.guest_name.clone()).filter(|n| !n.trim().is_empty()))
                 .unwrap_or_else(|| "Anonymous".to_owned());
             Entry {
-                title: format!("Comment on {} by {author}", item.target_title),
+                title: format!(
+                    "Comment on {} by {author}",
+                    content::title_or_placeholder(&item.target_title)
+                ),
                 link: abs_url(
                     &base,
                     &format!(
