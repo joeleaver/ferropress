@@ -94,32 +94,89 @@ pub fn has_blocks(content: &str) -> bool {
 }
 
 /// A block delimiter found in the body.
-struct Delimiter<'s> {
-    start: usize,
-    end: usize,
-    closer: bool,
-    void: bool,
-    name: String,
+pub(super) struct Delimiter<'s> {
+    pub(super) start: usize,
+    pub(super) end: usize,
+    pub(super) closer: bool,
+    /// Self-closing (`<!-- wp:latest-posts /-->`): a whole block.
+    pub(super) void: bool,
+    pub(super) name: String,
     attrs: &'s str,
 }
 
-/// The next delimiter at or after `from`.
-fn next_delimiter(s: &str, mut from: usize) -> Option<Delimiter<'_>> {
-    while let Some(rel) = s[from..].find("<!--") {
-        let start = from + rel;
-        let body_start = start + 4;
-        let end_rel = s[body_start..].find("-->")?;
-        let end = body_start + end_rel + 3;
-        if let Some(d) = delimiter_body(&s[body_start..body_start + end_rel], start, end) {
-            return Some(d);
-        }
-        from = body_start;
-    }
-    None
+/// Where a comment ends, and what its text ends with.
+#[derive(Clone, Copy)]
+struct CommentEnd {
+    /// Where its `-->` starts.
+    at: usize,
+    /// Where its text ends, without the `/` of a self-closing delimiter and the spaces
+    /// around it.
+    text: usize,
+    /// Where that `/` is.
+    slash: Option<usize>,
 }
 
-/// Read ` /wp:name {attrs} /` (the text between `<!--` and `-->`).
-fn delimiter_body(body: &str, start: usize, end: usize) -> Option<Delimiter<'_>> {
+impl CommentEnd {
+    fn find(s: &str, from: usize) -> Option<Self> {
+        let at = from + s[from..].find("-->")?;
+        let text = s[..at].trim_end();
+        Some(match text.strip_suffix('/') {
+            Some(before) => CommentEnd {
+                at,
+                text: before.trim_end().len(),
+                slash: Some(before.len()),
+            },
+            None => CommentEnd {
+                at,
+                text: text.len(),
+                slash: None,
+            },
+        })
+    }
+}
+
+/// Every delimiter in `s`, in order.
+pub(super) fn delimiters(s: &str) -> Delimiters<'_> {
+    Delimiters {
+        s,
+        pos: 0,
+        ends: None,
+    }
+}
+
+/// The iterator [`delimiters`] gives. It reads the text once: the end of a comment is
+/// looked for once however many `<!--` come before it.
+pub(super) struct Delimiters<'s> {
+    s: &'s str,
+    pos: usize,
+    ends: Option<CommentEnd>,
+}
+
+impl<'s> Iterator for Delimiters<'s> {
+    type Item = Delimiter<'s>;
+
+    fn next(&mut self) -> Option<Delimiter<'s>> {
+        while let Some(rel) = self.s[self.pos..].find("<!--") {
+            let start = self.pos + rel;
+            let body = start + 4;
+            let ends = match self.ends.filter(|e| e.at >= body) {
+                Some(ends) => ends,
+                None => CommentEnd::find(self.s, body)?,
+            };
+            self.ends = Some(ends);
+            if let Some(d) = delimiter_at(self.s, start, ends) {
+                self.pos = d.end;
+                return Some(d);
+            }
+            self.pos = body;
+        }
+        None
+    }
+}
+
+/// Read ` /wp:name {attrs} /`, the text of the comment that starts at `start`.
+fn delimiter_at(s: &str, start: usize, ends: CommentEnd) -> Option<Delimiter<'_>> {
+    let body = &s[start + 4..ends.at];
     // At least one space must follow `<!--`.
     if !body.starts_with(|c: char| c.is_ascii_whitespace()) {
         return None;
@@ -144,25 +201,29 @@ fn delimiter_body(body: &str, start: usize, end: usize) -> Option<Delimiter<'_>>
     } else {
         format!("core/{raw_name}")
     };
-    let mut tail = rest[name_len..].trim();
+    let name_end = ends.at - rest.len() + name_len;
     // The name's characters include `/` (for the namespace), so a void marker with
     // no space before it (`wp:spacer/-->`) ends up on the name.
-    let mut void = rest[..name_len].ends_with('/');
-    if let Some(t) = tail.strip_suffix('/') {
-        void = true;
-        tail = t.trim_end();
-    }
-    if !tail.is_empty() && !(tail.starts_with('{') && tail.ends_with('}')) {
+    let void = rest[..name_len].ends_with('/') || ends.slash.is_some_and(|at| at >= name_end);
+    let attrs = s.get(name_end..ends.text).unwrap_or_default().trim_start();
+    if !attrs.is_empty() && !(attrs.starts_with('{') && attrs.ends_with('}')) {
         return None;
     }
     Some(Delimiter {
         start,
-        end,
+        end: ends.at + 3,
         closer,
         void,
         name,
-        attrs: tail,
+        attrs,
     })
+}
+
+/// Just after the self-closing block (`<!-- wp:latest-posts /-->`) that starts at
+/// `start`, if one does.
+pub(super) fn void_block(s: &str, start: usize) -> Option<usize> {
+    let d = delimiter_at(s, start, CommentEnd::find(s, start + 4)?)?;
+    (d.void && !d.closer).then_some(d.end)
 }
 
 /// A block being read: its opener and what it holds so far.
@@ -207,7 +268,7 @@ pub fn parse(s: &str) -> Vec<GBlock> {
             None => top.push(block),
         };
 
-    while let Some(d) = next_delimiter(s, pos) {
+    for d in delimiters(s) {
         push_html(&mut stack, &mut top, &s[pos..d.start]);
         pos = d.end;
         let attrs = if d.attrs.is_empty() {
@@ -327,5 +388,41 @@ mod tests {
         let blocks = parse("<!-- wp:image {not json} /-->");
         assert_eq!(blocks[0].attrs, Value::Null);
         assert!(!has_blocks("<p>plain</p>"));
+    }
+
+    #[test]
+    fn a_void_marker_is_read_with_and_without_spaces() {
+        for s in [
+            "<!-- wp:spacer/-->",
+            "<!-- wp:spacer /-->",
+            "<!-- wp:spacer / -->",
+            "<!-- wp:spacer {\"height\":\"9px\"}/-->",
+            "<!-- wp:spacer {\"height\":\"9px\"} /  -->",
+        ] {
+            let found: Vec<_> = delimiters(s).collect();
+            assert_eq!(found.len(), 1, "{s}");
+            assert!(found[0].void, "{s}");
+            assert_eq!(found[0].name, "core/spacer", "{s}");
+            assert_eq!(void_block(s, 0), Some(s.len()), "{s}");
+        }
+        assert_eq!(void_block("<!-- wp:spacer -->", 0), None);
+        assert_eq!(void_block("<!-- wp:spacer {x} y /-->", 0), None);
+        assert_eq!(void_block("<!-- note /-->", 0), None);
+    }
+
+    #[test]
+    fn delimiters_are_found_in_linear_time() {
+        let n = 200_000;
+        for s in [
+            format!("{}-->", "<!--".repeat(n)),
+            format!("{}-->", "<!-- ".repeat(n)),
+            format!("{}{}/-->", "<!-- wp:a {".repeat(n), " ".repeat(n)),
+            format!("{}{}-->", "<!-- wp:a x".repeat(n), " ".repeat(n)),
+        ] {
+            let started = std::time::Instant::now();
+            assert!(delimiters(&s).count() <= 1);
+            let took = started.elapsed();
+            assert!(took < std::time::Duration::from_secs(5), "{took:?}");
+        }
     }
 }

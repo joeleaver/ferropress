@@ -28,8 +28,11 @@
 //!   dropped, and reported once per body (`divi_design_dropped`, [`design`]).
 //! - **A module hidden on every device** (`disabled_on="on|on|on"`) was not shown, so it
 //!   is removed (`divi_hidden_dropped`).
+//! - **Block-editor markers** (`<!-- wp:… -->`) left in the builder's content from before
+//!   the page was built with Divi are taken out ([`markers`]).
 
 mod design;
+mod markers;
 mod modules;
 
 use std::collections::BTreeSet;
@@ -37,14 +40,21 @@ use std::collections::BTreeSet;
 use ferropress_core::{Block, BlockKind, SizeUse};
 
 use super::shortcodes::{Closers, open_tag, parse_attrs, whole_shortcode};
-use super::{Converter, block_with, container_style, layout::cell};
+use super::{Converter, block_with, container_style, gutenberg, layout::cell};
 use crate::report::{Issue, Level};
+use markers::Part;
+pub(crate) use markers::{Page, page};
 
 /// What a conversion has met of Divi content so far.
 #[derive(Debug, Default)]
 pub(crate) struct State {
     /// Whether the body held Divi content.
     pub(crate) seen: bool,
+    /// Whether the text in hand may hold a self-closing block marker left in a Divi page
+    /// ([`markers`]), to be converted where it stands.
+    pub(crate) blocks_in_text: bool,
+    /// Whether the body held left-over markers that converter 11 and older read as blocks.
+    pub(crate) markers_misread: bool,
     /// The design settings dropped, by name, each once.
     pub(crate) design: BTreeSet<String>,
 }
@@ -206,6 +216,38 @@ impl Converter<'_, '_> {
         let mut out = Vec::new();
         self.divi_content(content, &mut out);
         out
+    }
+
+    /// A Divi page that holds block markers: its Divi content, and the blocks between.
+    pub(crate) fn divi_page(&mut self, page: &Page) -> Vec<Block> {
+        self.divi.seen = true;
+        self.divi.markers_misread |= page.misread;
+        let mut out = Vec::new();
+        for part in &page.parts {
+            match part {
+                Part::Divi(content) => {
+                    let outer = std::mem::replace(&mut self.divi.blocks_in_text, true);
+                    self.divi_content(content, &mut out);
+                    self.divi.blocks_in_text = outer;
+                }
+                Part::Blocks(blocks) => self.blocks_into(blocks, &mut out),
+            }
+        }
+        out
+    }
+
+    /// A self-closing block (`raw`, its marker) left in the builder's text.
+    pub(crate) fn block_in_text(&mut self, raw: &str, out: &mut Vec<Block>) {
+        let outer = std::mem::replace(&mut self.divi.blocks_in_text, false);
+        self.blocks_into(raw, out);
+        self.divi.blocks_in_text = outer;
+    }
+
+    /// Block-editor markup, mapped block by block.
+    pub(crate) fn blocks_into(&mut self, content: &str, out: &mut Vec<Block>) {
+        for block in &gutenberg::parse(content) {
+            self.map_block(block, out);
+        }
     }
 
     /// Divi content (a body, or what a section, column or module encloses), in order.
