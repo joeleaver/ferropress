@@ -8,6 +8,7 @@ use crate::wxr::{self, Export};
 
 mod buttons;
 mod divi;
+mod divi_markers;
 mod embeds;
 mod external;
 mod font_size;

@@ -181,7 +181,11 @@ media-and-text block and keeps a layout's wide or full width, where converter 9 
 flattened the one and dropped the other: an entry they made whose body holds one counts as
 having reported `media_text_flattened` or `layout_width_dropped`. Converter 11 keeps the
 [font size](#font-sizes) of a paragraph or heading, which converter 10 and older dropped: an
-entry they made whose body now holds one counts as having reported `font_size_lost`. For a version-0
+entry they made whose body now holds one counts as having reported `font_size_lost`. Converter
+12 reads a [Divi page with block-editor markers left in it](#divi-builder) as Divi content,
+where converter 11 and older read the markers as blocks and lost the rows, columns and modules
+around them: an entry they made whose body holds such markers counts as having reported
+`divi_page_misread`. For a version-0
 record, which kept no codes, what it reported is worked out from what each version
 changed: a body that now holds a layout or a spacer was flattened
 (`layout_flattened`), unless its stored body already holds one (it was imported by
@@ -822,6 +826,31 @@ inside a module's text. A comment is never read as Divi content. As in WordPress
 unescaped `[et_pb_section]` anywhere in a classic body counts, even one written as an
 example inside `<code>`: escape it as `[[et_pb_section]]` to keep it text.
 
+**Block-editor markers left in a Divi page.** A page written in the block editor and then
+rebuilt with the Divi Builder keeps the editor's comments (`<!-- wp:heading -->`) inside
+its modules, often one half of a pair, or around the wrong markup. WordPress takes every
+such marker out before it expands shortcodes, so it shows the page as Divi built it, and so
+does the importer:
+
+- A body is a Divi page when one of its sections is *the builder's*: the section's opening
+  or closing tag stands outside every block. A block is a self-closing marker
+  (`<!-- wp:latest-posts /-->`), or an opening marker with its closing one. A marker without
+  its other half makes no block (a paragraph marker never closed shows its section, as in
+  WordPress); nor does a pair around a whole section that stands outside
+  the element such a block always saves (a paragraph's `<p>`, a heading's `<h1>`…, a list,
+  quote, code, preformatted or verse block's element, before or after it; a group's or
+  columns' wrapper, directly inside the markers).
+- On a Divi page, the markers between the tags of the builder's shortcodes, and those that
+  make no block, are taken out, wherever they stand: inside a module, between sections,
+  before the first or after the last. The HTML they were around converts as the module's
+  own (a heading stays a heading, an embed or an image is kept), and a marker on a line of
+  its own leaves no empty paragraph. A self-closing block in a module is converted where it
+  stands (a reusable block shows its content). Whole blocks between sections stay blocks.
+- A section both of whose tags are inside blocks is one the blocks mention or hold: a
+  paragraph or code block that shows `[et_pb_section]`, a Custom HTML or shortcode block,
+  the Divi placeholder block. It alone makes no Divi page, and the body converts as
+  block-editor markup.
+
 - **A section** is a band of rows, which follow one another. A *specialty* section, whose
   columns sit side by side with rows inside them, becomes a layout as a row does; a
   *fullwidth* section's modules follow one another.
@@ -898,6 +927,8 @@ could not be imported).
 | `divi_module_dropped` | Warning | a [Divi Builder](#divi-builder) module with no Ferropress counterpart (named in the message) → the modules inside it converted, or else its text kept; its own settings lost |
 | `divi_design_dropped` | Note | a Divi body's design settings (colours, fonts, spacing and the like) → dropped, the theme draws the page; reported once per body, the settings' names in the report |
 | `divi_hidden_dropped` | Note | a Divi module hidden on every device → removed (the old site did not show it) |
+| `divi_markers_tangled` | Warning | a [Divi](#divi-builder) page whose left-over block-editor markers chain from section to section further than the importer follows (a bound on hostile input; real pages are far within it) → what the last reading found inside blocks converted as blocks, so some of the builder's shortcodes may show as text |
+| `divi_page_misread` | Note | never reported by this converter: what converter 11 and older did with a Divi page holding block-editor markers (read the markers as blocks, losing its rows, columns and modules), named so a re-run converts those entries again ([Re-running after an upgrade](#re-running-after-an-upgrade)) |
 | `divi_flattened` | Note | never reported by this converter: what converter 7 and older did with a Divi Builder body (removed its shortcodes, kept their text), named so a re-run converts those entries again ([Re-running after an upgrade](#re-running-after-an-upgrade)) |
 | `custom_html_converted` | Note | a Custom HTML block or a Divi Code module → converted to blocks (content holds no raw HTML) |
 | `table_flattened` | Warning | a table → one paragraph per row, cells separated by ` \| `, header cells bold |
