@@ -90,7 +90,19 @@ async fn serve_with(
     settings: &SiteSettings,
     path: &str,
 ) -> String {
-    let ticket = PrerenderCache::new(Arc::clone(blobs)).begin_render();
+    let cache = PrerenderCache::new(Arc::clone(blobs));
+    serve_from(store, &cache, theme, settings, path).await
+}
+
+/// Serve `path` through `cache`.
+async fn serve_from(
+    store: &Arc<dyn RhypeStore>,
+    cache: &PrerenderCache,
+    theme: &ThemeEngine,
+    settings: &SiteSettings,
+    path: &str,
+) -> String {
+    let ticket = cache.begin_render();
     let (authors, menus) = (AuthorDirectory::default(), crate::MenuSet::default());
     let (index, taxonomies) = (
         crate::ContentIndex::default(),
@@ -317,6 +329,45 @@ async fn a_closed_form_renders_disabled_and_its_text_follows_the_typography_sett
         page.contains(">We\u{2019}re \u{201c}full\u{201d}</div></form>"),
         "{page}"
     );
+}
+
+/// On a server that can't take posts (no server secret), an open form is shown closed
+/// rather than as one that only ever answers 503. A server restarted with or without the
+/// secret over the same blob store never shows a page the other kind cached, in either
+/// direction, and each kind's own pages are still cached and evicted.
+#[tokio::test]
+async fn an_open_form_is_shown_closed_where_the_server_takes_no_posts() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let (store, blobs, theme) = boot(tmp.path());
+    let form = create_form(store.as_ref(), form_input("Subscribe"), 1)
+        .await
+        .expect("create form");
+    seed_holder(&store, "join", embedding_tree(&form.uuid)).await;
+    let key = crate::cache_key("/join");
+    for unavailable in [false, true, false, true] {
+        let mut settings = SiteSettings::defaults();
+        settings.forms_unavailable = unavailable;
+        let engine = ServeEngine::new(
+            Arc::clone(&store),
+            Arc::clone(&blobs),
+            Arc::new(NoCustomBlocks),
+        )
+        .with_settings(SettingsHandle::new(settings.clone()));
+        let cache = engine.prerender_cache();
+        let page = serve_from(&store, cache, &theme, &settings, "/join").await;
+        assert!(page.contains("<form class=\"fp-form"), "{page}");
+        let closed = page.contains("<form class=\"fp-form fp-form--closed\"");
+        assert_eq!(closed, unavailable, "{page}");
+        let posts = page.contains("action=\"/_fp/forms/");
+        assert_eq!(posts, !unavailable, "{page}");
+        let cached = cache.begin_render().get(&key).await;
+        assert!(cached.is_ok(), "the page is cached: {cached:?}");
+    }
+    let closed_cache = PrerenderCache::new(Arc::clone(&blobs)).for_forms_closed(true);
+    closed_cache.evict_now(&key).await.expect("evict");
+    assert!(closed_cache.begin_render().get(&key).await.is_err());
+    let main = PrerenderCache::new(Arc::clone(&blobs));
+    assert!(main.begin_render().get(&key).await.is_ok());
 }
 
 /// A form's result page is a public page like any other: its title and message follow the

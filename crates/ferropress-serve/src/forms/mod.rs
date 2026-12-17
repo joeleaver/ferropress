@@ -28,6 +28,9 @@
 //! transaction as the holder ([`ferropress_core::media_usage::update_holder`] keeps both
 //! indexes); [`embedded_in`] reads it.
 //!
+//! A visitor's post is checked and stored by [`submit`] ([`intake`]), the only writer of
+//! submissions; the HTTP layer has already decided the request may be read at all.
+//!
 //! After a submission is stored, its actions run from the delivery queue
 //! ([`delivery`]: the worker with its leases, retries and logs, and the owner's
 //! controls), core's own action being the signed [`webhook`]. The [`retention`] sweep
@@ -35,12 +38,14 @@
 
 pub mod delivery;
 mod embed;
+pub mod intake;
 mod record;
 pub mod retention;
 mod service;
 pub mod webhook;
 
 pub use embed::embedded_forms;
+pub use intake::{Intake, filled_form, submit};
 
 /// The forms enhancer, served at [`ferropress_core::forms::FORMS_SCRIPT_PATH`]: plain
 /// JavaScript that submits a form with `fetch` and shows the answer in place
@@ -96,6 +101,8 @@ impl From<CoreError> for FormError {
     }
 }
 
+#[cfg(test)]
+mod intake_tests;
 #[cfg(test)]
 mod test_support;
 #[cfg(test)]

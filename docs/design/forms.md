@@ -300,7 +300,7 @@ Each step is cheap before the next, and nothing is written until all pass:
 - **Rate limits.** In memory, per instance: a token bucket per (client, form), default 10 a minute
   and 60 an hour (generous, because a school or a carrier-grade NAT puts many people behind one
   address). A request answered *invalid* gives its token back, so a visitor correcting a mistake is
-  never limited. There is no per-form global limit by default: it would let one client with a
+  never limited (a failed challenge keeps it, so guessing at one is limited). There is no per-form global limit by default: it would let one client with a
   large IPv6 block lock everyone out of a form. An operator may set one per form. The client key is a keyed hash of the IP
   (an IPv6 address by its /64), held only in memory. The IP is the socket's peer, or the forwarded
   address when the request came from a configured **trusted proxy**: Ferropress has no

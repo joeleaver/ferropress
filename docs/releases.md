@@ -254,7 +254,8 @@ back to the store as it was before the upgrade.
   restore that backup to roll back.
 
 Whenever you put back an older copy of the store without the blob dir copied with it (a remote
-store's backup, say), stop every server first and delete the blob dir's `prerender/` directory
+store's backup, say), stop every server first and delete the blob dir's `prerender/` directory (and
+`prerender-forms-closed/`, the page cache of a server run without `FERROPRESS_ADMIN_SECRET`)
 before starting them again. Cached pages are versioned by the store's commit numbers, and a
 restored store reuses the numbers above its backup, so a page cached since then could be
 mistaken for a current one. A server that finds such pages hides the whole cache and logs an

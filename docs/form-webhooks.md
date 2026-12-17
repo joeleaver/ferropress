@@ -36,6 +36,9 @@ Ferropress-Signature: t=1765735331,v1=5f0c…
 
 - `fields` is the form as it was when the reader submitted it, so labels match what they saw even
   if the form has changed since.
+- `values` has an entry for each field the reader filled in: a field left empty has none. A ticked
+  checkbox is `true` and an unticked one `false`, a number field is a number, and a choice that
+  takes several is an array.
 - `verdict` is `ok`, or `suspect` for an action set to run on suspect submissions. Spam never
   reaches a webhook unless the owner marks it not spam, which releases it as it was.
 - **`Ferropress-Delivery` is the idempotency key.** A delivery can arrive more than once (a
@@ -88,6 +91,35 @@ status, a short note); your response body's first 200 characters go in it, so do
 anything secret there.
 
 ## Operating the server
+
+New in the release after 0.13.0, like the rest of forms.
+
+### Taking posts
+
+A form takes posts from anyone, so each server limits how often one client may send one form:
+10 a minute and 60 an hour, unless the form sets its own. A post answered "please check the
+marked fields" doesn't count. A client over the limit gets a 429 with `Retry-After`.
+
+| Flag (env) | Effect |
+|---|---|
+| `--trusted-proxy <cidr>` (`FERROPRESS_TRUSTED_PROXIES=a,b`) | Believes `X-Forwarded-For` and `X-Forwarded-Host` from this proxy: an address (`127.0.0.1`) or a block (`10.0.0.0/8`). Repeat for more. |
+
+- **Behind a proxy, set it.** Otherwise every visitor has the proxy's address and they all share
+  one limit (the server logs a warning the first time it ignores a forwarded address). List only
+  proxies you run, and every one a request passes through: the client is the last address in
+  `X-Forwarded-For` that isn't a trusted proxy. The proxy must add the address it was called
+  from, as nginx's `$proxy_add_x_forwarded_for` does.
+- **The limits are per server.** They are kept in memory, so with several servers on one store
+  each counts on its own, and a restart starts afresh.
+- An IPv6 client is counted by its /64. Addresses are never stored or logged.
+- A browser's post is accepted only from a page on "Site address" or on the host the request was
+  sent to. Behind a proxy that changes `Host`, set "Site address", or trust the proxy and have it
+  send `X-Forwarded-Host`.
+- Don't let a proxy or CDN cache anything under `/_fp/forms/`: every answer says `no-store`.
+- Without `FERROPRESS_ADMIN_SECRET` forms are shown closed and take no posts; the server says so
+  at start.
+
+### Sending webhooks
 
 Webhooks go only to public addresses, over `https`. The server resolves the host, checks
 **every** address it resolves to, then connects to the checked address itself, so a name

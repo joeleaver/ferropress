@@ -16,10 +16,13 @@
 //!   its draft or one revision, for 15 minutes, signed under a key of its own.
 //! * [`sealed`] — secrets kept in the database (a plugin's `secret` settings, a form
 //!   webhook's signing secret), encrypted under a key derived from the server secret.
+//! * [`form_keys`] — form intake's time-to-submit ticket and the hash its rate limiter
+//!   knows a client by, each under a key of its own.
 //!
 //! This crate knows nothing about HTTP, cookies, the store, rhypedb, or rinch.
 
 pub mod api_token;
+pub mod form_keys;
 pub mod password;
 pub mod preview_token;
 pub mod sealed;

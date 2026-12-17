@@ -467,6 +467,13 @@ pub struct ServerConfig {
         value_delimiter = ','
     )]
     pub form_webhook_http_host: Vec<String>,
+
+    /// A proxy in front of this server, as an address or a CIDR block (repeat, or
+    /// comma-separate in the env). Its `X-Forwarded-For` then names the client, which form
+    /// rate limits count by, and its `X-Forwarded-Host` the site's host. From anyone else
+    /// both are ignored.
+    #[arg(long, env = "FERROPRESS_TRUSTED_PROXIES", value_delimiter = ',')]
+    pub trusted_proxy: Vec<ferropress_http::TrustedProxy>,
 }
 
 /// Parse `--themes-built-at` (RFC 3339) into epoch milliseconds, UTC.
@@ -661,5 +668,28 @@ mod tests {
             Some(1_796_396_400_000)
         );
         assert!(built_at(&["--themes-built-at", "yesterday"]).is_err());
+    }
+
+    /// A trusted proxy is an address or a block, and anything else stops the server: a
+    /// typo must not leave every visitor behind the proxy sharing one form rate limit.
+    #[test]
+    fn trusted_proxies_are_parsed_at_start() {
+        let trusted = |args: &[&str]| {
+            let mut argv = vec!["ferropress-server", "serve"];
+            argv.extend_from_slice(args);
+            Cli::try_parse_from(argv).map(|cli| match cli.command {
+                Command::Serve(cfg) => cfg.trusted_proxy.len(),
+                other => panic!("unexpected {other:?}"),
+            })
+        };
+        assert_eq!(trusted(&[]).unwrap(), 0);
+        let list = [
+            "--trusted-proxy",
+            "10.0.0.0/8,::1",
+            "--trusted-proxy",
+            "127.0.0.1",
+        ];
+        assert_eq!(trusted(&list).unwrap(), 3);
+        assert!(trusted(&["--trusted-proxy", "proxy.local"]).is_err());
     }
 }

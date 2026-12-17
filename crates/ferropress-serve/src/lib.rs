@@ -125,6 +125,10 @@ pub struct OutputPage {
 /// cache in its own subtree of the blob root, away from media originals.
 const CACHE_PREFIX: &str = "prerender";
 
+/// What [`CACHE_PREFIX`] is on a server that can't take form posts and so bakes every form
+/// closed ([`PrerenderCache::for_forms_closed`]).
+const FORMS_CLOSED_CACHE_PREFIX: &str = "prerender-forms-closed";
+
 /// The LISTING subtree every term-archive page is cached under — the unit of the
 /// taxonomy slice's blunt subtree eviction (see
 /// [`ServeEngine::evict_term_archives`]). Inside `listing/` (which no permalink
@@ -424,7 +428,12 @@ impl ServeEngine {
     /// `Setting` changes on the feed. Pass the SAME handle the HTTP read path
     /// holds (the composition root creates one and shares it), so a settings edit
     /// is reflected on the public site without any page-cache regeneration.
+    ///
+    /// Call it before [`prerender_cache`](Self::prerender_cache): a server whose settings
+    /// say it can't take form posts keeps a page cache of its own.
     pub fn with_settings(mut self, settings: SettingsHandle) -> Self {
+        let forms_closed = settings.current().forms_unavailable;
+        self.cache = self.cache.for_forms_closed(forms_closed);
         self.settings = Some(settings);
         self
     }
@@ -550,12 +559,12 @@ impl ServeEngine {
         &self,
         page: &OutputPage,
     ) -> ferropress_core::error::Result<Option<content::CachedPage>> {
-        let typography = self
+        let bake = self
             .settings
             .as_ref()
-            .map(|settings| content::typography(&settings.current()))
+            .map(|settings| content::Bake::of(&settings.current()))
             .unwrap_or_default();
-        content::build_page(&self.store, self.custom.as_ref(), typography, &page.path).await
+        content::build_page(&self.store, self.custom.as_ref(), bake, &page.path).await
     }
 }
 

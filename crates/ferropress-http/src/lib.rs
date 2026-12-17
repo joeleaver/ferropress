@@ -34,6 +34,7 @@ mod comment_fields;
 mod error_pages;
 pub mod feed;
 mod fields;
+mod forms;
 mod forms_script;
 mod health;
 pub mod import;
@@ -51,6 +52,7 @@ mod wordpress_links;
 
 pub use admin::AdminConfig;
 pub use admin::reconcile_media_usage;
+pub use forms::{FormIntake, TrustedProxy};
 pub use state::AppState;
 
 /// The HTTP server. Constructed from [`AppState`], then [`HttpServer::serve`]d.
@@ -93,6 +95,8 @@ pub async fn serve_listener(
     listener: tokio::net::TcpListener,
     app: Router,
 ) -> ferropress_core::error::Result<()> {
+    // The peer's address reaches the handlers: form intake counts posts by client.
+    let app = app.into_make_service_with_connect_info::<SocketAddr>();
     axum::serve(listener, app)
         .await
         .map_err(|e| CoreError::Store(format!("http serve loop failed: {e}")))

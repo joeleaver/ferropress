@@ -210,13 +210,16 @@ async fn spaces_and_an_escaped_question_mark_are_served_as_their_paths() {
 async fn every_claimed_path_is_answered_before_the_redirect_table() {
     let tmp = tempfile::tempdir().expect("tempdir");
     let (store, state) = boot_state(tmp.path());
-    // A concrete path for each pattern: its tail `{param}` filled with one segment.
+    // A concrete path for each pattern: its `{param}` filled with one segment.
     let mut claimed: Vec<String> = crate::route_paths::PublicRoute::ALL
         .iter()
         .map(|route| {
             let pattern = route.pattern();
             match pattern.split_once('{') {
-                Some((prefix, _)) => format!("{prefix}1.xml"),
+                Some((prefix, rest)) => {
+                    let suffix = rest.split_once('}').expect("a closed param").1;
+                    format!("{prefix}1.xml{suffix}")
+                }
                 None => pattern.into_owned(),
             }
         })
