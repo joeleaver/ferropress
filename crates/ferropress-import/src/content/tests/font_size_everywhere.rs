@@ -80,6 +80,12 @@ const BODIES: &[&str] = &[
     "<!-- wp:embed {@} --><figure class=\"wp-block-embed\"@><div class=\"wp-block-embed__wrapper\"@>https://youtu.be/abc</div></figure><!-- /wp:embed -->",
     "<!-- wp:buttons {@} --><div class=\"wp-block-buttons\"><!-- wp:button {@} --><div class=\"wp-block-button\"@><a class=\"wp-block-button__link\"@ href=\"/go\"><span@>W1</span></a></div><!-- /wp:button --><!-- wp:button {@} --><div class=\"wp-block-button\"@><a class=\"wp-block-button__link\"@>W2</a></div><!-- /wp:button --></div><!-- /wp:buttons -->",
     "<!-- wp:acme/box {@} --><div@><!-- wp:paragraph {@} --><p@>W1</p><!-- /wp:paragraph --><h3@>W2</h3></div><!-- /wp:acme/box -->",
+    // Blocks in a block that save no element of their own, or several, or a comment first.
+    "<!-- wp:query --><div class=\"wp-block-query\"><!-- wp:post-template {@} -->\n<!-- wp:paragraph {@} --><p@>W1</p><!-- /wp:paragraph -->\n<!-- /wp:post-template --></div><!-- /wp:query -->",
+    "<!-- wp:acme/box {@} --><div@><!-- wp:acme/in {@} --><h2@>W1</h2><p@>W2</p><!-- /wp:acme/in --></div><!-- /wp:acme/box -->",
+    "<!-- wp:acme/box {@} --><div@><!-- wp:acme/in {@} -->W1 words<!-- /wp:acme/in --></div><!-- /wp:acme/box -->",
+    "<!-- wp:quote --><blockquote@><!-- wp:acme/in {@} --><!-- note --><div@><p@>W1</p></div><!-- /wp:acme/in --></blockquote><!-- /wp:quote -->",
+    "<!-- wp:list {@} --><ul@><!-- wp:acme/items {@} --><li@>W1</li><li@>W2</li><!-- /wp:acme/items --></ul><!-- /wp:list -->",
     // A builder's text.
     "[et_pb_section][et_pb_row][et_pb_column type=\"4_4\"][et_pb_text]<div@><p@>W1</p><h2@>W2 <i@>W3</i></h2></div>[/et_pb_text][et_pb_toggle title=\"x\"]<p@>W4</p>[/et_pb_toggle][/et_pb_column][/et_pb_row][/et_pb_section]",
 ];
