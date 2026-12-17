@@ -333,7 +333,7 @@ pub const HOME_SRC: &str = r##"{% extends "base.html" %}
         <div class="proof__text">
         <span class="slugline">{% if post.dateline %}<b>{{ post.dateline }}</b>{% endif %}{% if post.dateline and post.author %}<span class="dot"></span>{% endif %}{% if post.author %}{{ post.author }}{% endif %}</span>
         {% if cats %}<p class="filed">Filed under {% for term in cats %}<a href="{{ term.href }}" rel="category">{{ term.name }}</a>{% if not loop.last %}, {% endif %}{% endfor %}</p>{% endif %}
-        <h2 class="proof__title"><a href="{{ post.url }}">{{ post.title }}</a></h2>
+        <h2 class="proof__title"><a href="{{ post.url }}">{{ post.title | trim or "(no title)" }}</a></h2>
         {% if post.excerpt %}<p class="proof__excerpt">{{ post.excerpt }}</p>{% endif %}
         {% if tags %}<ul class="chips">{% for term in tags %}<li><a class="chip" href="{{ term.href }}" rel="tag">{{ term.name }}</a></li>{% endfor %}</ul>{% endif %}
         <a class="proof__more" href="{{ post.url }}">Read the proof &rarr;</a>

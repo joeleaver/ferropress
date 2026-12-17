@@ -117,6 +117,12 @@ impl ContentIndex {
             .count()
     }
 
+    /// Every published post's publish instant (epoch millis, UTC), in no particular order. A
+    /// post without one is in no date archive and is left out.
+    pub(crate) fn post_publish_dates(&self) -> impl Iterator<Item = i64> {
+        self.post_dates.values().copied()
+    }
+
     /// Number of indexed (published) content objects — tests + tracing.
     pub fn len(&self) -> usize {
         self.posts.len() + self.pages.len()

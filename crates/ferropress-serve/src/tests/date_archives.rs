@@ -5,12 +5,12 @@ use super::*;
 use crate::{Chrome, WidgetBoard};
 
 /// 2024-03-15T12:00Z, 2024-03-20T12:00Z, 2024-04-02T12:00Z and 2023-12-31T12:00Z.
-const MAR_15: i64 = 1_710_504_000_000;
-const MAR_20: i64 = 1_710_936_000_000;
-const APR_02: i64 = 1_712_059_200_000;
-const DEC_31_2023: i64 = 1_704_024_000_000;
+pub(super) const MAR_15: i64 = 1_710_504_000_000;
+pub(super) const MAR_20: i64 = 1_710_936_000_000;
+pub(super) const APR_02: i64 = 1_712_059_200_000;
+pub(super) const DEC_31_2023: i64 = 1_704_024_000_000;
 /// 2024-03-31T23:30Z: still March in UTC, already April 1st in Tokyo (UTC+9).
-const MAR_31_LATE: i64 = 1_711_927_800_000;
+pub(super) const MAR_31_LATE: i64 = 1_711_927_800_000;
 
 /// The content index as the regen loop keeps it: loaded fresh from the store.
 async fn index_of(store: &Arc<dyn RhypeStore>) -> crate::ContentIndex {

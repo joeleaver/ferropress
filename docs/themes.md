@@ -423,7 +423,7 @@ custom menu link (`nav.<location>[].href`) is sent as the author wrote it.
 | `widgets` | object | all | The widgets placed in the theme's widget areas. |
 | `widgets.<area>` | list | all | The widgets in that area, in order. Absent when the area has nothing to show. |
 | `widgets.<area>[].id` | number | all | The widget's stable id. |
-| `widgets.<area>[].kind` | string | all | The widget type (`text`, `custom_html`, `newsletter`, `recent_posts`, `recent_comments`, `categories`, `tag_cloud`, `nav_menu`, `pages`, `search`, `meta`, `image`), for styling. |
+| `widgets.<area>[].kind` | string | all | The widget type (`text`, `custom_html`, `newsletter`, `recent_posts`, `recent_comments`, `archives`, `categories`, `tag_cloud`, `nav_menu`, `pages`, `search`, `meta`, `image`), for styling. |
 | `widgets.<area>[].title` | string | all | The widget's heading; empty when it has none. |
 | `widgets.<area>[].html` | HTML | all | The widget's body, sanitized; write it with `\| safe`. |
 | `features` | object | all | Optional capabilities this server can provide. |
@@ -436,7 +436,7 @@ custom menu link (`nav.<location>[].href`) is sent as the author wrote it.
 | `meta.site_name` | string | single, home | Site name for `og:site_name`. |
 | `meta.type` | string | single, home | `article` or `website`, for `og:type`. |
 | `meta.twitter_card` | string | single, home | `summary_large_image` when there is an image, else `summary`. |
-| `title` | string | single, 404, form | The post or page title; on the 404 page, its heading; on a form's result page, the form's title. |
+| `title` | string | single, 404, form | The post or page title; on the 404 page, its heading; on a form's result page, the form's title. A post or page title can be empty (see below). |
 | `kicker` | string or null | single | A short label beside the dateline. Core leaves it null today; a theme that shows it must handle null. |
 | `dateline` | string or null | single | The publish date, formatted per the site's date settings; null when the entry has never been published (a draft preview). |
 | `author` | string or null | single | The author's display name. |
@@ -452,7 +452,7 @@ custom menu link (`nav.<location>[].href`) is sent as the author wrote it.
 | `terms[].hierarchical` | bool | single | The taxonomy is hierarchical (categories) rather than flat (tags). |
 | `body` | HTML | single | The rendered post body, sanitized; write it with `\| safe`. |
 | `posts` | list | home | The posts on this page of the list. |
-| `posts[].title` | string | home | The post title. |
+| `posts[].title` | string | home | The post title. Can be empty (see below). |
 | `posts[].url` | string | home | The post's URL. |
 | `posts[].excerpt` | string | home | The author's excerpt, else one derived from the body at the theme's length (see [Listing excerpts](#listing-excerpts)). Empty only when both are. |
 | `posts[].body` | HTML | home | Its full rendered body, sanitized; write it with `\| safe`. For showing some rows in full (see [Full posts in a listing](#full-posts-in-a-listing)). |
@@ -499,6 +499,15 @@ custom menu link (`nav.<location>[].href`) is sent as the author wrote it.
 | `form_result.form` | object | form | The form. |
 | `form_result.form.title` | string | form | The form's title. |
 <!-- context-reference:end -->
+
+**An entry's title can be empty.** WordPress lets a post or page be published untitled, and
+imported sites have some. `title` and `posts[].title` are then empty strings; `page_title`
+falls back to the site's title. Where a theme makes a title a link's only text, give the link
+something to show, as core does in its widgets and its built-in theme:
+
+```jinja
+<a href="{{ post.url }}">{{ post.title | trim or "(no title)" }}</a>
+```
 
 ### The body's markup
 

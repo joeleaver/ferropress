@@ -226,6 +226,81 @@ async fn every_kind_renders_its_body_from_live_data() {
     assert!(image.contains(&ferropress_core::media_url(uuid)) && image.contains("A plate"));
 }
 
+/// An untitled post gets "(no title)" as its link text in Recent Posts and Recent Comments,
+/// never an empty link.
+#[tokio::test]
+async fn an_untitled_post_is_linked_as_no_title() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let (store, _blobs, _theme) = boot(tmp.path());
+    let post = seed_titled_post(&store, "185", "", Status::Published).await;
+    seed_comment(&store, post, "Ada", "approved").await;
+    seed_widget(
+        &store,
+        "posts",
+        0,
+        "recent_posts",
+        "",
+        serde_json::json!({}),
+    )
+    .await;
+    seed_widget(
+        &store,
+        "comments",
+        0,
+        "recent_comments",
+        "",
+        serde_json::json!({}),
+    )
+    .await;
+    let board = load_widget_board(&store).await.expect("board loads");
+
+    let posts = &only(&board, "posts").html;
+    assert!(
+        posts.contains(r#"<li><a href="/185">(no title)</a></li>"#),
+        "{posts}"
+    );
+    let comments = &only(&board, "comments").html;
+    assert!(
+        comments.contains(r##"<a href="/185#fp-comments">(no title)</a>"##),
+        "{comments}"
+    );
+}
+
+/// The Tag Cloud sizes tags between 0.8em and 1.8em by use; when every tag has the same
+/// count, all take the smallest size.
+#[tokio::test]
+async fn tag_cloud_sizes_equal_counts_smallest() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let (store, _blobs, _theme) = boot(tmp.path());
+    let one = seed_titled_post(&store, "one", "One", Status::Published).await;
+    let two = seed_titled_post(&store, "two", "Two", Status::Published).await;
+    let rust = seed_term(&store, "tag", "rust", "Rust").await;
+    let wasm = seed_term_beside(&store, rust, "wasm", "Wasm").await;
+    link_term(&store, one, rust).await;
+    link_term(&store, two, wasm).await;
+    seed_widget(&store, "sidebar", 0, "tag_cloud", "", serde_json::json!({})).await;
+
+    let size = |html: &str, name: &str| {
+        let at = html
+            .find(&format!(">{name}</a>"))
+            .unwrap_or_else(|| panic!("{name} is in the cloud: {html}"));
+        let tag = &html[html[..at].rfind("<a ").expect("its link")..at];
+        let start = tag.find("font-size:").expect("a size") + "font-size:".len();
+        tag[start..tag[start..].find('"').expect("closing quote") + start].to_owned()
+    };
+    let board = load_widget_board(&store).await.expect("board loads");
+    let html = &only(&board, "sidebar").html;
+    assert_eq!(size(html, "Rust"), "0.80em", "{html}");
+    assert_eq!(size(html, "Wasm"), "0.80em", "{html}");
+
+    // Wasm on both posts now: the range spreads from smallest to largest.
+    link_term(&store, one, wasm).await;
+    let board = load_widget_board(&store).await.expect("board loads");
+    let html = &only(&board, "sidebar").html;
+    assert_eq!(size(html, "Rust"), "0.80em", "{html}");
+    assert_eq!(size(html, "Wasm"), "1.80em", "{html}");
+}
+
 /// "Top level only" lists root categories alone, each shown and counted by what its archive
 /// lists (its own posts and its subcategories', each post once); the default lists every
 /// category with posts directly in it.
@@ -442,4 +517,30 @@ async fn builtin_theme_frames_the_sidebar_and_footer_areas() {
         wide.contains(r#"data-fp-area="footer""#),
         "the footer area still renders"
     );
+}
+
+/// The built-in theme and the example theme give an untitled post's listing link "(no title)"
+/// as its text; a titled one keeps its title.
+#[test]
+fn listing_links_of_untitled_posts_read_no_title() {
+    let posts = serde_json::json!([
+        {"title": "  ", "url": "/185", "excerpt": "", "body": "", "terms": []},
+        {"title": "Named", "url": "/named", "excerpt": "", "body": "", "terms": []},
+    ]);
+    let ctx = crate::themes::sample_context(true, posts);
+    let example =
+        crate::themes::ThemeRegistry::load_dir(&super::external_theme::example_themes_dir())
+            .build("minimal")
+            .expect("the example theme builds");
+    let builtin = crate::content::default_theme().expect("the built-in theme builds");
+    for (name, theme) in [("built-in", builtin), ("example", example)] {
+        let html = theme
+            .render(crate::templates::HOME_TEMPLATE, &ctx)
+            .expect("home renders");
+        assert!(
+            html.contains(r#"href="&#x2f;185">(no title)</a>"#),
+            "{name}: {html}"
+        );
+        assert!(html.contains(r#"href="&#x2f;named">Named</a>"#), "{name}");
+    }
 }

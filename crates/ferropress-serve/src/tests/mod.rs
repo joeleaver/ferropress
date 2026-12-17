@@ -299,6 +299,7 @@ mod theme_gate;
 mod theme_gate_host;
 mod typography;
 mod widgets;
+mod widgets_archives;
 mod widgets_live;
 
 // Fixtures defined beside the tests that introduced them, shared with the other test modules.
