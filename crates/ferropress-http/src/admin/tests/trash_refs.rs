@@ -130,8 +130,7 @@ async fn a_linked_page_is_kept_until_unlinked_and_its_reused_id_inherits_nothing
     assert_eq!(code, StatusCode::OK, "{resp}");
 
     // Restart: close the store and open it again.
-    drop(state);
-    drop(store);
+    shut_down(store, state).await;
     let (store, state) = boot_on_disk(tmp.path());
     let (_, cookie, _) = do_login(&state, "jane", "hunter2hunter2").await;
     let cookie = session_pair(&cookie.expect("login"));
@@ -382,8 +381,7 @@ async fn links_written_after_a_purge_never_reach_the_next_page() {
     )
     .await;
 
-    drop(state);
-    drop(store);
+    shut_down(store, state).await;
     let (store, state) = boot_on_disk(tmp.path());
     let (_, cookie, _) = do_login(&state, "jane", "hunter2hunter2").await;
     let cookie = session_pair(&cookie.expect("login"));

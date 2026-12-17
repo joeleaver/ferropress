@@ -40,8 +40,7 @@ impl Site {
         let Site {
             dir, store, state, ..
         } = self;
-        drop(state);
-        drop(store);
+        shut_down(store, state).await;
         let (store, state) = boot_on_disk(dir.path());
         let cookie = login_cookie(&state, "jane").await;
         Site {

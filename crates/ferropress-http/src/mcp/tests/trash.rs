@@ -2,7 +2,7 @@
 //! rules (a trashed entry can't be edited, delete for good only from the trash).
 
 use super::*;
-use crate::admin::tests::boot_on_disk;
+use crate::admin::tests::{boot_on_disk, shut_down};
 use ferropress_core::PAGE_TYPE;
 use ferropress_core::value::{ObjectId, TypeName};
 
@@ -233,8 +233,7 @@ async fn ids_an_agent_kept_after_deleting_for_good_never_reach_new_entries() {
     )
     .await;
 
-    drop(state);
-    drop(store);
+    shut_down(store, state).await;
     let (store, state) = boot_on_disk(dir.path());
     let post = ok(
         &state,
