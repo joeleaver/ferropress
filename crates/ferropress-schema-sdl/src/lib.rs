@@ -106,9 +106,8 @@
 //! version was checked on save to fit the fixed intake budget, 1 MiB and 1,112 keys,
 //! `ferropress_core::FORM_BODY_MAX` and `FORM_KEYS_MAX`, which never go down),
 //! `FormSubmission`, `FormDelivery` and `FormUsage` (the form usage index, which mirrors
-//! `MediaUsage`: deleting a form a post, page or widget embeds is refused; `Form.usages`,
-//! `@inverse(FormUsage.forms)`, reads it from the form's side, so saving a form finds the
-//! pages that embed it with one indexed traversal). No form type is vectorized, and none reaches the change-feed hook bridge. A form's body may hold images,
+//! `MediaUsage`: deleting a form a post, page or widget embeds is refused). No form type is
+//! vectorized, and none reaches the change-feed hook bridge. A form's body may hold images,
 //! so `MediaUsage` gains a sixth relation, `form: Form @on_delete(cascade)`: a form is a
 //! media holder like a post. The embedded store's open-time reconcile adds them; a remote
 //! server needs all five types and the new `MediaUsage.form` added before this build
@@ -136,6 +135,11 @@
 //! `featured_by_pages: [Page] @inverse(Page.featured_media)`, which tell what uses an image
 //! without a scan. They are virtual, so no row changes, and the links they read back were
 //! always indexed both ways. A remote server needs them added before this build connects.
+//!
+//! `Form` gains a back-relation in the release after 0.13.0, the same additive way:
+//! `usages: [FormUsage] @inverse(FormUsage.forms)`, which finds the posts, pages and widgets
+//! that embed a form with one indexed traversal, so saving a form re-renders those pages. It
+//! is virtual, so no row changes. A remote server needs it added before this build connects.
 //!
 //! Embedding model/dim: `all-MiniLM-L6-v2` @ 384 dims. This is a DEPLOY-TIME
 //! decision baked into every `@index(hnsw)` at first open and effectively
