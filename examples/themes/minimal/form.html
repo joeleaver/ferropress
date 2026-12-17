@@ -1,0 +1,9 @@
+{% extends "base.html" %}
+{% block main %}
+<article class="entry form-result form-result--{{ form_result.status }}">
+  <h1>{{ form_result.form.title }}</h1>
+  <p class="form-result__message">{{ form_result.message }}</p>
+  {% if form_result.form_html %}{{ form_result.form_html | safe }}{% endif %}
+  <p><a href="{{ form_result.back_url }}">Back to the page</a></p>
+</article>
+{% endblock %}

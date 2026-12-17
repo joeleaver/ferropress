@@ -63,11 +63,13 @@ pub(crate) enum PublicRoute {
     Sitemap,
     /// A sitemap part (`/sitemap-{n}.xml`).
     SitemapPart,
+    /// The forms enhancer script (`/_fp/forms.js`), which every page with a form loads.
+    FormsScript,
 }
 
 impl PublicRoute {
     /// Every public route, in registration order.
-    pub(crate) const ALL: [PublicRoute; 10] = [
+    pub(crate) const ALL: [PublicRoute; 11] = [
         PublicRoute::Healthz,
         PublicRoute::Readyz,
         PublicRoute::Search,
@@ -78,6 +80,7 @@ impl PublicRoute {
         PublicRoute::Robots,
         PublicRoute::Sitemap,
         PublicRoute::SitemapPart,
+        PublicRoute::FormsScript,
     ];
 
     /// The axum path pattern. A pattern has at most one `{param}`, and only as its tail,
@@ -94,6 +97,7 @@ impl PublicRoute {
             PublicRoute::Robots => "/robots.txt",
             PublicRoute::Sitemap => "/sitemap.xml",
             PublicRoute::SitemapPart => "/sitemap-{file}",
+            PublicRoute::FormsScript => ferropress_core::forms::FORMS_SCRIPT_PATH,
         })
     }
 
@@ -112,6 +116,7 @@ impl PublicRoute {
             PublicRoute::Robots => get(crate::seo::robots),
             PublicRoute::Sitemap => get(crate::seo::sitemap),
             PublicRoute::SitemapPart => get(crate::seo::sitemap_part),
+            PublicRoute::FormsScript => get(crate::forms_script::forms_script),
         }
     }
 
@@ -169,6 +174,7 @@ mod tests {
             "/admin/anything",
             "/_fp",
             "/_fp/admin/ferropress_admin.js",
+            "/_fp/forms.js",
             "/mcp",
             "/mcp/x",
         ] {

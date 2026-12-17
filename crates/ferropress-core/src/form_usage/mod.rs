@@ -45,6 +45,10 @@ use crate::value::{FieldMap, ObjectId, TypeName, Value};
 
 pub use crate::forms::FORM_USAGE_TYPE;
 
+/// The `Form` back-relation listing the form sets that name a form: the inverse of
+/// `FormUsage.forms`, which [`holders_of`] traverses.
+pub const FORM_USAGES_FIELD: &str = "usages";
+
 /// The uuids of the forms a holder embeds.
 pub type FormRefs = BTreeSet<String>;
 
@@ -176,27 +180,38 @@ pub fn stage_replace(
 }
 
 /// Every holder whose form set lists `form`: the posts, pages and widgets that embed it,
-/// by kind, in id order.
+/// by kind, in id order. One indexed traversal from the form (`Form.usages`, the inverse of
+/// `FormUsage.forms`) finds its sets, and one batched read per holder kind their holders,
+/// so the cost follows how often the form is embedded, not how many sets the site has: a
+/// form save calls this to re-render the pages that show it.
 pub async fn holders_of(
     store: &dyn RhypeStore,
     form: ObjectId,
 ) -> Result<BTreeMap<HolderKind, Vec<ObjectId>>> {
-    let usage = TypeName::from(FORM_USAGE_TYPE);
-    let sets = store.scan(&usage).await?;
-    let ids: Vec<ObjectId> = sets.iter().map(|s| s.id).collect();
-    let listed = store.get_links_many(&usage, &ids, "forms").await?;
+    let sets: Vec<ObjectId> = store
+        .get_links(&Edge {
+            type_name: TypeName::from(FORM_TYPE),
+            id: form,
+            field: FORM_USAGES_FIELD.to_owned(),
+        })
+        .await?
+        .into_iter()
+        .map(|(set, _)| set)
+        .collect();
     let mut out: BTreeMap<HolderKind, Vec<ObjectId>> = BTreeMap::new();
-    for (set, forms) in ids.into_iter().zip(listed) {
-        if !forms.contains(&form) {
+    if sets.is_empty() {
+        return Ok(out);
+    }
+    let usage = TypeName::from(FORM_USAGE_TYPE);
+    for kind in FORM_HOLDER_KINDS {
+        let holders = store.get_links_many(&usage, &sets, kind.field()).await?;
+        let mut ids: Vec<ObjectId> = holders.into_iter().flatten().collect();
+        if ids.is_empty() {
             continue;
         }
-        if let Some((kind, holder)) = holder_of(store, set).await? {
-            out.entry(kind).or_default().push(holder);
-        }
-    }
-    for holders in out.values_mut() {
-        holders.sort();
-        holders.dedup();
+        ids.sort();
+        ids.dedup();
+        out.insert(kind, ids);
     }
     Ok(out)
 }

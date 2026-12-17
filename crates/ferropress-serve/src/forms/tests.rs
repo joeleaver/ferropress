@@ -392,3 +392,30 @@ async fn a_form_is_a_media_holder() {
         .await
         .expect("released by the save");
 }
+
+/// A form's fields shadow the form element's own properties (`children`, `dataset`, ...), so
+/// the enhancer may read only camelCase members of a form: a field name is always lowercase.
+#[test]
+fn the_forms_script_reads_no_property_a_field_name_could_shadow() {
+    let code: Vec<&str> = FORMS_SCRIPT
+        .lines()
+        .filter(|l| !l.trim_start().starts_with("//") && !l.starts_with("const SELECTOR"))
+        .collect();
+    let members: Vec<&str> = code
+        .iter()
+        .flat_map(|line| line.split("form.").skip(1))
+        .map(|rest| {
+            let end = rest
+                .find(|c: char| !c.is_ascii_alphanumeric())
+                .unwrap_or(rest.len());
+            &rest[..end]
+        })
+        .collect();
+    assert!(members.contains(&"getAttribute"), "{members:?}");
+    for member in members {
+        assert!(
+            member.chars().any(|c| c.is_ascii_uppercase()),
+            "a field could be named {member:?}: reach it some other way"
+        );
+    }
+}

@@ -22,7 +22,9 @@
 //!   `data-stack`), so an author's columns show as columns;
 //! - every block style the theme declares (`[block_styles]`) has a rule naming its class
 //!   (`.fp-style-<name>`) in the theme's CSS, so a style the editor offers draws something;
-//! - every font size the theme declares (`[[font_sizes]]`) has one naming `.fp-size-<name>`.
+//! - every font size the theme declares (`[[font_sizes]]`) has one naming `.fp-size-<name>`;
+//! - a theme's `form.html`, when shipped, shows every form result's message, and on an
+//!   invalid result the form again, unescaped.
 //!
 //! Three callers share them: the external-theme tests (`cargo test -p ferropress-serve --lib
 //! external_theme`, which `xtask theme-contract-check` runs against a theme author's own
@@ -49,6 +51,7 @@ mod asset_refs;
 mod block_styles;
 mod checks;
 mod font_sizes;
+mod form_result;
 mod layout;
 pub(crate) mod probes;
 #[cfg(test)]
@@ -87,11 +90,14 @@ pub enum Check {
     /// Every declared font size has a rule naming `.fp-size-<name>` in the theme's CSS. A
     /// theme that declares none passes.
     FontSizes,
+    /// A shipped `form.html` renders every form result's status, shows its message, and on
+    /// `invalid` writes the form again unescaped.
+    FormResult,
 }
 
 impl Check {
     /// Every check, in the order [`check`] runs them.
-    pub const ALL: [Check; 11] = [
+    pub const ALL: [Check; 12] = [
         Check::AssetUrlsResolve,
         Check::WidgetAreasRender,
         Check::PagerHooks,
@@ -103,6 +109,7 @@ impl Check {
         Check::LayoutBlocks,
         Check::BlockStyles,
         Check::FontSizes,
+        Check::FormResult,
     ];
 
     /// The check's stable name, as it is serialized (`"pager-hooks"`, …).
@@ -119,6 +126,7 @@ impl Check {
             Check::LayoutBlocks => "layout-blocks",
             Check::BlockStyles => "block-styles",
             Check::FontSizes => "font-sizes",
+            Check::FormResult => "form-result",
         }
     }
 }
@@ -415,5 +423,6 @@ fn run(theme: &ThemeUnderCheck, check: Check) -> Vec<Finding> {
         Check::LayoutBlocks => layout::layout_blocks(theme),
         Check::BlockStyles => block_styles::block_styles(theme),
         Check::FontSizes => font_sizes::font_sizes(theme),
+        Check::FormResult => form_result::form_result(theme),
     }
 }

@@ -12,7 +12,8 @@ use super::failures::FailureLog;
 use crate::analytics::with_analytics;
 use crate::cache::RenderTicket;
 use crate::content::{
-    Chrome, ResolveError, Resolved, not_found_fallback, render_theme_not_found, serve_path,
+    Chrome, FormResult, ResolveError, Resolved, form_result_fallback, not_found_fallback,
+    render_theme_form_result, render_theme_not_found, serve_path,
 };
 
 /// The fallback engine a [`Serving`] holds: the live revision's parent (section 4.4).
@@ -125,6 +126,43 @@ impl Serving {
                 }
                 tracing::error!(%path, error = %error, "theme 404.html failed to render; serving the core fallback");
                 not_found_fallback(chrome.settings)
+            }
+        }
+    }
+
+    /// A form's result page, answering a post to `path`: the live theme's `form.html`, the
+    /// fallback's if the live one has a template fault, and core's own result page when the
+    /// theme ships none or neither renders; with the site's analytics snippet in its head, as
+    /// every public page has ([`crate::analytics`]).
+    pub async fn render_form_result(
+        &self,
+        chrome: &Chrome<'_>,
+        path: &str,
+        result: &FormResult,
+    ) -> String {
+        let html = self.themed_form_result(chrome, path, result).await;
+        with_analytics(html, chrome.settings.analytics.as_ref())
+    }
+
+    /// [`render_form_result`](Self::render_form_result) before the analytics snippet is added.
+    async fn themed_form_result(
+        &self,
+        chrome: &Chrome<'_>,
+        path: &str,
+        result: &FormResult,
+    ) -> String {
+        match render_theme_form_result(&self.live, chrome, result).await {
+            None => form_result_fallback(chrome.settings, result),
+            Some(Ok(html)) => html,
+            Some(Err(error)) => {
+                if let Some(fallback) = self.fallback_for(&error, path)
+                    && let Some(Ok(html)) =
+                        render_theme_form_result(&fallback.engine, chrome, result).await
+                {
+                    return html;
+                }
+                tracing::error!(%path, error = %error, "theme form.html failed to render; serving the core fallback");
+                form_result_fallback(chrome.settings, result)
             }
         }
     }

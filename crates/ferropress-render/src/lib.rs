@@ -18,11 +18,21 @@
 //! author text into the HTML stream. The resulting [`Html`] newtype marks a
 //! string as already-escaped, render-ready output so it cannot be confused with
 //! a raw `String` further down the pipeline.
+//!
+//! ## What the renderer can't know
+//!
+//! The renderer is pure: no store, no plugin runtime. Two kinds of block need something
+//! from outside, and each reaches it through a seam the caller fills in ([`Embeds`]):
+//! a custom (plugin) block through [`CustomBlockRenderer`], and a form embed through
+//! [`FormResolver`], which hands over the form an embed names, already read from the store.
 
 pub mod blocks;
+mod form;
+mod form_fields;
 mod layout;
 pub mod texturize;
 
+pub use form::{EmbeddedForm, FormFill, FormResolver, NoForms, render_form};
 pub use texturize::Typography;
 
 use ferropress_core::BlockTree;
@@ -95,44 +105,117 @@ impl CustomBlockRenderer for NoCustomBlocks {
     }
 }
 
+/// What a render takes from outside the block tree: custom (plugin) blocks, form embeds,
+/// the page the body is shown on, and how the site shows its authors' text.
+pub struct Embeds<'a> {
+    /// Renders custom (plugin) blocks.
+    pub custom: &'a dyn CustomBlockRenderer,
+    /// Hands over the form each `form_embed` names. An embed it doesn't resolve renders
+    /// nothing, as one of a form in the trash does.
+    pub forms: &'a dyn FormResolver,
+    /// The path of the page this body is shown on, percent-encoded as the site links it
+    /// (`/caf%C3%A9`): what a form posts as `fp_from`, for the result page's way back.
+    /// `None` (or a path [`ferropress_core::forms::safe_from_path`] refuses) writes no
+    /// `fp_from`.
+    pub page_path: Option<&'a str>,
+    /// Goes before an embed block's uid in the ids of its form, to tell this body from the
+    /// others on the same page: uids are unique in one body only, and a listing shows
+    /// several. Empty for a page's own body.
+    pub id_prefix: &'a str,
+    /// How the text an author wrote is shown: as typed, or curled as WordPress shows it
+    /// ([`texturize`]). Only the text of blocks an author writes in is affected (see
+    /// [`blocks`]); the stored tree never is.
+    pub typography: Typography,
+}
+
+impl Embeds<'static> {
+    /// Nothing resolved: custom blocks render as placeholders, form embeds as nothing.
+    pub fn none() -> Self {
+        Embeds {
+            custom: &NoCustomBlocks,
+            forms: &NoForms,
+            page_path: None,
+            id_prefix: "",
+            typography: Typography::AsTyped,
+        }
+    }
+}
+
+/// What every block of one render reads besides itself: the mode, the seams, and, inside a
+/// form's body, the form being rendered.
+#[derive(Clone, Copy)]
+pub(crate) struct Ctx<'a> {
+    pub(crate) mode: RenderMode,
+    pub(crate) embeds: &'a Embeds<'a>,
+    /// Set while rendering a form's own body: its fields and submit button render only
+    /// here, and a form embed never does (forms don't nest).
+    pub(crate) form: Option<&'a form::FormScope<'a>>,
+}
+
 /// Render a whole block tree to HTML with no custom-block resolution (custom
-/// blocks render as placeholders). Equivalent to [`render_with`] using
-/// [`NoCustomBlocks`]. The single public entry point for the pure path.
+/// blocks render as placeholders) and no form embeds (they render nothing). Equivalent
+/// to [`render_embeds`] with [`Embeds::none`]. The single public entry point for the
+/// pure path.
 pub fn render(tree: &BlockTree, mode: RenderMode) -> Html {
-    render_with(tree, mode, &NoCustomBlocks)
+    render_embeds(tree, mode, &Embeds::none())
 }
 
 /// Render a whole block tree to HTML, resolving custom (plugin) blocks through
-/// `custom`. The serve/publish path passes the plugin host here so
-/// `BlockKind::Custom` blocks get their real HTML.
-///
-/// Walks `tree.blocks` in order, dispatches each top-level block through the
-/// single [`blocks::render_block`] match (which recurses into children), and
-/// concatenates the fragments. Returns ready-to-embed [`Html`].
+/// `custom`; form embeds render nothing. [`render_embeds`] resolves them too.
 pub fn render_with(tree: &BlockTree, mode: RenderMode, custom: &dyn CustomBlockRenderer) -> Html {
     render_shown(tree, mode, custom, Typography::AsTyped)
 }
 
 /// [`render_with`], showing the author's text as `typography` says: as typed, or
-/// curled as WordPress shows it ([`texturize`]). Only the text of blocks an author
-/// writes in is affected (see [`blocks::render_block`]); the stored tree never is.
+/// curled as WordPress shows it ([`texturize`]). Form embeds render nothing.
 pub fn render_shown(
     tree: &BlockTree,
     mode: RenderMode,
     custom: &dyn CustomBlockRenderer,
     typography: Typography,
 ) -> Html {
+    render_embeds(
+        tree,
+        mode,
+        &Embeds {
+            custom,
+            typography,
+            ..Embeds::none()
+        },
+    )
+}
+
+/// Render a whole block tree to HTML, resolving custom (plugin) blocks and form embeds
+/// through `embeds`. The serve/publish path passes the plugin host and the forms the body
+/// embeds here, so both get their real HTML.
+///
+/// Walks `tree.blocks` in order, dispatches each top-level block through the
+/// single [`blocks::render_block`] match (which recurses into children), and
+/// concatenates the fragments. Returns ready-to-embed [`Html`].
+pub fn render_embeds(tree: &BlockTree, mode: RenderMode, embeds: &Embeds<'_>) -> Html {
+    let ctx = Ctx {
+        mode,
+        embeds,
+        form: None,
+    };
+    Html(render_blocks(&tree.blocks, ctx))
+}
+
+/// `blocks` rendered in order and concatenated.
+pub(crate) fn render_blocks(blocks: &[ferropress_core::Block], ctx: Ctx<'_>) -> String {
     let mut out = String::new();
-    for block in &tree.blocks {
-        out.push_str(blocks::render_block(block, mode, custom, typography).as_str());
+    for block in blocks {
+        out.push_str(blocks::render_block(block, ctx).as_str());
     }
-    Html(out)
+    out
 }
 
 #[cfg(test)]
 mod block_tests;
 #[cfg(test)]
 mod button_tests;
+#[cfg(test)]
+mod form_tests;
 #[cfg(test)]
 mod layout_tests;
 #[cfg(test)]

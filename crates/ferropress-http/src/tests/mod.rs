@@ -108,7 +108,7 @@ impl ferropress_core::plugin_caps::PluginSettingsReader for NullSettings {
     }
 }
 
-fn boot_state(dir: &Path) -> (Arc<dyn RhypeStore>, AppState) {
+pub(crate) fn boot_state(dir: &Path) -> (Arc<dyn RhypeStore>, AppState) {
     let store: Arc<dyn RhypeStore> =
         Arc::new(EmbeddedStore::open_in_memory().expect("open in-memory store"));
     let blobs = Arc::new(LocalFsBlobStore::new(dir.join("blobs")));

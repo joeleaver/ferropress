@@ -7,7 +7,9 @@ use serde_json::{Value, json};
 use super::probes;
 use super::{Check, Finding, ThemeUnderCheck};
 use crate::page_templates::file_of;
-use crate::templates::{HOME_TEMPLATE, NOT_FOUND_TEMPLATE, PAGE_WIDE_TEMPLATE, SINGLE_TEMPLATE};
+use crate::templates::{
+    FORM_RESULT_TEMPLATE, HOME_TEMPLATE, NOT_FOUND_TEMPLATE, PAGE_WIDE_TEMPLATE, SINGLE_TEMPLATE,
+};
 use crate::themes::not_found_sample_context;
 use crate::themes::samples::SECTIONED_BODY;
 
@@ -406,6 +408,15 @@ pub(super) fn search_omitted_without_backend(theme: &ThemeUnderCheck) -> Vec<Fin
             NOT_FOUND_TEMPLATE.to_owned(),
             "not found".to_owned(),
             no_search(not_found_sample_context()),
+        ));
+    }
+    if theme.engine.has_template(FORM_RESULT_TEMPLATE) {
+        shapes.push((
+            FORM_RESULT_TEMPLATE.to_owned(),
+            "form result".to_owned(),
+            no_search(super::form_result::probe(
+                crate::content::FormResultStatus::Invalid,
+            )),
         ));
     }
 

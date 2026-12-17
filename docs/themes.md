@@ -36,6 +36,7 @@ themes/
     ├── page-chapter.html a page template the manifest declares (optional, any number up to 32)
     ├── home.html         the post listing (front page or posts page), archives (required)
     ├── 404.html          the not-found page (optional)
+    ├── form.html         a form's result page (optional)
     └── assets/           static files served to browsers (optional)
         ├── css/site.css
         └── img/mark.svg
@@ -238,6 +239,7 @@ key both set and reset). Nothing is written then. The same reads and writes are 
 | `page-<name>.html` | A page whose template is set to one the manifest declares in `[page_templates]`. Same context as `single.html`. See [Page templates](#page-templates). |
 | `home.html` | The list of latest posts and its older pages: on the front page (`/page/2`, …), or on the posts page when the site has one (`/blog`, `/blog/page/2`, …; see [The posts page](#the-posts-page)). Also every term archive (`/category/…`, `/tag/…`) and every date archive (`/2024`, `/2024/03`, `/2024/03/15`). `archive` is set only on an archive, `posts_page` only on the posts page's list. |
 | `404.html` | Any URL with nothing to show. Optional: without it, core serves a plain fallback page. |
+| `form.html` | The page a visitor sees after posting a [form](#forms) without JavaScript: sent, or the form again with the errors, or why it was refused. Optional: without it, core serves a plain fallback page. |
 
 Templates are HTML with autoescape always on: `{{ value }}` is escaped. Two values are
 already HTML and must be written with `| safe`: `body` (the rendered post) and a widget's
@@ -382,7 +384,7 @@ page*, picks the **Homepage**, and picks a **Posts page** (`reading.show_on_fron
 ## Context reference
 
 Every variable a template can read, with the templates that receive it (`all` means `single`,
-the page templates, `home` and `404`; `single` here includes `page-wide` and every declared
+the page templates, `home`, `404` and `form`; `form` is `form.html`; `single` here includes `page-wide` and every declared
 `page-<name>`). `a[].b` is field `b` of
 each item of list `a`; `<location>` and `<area>` stand for the keys your manifest declares.
 "or null" means the value may be missing; test it with `{% if … %}`.
@@ -434,7 +436,7 @@ custom menu link (`nav.<location>[].href`) is sent as the author wrote it.
 | `meta.site_name` | string | single, home | Site name for `og:site_name`. |
 | `meta.type` | string | single, home | `article` or `website`, for `og:type`. |
 | `meta.twitter_card` | string | single, home | `summary_large_image` when there is an image, else `summary`. |
-| `title` | string | single, 404 | The post or page title; on the 404 page, its heading. |
+| `title` | string | single, 404, form | The post or page title; on the 404 page, its heading; on a form's result page, the form's title. |
 | `kicker` | string or null | single | A short label beside the dateline. Core leaves it null today; a theme that shows it must handle null. |
 | `dateline` | string or null | single | The publish date, formatted per the site's date settings; null when the entry has never been published (a draft preview). |
 | `author` | string or null | single | The author's display name. |
@@ -489,6 +491,13 @@ custom menu link (`nav.<location>[].href`) is sent as the author wrote it.
 | `posts_page.title` | string | home | The posts page's title ("Blog"), to head the list with. |
 | `posts_page.url` | string | home | The posts page's URL: the list's first page. |
 | `path` | string | 404 | The requested path that was not found. |
+| `form_result` | object | form | What became of a form post. See [Forms](#forms). |
+| `form_result.status` | string | form | `sent`, `invalid` (some fields were wrong), `closed` (the form takes no submissions), `limited` (too many posts from this visitor; try again shortly) or `refused` (another site's post, too large, or not a form post). |
+| `form_result.message` | string | form | The message to show: the form's own success or closed message, or core's. |
+| `form_result.form_html` | HTML | form | On `invalid`, the form again with what the visitor typed and an error by each wrong field; write it with `\| safe`. Empty otherwise. |
+| `form_result.back_url` | string | form | The page the form was on (a path on this site), or `/`. |
+| `form_result.form` | object | form | The form. |
+| `form_result.form.title` | string | form | The form's title. |
 <!-- context-reference:end -->
 
 ### The body's markup
@@ -510,10 +519,11 @@ window is `<a href="…" target="_blank" rel="noopener">`; any other is `<a href
 | Line break | `<br>` inside a paragraph, heading, quote or caption. |
 | Block style | `<div class="fp-cell fp-style-card">`, `<div class="fp-button-wrap fp-style-outline">`: a layout, cell, image, gallery or button the author gave a [block style](#block-styles). The class is on the block's outermost element. |
 | Embed | `<div class="fp-embed" data-provider="youtube">` holding a link to the embedded page (`<a href rel="noopener">`, its URL as the text). A Kindle Instant Preview card is its frame instead: `<div class="fp-embed fp-embed-frame" data-provider="kindle">` holding an `<iframe width="336" height="550" style="max-width:100%;border:0" sandbox="allow-scripts allow-same-origin allow-popups" loading="lazy" title="Kindle Instant Preview">` of `https://read.amazon.com/kp/card?asin=…`. Any embed whose URL is such a card shows this way, whatever provider it was saved with (`data-provider` is then `kindle`). |
+| Form | `<form class="fp-form" …>` holding the form's own blocks, its fields among them, then `<script type="module" src="/_fp/forms.js">`. See [Forms](#forms) below. |
 
 The example theme's `assets/css/site.css` styles all of them: floats for `left`/`right`, a full-width
 image for `wide`/`full`, a grid whose column count follows `data-columns`, a filled button, the
-text alignments, and the layouts below.
+text alignments, and the layouts and forms below.
 
 An unstyled button is still a working link, so the [contract check](#checking-a-theme-against-the-contract)
 doesn't require a `.fp-button` rule: a theme written before buttons keeps passing, and its buttons
@@ -556,7 +566,9 @@ entities. Stored content is never changed: the editor and the API show what was 
 
 Curled, when it is on:
 
-- `body` and `posts[].body`: the text of paragraphs, headings, quotes, captions and buttons;
+- `body` and `posts[].body`: the text of paragraphs, headings, quotes, captions and buttons,
+  and a [form](#forms)'s labels, help lines, choices, submit button and closed message;
+- `title`, `form_result.message` and `form_result.form.title` on a form's result page;
 - `title` and `posts[].title`, the posts page's `posts_page.title`, and the entry's part of
   `page_title` (the document `<title>`);
 - `posts[].excerpt`, after it is cut to the theme's length;
@@ -564,7 +576,8 @@ Curled, when it is on:
 
 Never curled: anything inside `<pre>`, `<code>`, `<kbd>`, `<samp>`, `<script>`, `<style>` or
 `<tt>` (so a code block and inline code stay exactly as typed; WordPress curls `<samp>`, this
-leaves it alone); tag attributes and HTML comments; embeds; a plugin block's output; and every
+leaves it alone); tag attributes and HTML comments; what a visitor typed into a form, and the
+errors shown by it; embeds; a plugin block's output; and every
 value a theme puts in an attribute, such as `meta.title` and `page_description` in the
 `<meta>` tags. The site's title and tagline, menus, widgets, comments and term names are shown
 as typed. A theme's own template text is never touched.
@@ -824,6 +837,74 @@ and a nested layout must not take its parent's sizes):
 
 The [contract check](#checking-a-theme-against-the-contract) renders a layout and a spacer through
 every theme and checks the markup reaches the page; whether it *looks* right is the theme's to test.
+
+### Forms
+
+New in the release after 0.13.0. A form is made once and embedded in any post or page (a
+layout cell included). Core renders it inside `body`, so a theme needs no change for forms to
+work; it only styles them. The markup, with `<key>` the embed's own id prefix (so one form shown
+twice on a page stays valid HTML):
+
+```html
+<form class="fp-form" method="post" action="/_fp/forms/<uuid>" data-fp-form="<uuid>" data-fp-form-v="3">
+  <input type="hidden" name="fp_from" value="/about">
+  <input type="hidden" name="fp_v" value="3">
+  <div class="fp-field fp-field--email" data-fp-field="email">
+    <label class="fp-field__label" for="f-<key>-email">Your email<span class="fp-field__required" aria-hidden="true">*</span></label>
+    <input class="fp-field__input" type="email" id="f-<key>-email" name="email" required
+           aria-describedby="f-<key>-email-help f-<key>-email-err" maxlength="254" autocomplete="email">
+    <p class="fp-field__help" id="f-<key>-email-help">We never share it.</p>
+    <p class="fp-field__error" id="f-<key>-email-err" data-fp-field-error hidden></p>
+  </div>
+  <button class="fp-form__submit" type="submit">Subscribe</button>
+  <div class="fp-form__hp" aria-hidden="true" style="position:absolute;left:-10000px;…">…</div>
+  <div class="fp-form__status" data-fp-form-status role="status" aria-live="polite"></div>
+</form>
+<script type="module" src="/_fp/forms.js"></script>
+```
+
+- Every field is a `div.fp-field` with a modifier for its control: `fp-field--text`, `--email`,
+  `--textarea`, `--number`, `--url`, `--tel`, `--date`, `--checkbox` or `--choice`. A checkbox
+  puts its input before its label. A choice shown as radio buttons or checkboxes is a
+  `fieldset.fp-field` whose `legend.fp-field__label` is the label, holding a
+  `div.fp-field__options` of `label.fp-field__option`s, each wrapping its input. A select is a
+  plain `select.fp-field__input`.
+- The help line (`fp-field__help`) is there only when the author wrote one. The error slot
+  (`fp-field__error`) is always there, `hidden` until there is an error; a wrong field's control
+  carries `aria-invalid="true"`.
+- The form's prose, headings and layouts are the ordinary body markup above, between the fields.
+- A **closed** form has the class `fp-form--closed`, no `method` or `action`, every control
+  `disabled`, its closed message in the status line, and no script. A form in the trash renders
+  nothing.
+- `<key>` tells one embed from another, so ids never repeat on a page, in a listing of full
+  posts included. Don't write CSS or scripts against the ids; use the classes and `data-fp-*`.
+- Keep the status line in the page while it is empty (no `display: none` on `:empty`): a screen
+  reader announces a message only in a line it already knew of.
+- The honeypot (`fp-form__hp`, after the form's blocks) hides itself with an inline style;
+  don't show it.
+- A form in a listing row (a post shown in full on the front page or an archive) posts the
+  post's own address as `fp_from`, so a visitor who posts without the script is sent back to
+  the post, not to the listing page.
+
+**`/_fp/forms.js`** is core's small script for forms. Without it a form still works: it posts,
+and the visitor gets `form.html` back. With it the form is sent in place: errors fill the error
+slots and the first wrong field gets the focus, other answers go in the status line, and on
+success the fields are hidden (the form gets `fp-form--sent`) and the message shows in the
+status line, unless the form redirects. It only decorates core's markup, so the same CSS
+applies either way. Core sends no `Content-Security-Policy`; if your proxy adds one, the script
+needs `'self'` in `script-src` and `connect-src`, and the form in `form-action`.
+
+**Styling.** Core asserts nothing about your form CSS. The example theme styles the classes
+above with the custom properties the [islands](islands.md) read (`--fp-accent`, `--fp-border`,
+`--fp-danger`, `--fp-radius`), so a theme that set them for the islands gets matching forms.
+
+**The result page** (`form.html`) receives the shared chrome fields, `title` (the form's
+title) and `form_result` ([Context reference](#context-reference)). Show
+`form_result.message`, and on `invalid` write `form_result.form_html` with `| safe`: it is the
+form again, filled in, with the errors. The contract checker fails a `form.html` that does
+neither. A theme without `form.html` gets core's plain page, as one without `404.html` does.
+
+Saving a form rebuilds every page that embeds it, as editing a post does.
 
 ### Full posts in a listing
 
@@ -1137,7 +1218,9 @@ mounted when `features.search` is false, that a listing row's body shown as mark
 escaped, that every page shape renders (every declared [page template](#page-templates)
 included, with a body of several `<h2>` sections), that every literal `asset_url` reference
 resolves, that a [layout](#layouts) and a spacer reach the page and the theme's
-stylesheets use their hooks, and that every declared [block style](#block-styles) and [font size](#font-sizes) has a rule.
+stylesheets use their hooks, that every declared [block style](#block-styles) and
+[font size](#font-sizes) has a rule, and, when the theme ships `form.html`, that it shows every
+[form](#forms) result's message and, on an invalid one, the form unescaped (`form-result`).
 It asserts nothing about your copy, class names or styling.
 
 The values it injects have the same shape as the real context, so a theme may branch or

@@ -136,6 +136,11 @@
 //! without a scan. They are virtual, so no row changes, and the links they read back were
 //! always indexed both ways. A remote server needs them added before this build connects.
 //!
+//! `Form` gains a back-relation in the release after 0.13.0, the same additive way:
+//! `usages: [FormUsage] @inverse(FormUsage.forms)`, which finds the posts, pages and widgets
+//! that embed a form with one indexed traversal, so saving a form re-renders those pages. It
+//! is virtual, so no row changes. A remote server needs it added before this build connects.
+//!
 //! Embedding model/dim: `all-MiniLM-L6-v2` @ 384 dims. This is a DEPLOY-TIME
 //! decision baked into every `@index(hnsw)` at first open and effectively
 //! immutable (changing it is a re-index migration): change it before the first
@@ -537,6 +542,7 @@ type Form {
 
     definitions: [FormDefinition] @inverse(FormDefinition.form)
     submissions: [FormSubmission] @inverse(FormSubmission.form)
+    usages: [FormUsage] @inverse(FormUsage.forms)
 }
 
 type FormDefinition {

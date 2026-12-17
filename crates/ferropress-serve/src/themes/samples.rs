@@ -227,6 +227,53 @@ pub(crate) fn not_found_sample_context() -> serde_json::Value {
     ctx
 }
 
+/// The probe context for `form.html` with `status`: the shared chrome fields of
+/// [`sample_context`] with the fields `render_form_result` sets (`title`, `form_result`,
+/// `noindex`). `form_result.form_html` is a small form on `invalid` and empty otherwise, as a
+/// real result. Shared with the external-theme contract check so both validate the same shape.
+pub(crate) fn form_result_sample_context(status: &str) -> serde_json::Value {
+    let mut ctx = not_found_sample_context();
+    if let Some(obj) = ctx.as_object_mut() {
+        obj.remove("path");
+        obj.insert(
+            "page_title".to_owned(),
+            serde_json::json!("Sample Form — Sample Site"),
+        );
+        obj.insert("title".to_owned(), serde_json::json!("Sample Form"));
+        let form_html = if status == "invalid" {
+            FORM_RESULT_SAMPLE_FORM
+        } else {
+            ""
+        };
+        obj.insert(
+            "form_result".to_owned(),
+            serde_json::json!({
+                "status": status,
+                "message": FORM_RESULT_SAMPLE_MESSAGE,
+                "form_html": form_html,
+                "back_url": "/sample-page",
+                "form": { "title": "Sample Form" },
+            }),
+        );
+    }
+    ctx
+}
+
+/// The message every probe result page carries.
+pub(crate) const FORM_RESULT_SAMPLE_MESSAGE: &str = "Sample result message.";
+
+/// The form an invalid probe result page shows again: the renderer's markup, small.
+pub(crate) const FORM_RESULT_SAMPLE_FORM: &str = "<form class=\"fp-form\" method=\"post\" \
+    action=\"/_fp/forms/sample\" data-fp-form=\"sample\" data-fp-form-v=\"1\">\
+    <div class=\"fp-field fp-field--email\" data-fp-field=\"email\">\
+    <label class=\"fp-field__label\" for=\"f-r-email\">Email</label>\
+    <input class=\"fp-field__input\" type=\"email\" id=\"f-r-email\" name=\"email\" \
+    aria-invalid=\"true\" aria-describedby=\"f-r-email-err\">\
+    <p class=\"fp-field__error\" id=\"f-r-email-err\" data-fp-field-error>Sample error.</p>\
+    </div><button class=\"fp-form__submit\" type=\"submit\">Send</button>\
+    <div class=\"fp-form__status\" data-fp-form-status role=\"status\" aria-live=\"polite\"></div>\
+    </form>";
+
 /// Whether `ctx` pairs `archive`/`is_home` a way production can actually emit (F10 / review
 /// finding C13): `compose_archive` always sets `is_home: false` — an archive is never the
 /// front page — so `archive: Some` alongside `is_home: true` is a combination no real render

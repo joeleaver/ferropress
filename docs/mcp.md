@@ -350,7 +350,7 @@ upload is kept for an hour after its last use, one per user). An export may be u
 measured as the export itself, once decoded: however the request's JSON escapes `content` (a
 quote takes two bytes, and an encoder may write any character as a six-byte `\uXXXX`), an
 Administrator's request has room for it (up to six times 64 MiB, plus the envelope). Every
-other token's requests stay within the ordinary limit, about 242 MiB, and a larger one is
+other token's requests stay within the ordinary limit, about 243 MiB, and a larger one is
 answered `413` before its body is read. Import a larger export with the CLI.
 
 An import downloads every image, so it can take minutes. A call waits up to 20 seconds for the job;
@@ -449,7 +449,7 @@ decoded, the largest archive the import admits) and makes a new theme that lives
 full validation gate; an unsafe or oversized archive is refused on `archive` with a problem per
 path, a taken id on `theme.toml`. The site keeps its theme until `appearance.theme` names the new
 one.
-An export answer larger than the largest request MCP accepts (about 242 MiB of JSON) is refused;
+An export answer larger than the largest request MCP accepts (about 243 MiB of JSON) is refused;
 the admin's download has no such limit.
 
 **Forking.** `fork_theme` copies one revision of a theme (its live one unless `revision` is

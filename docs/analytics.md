@@ -50,8 +50,8 @@ With GA4 chosen, core adds Google's standard `gtag.js` snippet:
 <script data-fp-analytics="ga4" data-measurement-id="G-ABC123XYZ9">window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments);}gtag('js',new Date());gtag('config',document.currentScript.dataset.measurementId);</script>
 ```
 
-- **Every public page** gets it: posts, pages, the front page and listings, archives, and the
-  not-found page.
+- **Every public page** gets it: posts, pages, the front page and listings, archives, the
+  not-found page, and the page that answers a form post.
 - **Never the admin**: not its screens, not a draft preview, not the theme preview. Editors
   checking a draft are not counted as visitors.
 - It goes **just before `</head>`**, after the theme's own head markup.
@@ -68,7 +68,9 @@ front of the site, it has to allow the snippet:
   its [CSP guide](https://developers.google.com/tag-platform/security/guides/csp)).
 
 The islands' loader in the theme is an inline script too, so a CSP for the site needs its
-hash (or a nonce your proxy adds) as well.
+hash (or a nonce your proxy adds) as well. A page with a [form](themes.md#forms) loads
+`/_fp/forms.js` and posts to the site itself: `script-src`, `connect-src` and `form-action` need
+`'self'`.
 
 ## For theme authors
 

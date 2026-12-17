@@ -49,8 +49,8 @@ use ferropress_core::{
     LAYOUT_WIDTHS, SizeUse, block::Unit,
 };
 
+use crate::Ctx;
 use crate::blocks::{render_block, style_class};
-use crate::{CustomBlockRenderer, RenderMode, Typography};
 
 /// The entry of `allowed` equal to `value`: the fixed spelling, never the stored one.
 fn listed(allowed: &'static [&'static str], value: Option<&str>) -> Option<&'static str> {
@@ -64,12 +64,7 @@ fn parsed(use_: SizeUse, value: Option<&str>) -> Option<CssSize> {
 }
 
 /// A layout block (its children should all be cells).
-pub(crate) fn layout(
-    block: &Block,
-    mode: RenderMode,
-    custom: &dyn CustomBlockRenderer,
-    typography: Typography,
-) -> String {
+pub(crate) fn layout(block: &Block, ctx: Ctx<'_>) -> String {
     let BlockKind::Layout {
         gap,
         row_gap,
@@ -115,11 +110,11 @@ pub(crate) fn layout(
     let mut out = open;
     for child in &block.children {
         match &child.kind {
-            BlockKind::Cell { .. } => out.push_str(&cell(child, mode, custom, typography)),
+            BlockKind::Cell { .. } => out.push_str(&cell(child, ctx)),
             // Not a cell (refused on save): keep its content, in a plain cell.
             _ => {
                 out.push_str("<div class=\"fp-cell\">");
-                out.push_str(render_block(child, mode, custom, typography).as_str());
+                out.push_str(render_block(child, ctx).as_str());
                 out.push_str("</div>");
             }
         }
@@ -129,12 +124,7 @@ pub(crate) fn layout(
 }
 
 /// A cell, inside its layout.
-fn cell(
-    block: &Block,
-    mode: RenderMode,
-    custom: &dyn CustomBlockRenderer,
-    typography: Typography,
-) -> String {
+fn cell(block: &Block, ctx: Ctx<'_>) -> String {
     let BlockKind::Cell {
         size,
         size_medium,
@@ -162,21 +152,16 @@ fn cell(
     push_style(&mut open, &style);
     open.push('>');
     let mut out = open;
-    out.push_str(&content(block, mode, custom, typography));
+    out.push_str(&content(block, ctx));
     out.push_str("</div>");
     out
 }
 
 /// A cell's blocks, rendered in order (also how a cell outside a layout renders).
-pub(crate) fn content(
-    block: &Block,
-    mode: RenderMode,
-    custom: &dyn CustomBlockRenderer,
-    typography: Typography,
-) -> String {
+pub(crate) fn content(block: &Block, ctx: Ctx<'_>) -> String {
     let mut out = String::new();
     for child in &block.children {
-        out.push_str(render_block(child, mode, custom, typography).as_str());
+        out.push_str(render_block(child, ctx).as_str());
     }
     out
 }

@@ -26,6 +26,13 @@ is stored.
   curled when a page is composed, from the live setting: WordPress cuts an excerpt before it
   curls it, and the compose step is where the cut happens. Attribute values (`<meta>`
   tags, `og:title`) stay as typed everywhere.
+- **A form follows the same rule.** The text its author wrote is part of the page's body and
+  curls with it: its prose, field labels, help lines, choice labels, the submit button and the
+  closed message. On a form's result page the form's title and the message are curled when the
+  page is composed, like any title. Never curled: field names, values and placeholders, which
+  are attributes; what a visitor typed, shown again in an invalid form; and the errors and
+  status shown with it, which may quote it. A message sent to the forms script as JSON must be
+  curled by whoever sends it, so a form answers the same with and without the script.
 
 ## The default
 
@@ -52,7 +59,7 @@ or a change to a row that exists, is written.
 
 A body baked as typed must not be served once the setting is on, or the reverse. Two guards:
 
-- `BODY_FORMAT` went from 2 to 3, so every envelope baked before this release is rebuilt on
+- `BODY_FORMAT` went from 2 to 3 in 0.13.0, so every envelope baked before it is rebuilt on
   first read. Feed items now record their body format too (they had none).
 - A change of the setting evicts the whole prerender cache at the change's commit (the regen
   loop's typography gate). The loop refreshes its settings snapshot first, so the pages rebuild

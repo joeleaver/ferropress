@@ -22,8 +22,8 @@ use super::files::{MANIFEST, ThemeFiles};
 use super::host_retry::{HOST_ATTEMPTS, is_host_failure, retry_blocking};
 use super::listing::ListingOptions;
 use super::samples::{
-    archive_and_is_home_pairing_is_valid, not_found_sample_context, page_template_sample_context,
-    smoke_shapes,
+    archive_and_is_home_pairing_is_valid, form_result_sample_context, not_found_sample_context,
+    page_template_sample_context, smoke_shapes,
 };
 use super::settings::{ThemeSettings, undeclared_references};
 use super::{
@@ -31,7 +31,8 @@ use super::{
 };
 use crate::page_templates::{self, MAX_PAGE_TEMPLATES, WIDE_NAME};
 use crate::templates::{
-    BASE_TEMPLATE, HOME_TEMPLATE, NOT_FOUND_TEMPLATE, PAGE_WIDE_TEMPLATE, SINGLE_TEMPLATE,
+    BASE_TEMPLATE, FORM_RESULT_TEMPLATE, HOME_TEMPLATE, NOT_FOUND_TEMPLATE, PAGE_WIDE_TEMPLATE,
+    SINGLE_TEMPLATE,
 };
 
 /// The stage of loading a theme tree that failed.
@@ -299,6 +300,7 @@ pub(crate) fn load_theme_detailed_within(
         block_styles,
         font_sizes,
         not_found: texts.remove(NOT_FOUND_TEMPLATE),
+        form_result: texts.remove(FORM_RESULT_TEMPLATE),
         locations,
         widget_areas,
         assets: Arc::new(assets),
@@ -362,6 +364,20 @@ pub(crate) fn load_theme_detailed_within(
         smoke_outputs.push((
             "not found".to_owned(),
             NOT_FOUND_TEMPLATE.to_owned(),
+            html.len(),
+        ));
+    }
+    // The optional `form.html` likewise, in an invalid result's shape (the fullest: it shows
+    // the form again).
+    if engine.has_template(FORM_RESULT_TEMPLATE) {
+        let html = smoke_render(
+            &engine,
+            FORM_RESULT_TEMPLATE,
+            &form_result_sample_context("invalid"),
+        )?;
+        smoke_outputs.push((
+            "form result".to_owned(),
+            FORM_RESULT_TEMPLATE.to_owned(),
             html.len(),
         ));
     }

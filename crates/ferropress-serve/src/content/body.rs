@@ -18,6 +18,8 @@ pub(crate) fn typography(settings: &SiteSettings) -> Typography {
 /// [`render_shown`], then [`rewrite_media_srcs`]), so the one-shared-renderer invariant holds
 /// for every surface that bakes body HTML. `mode` threads to the renderer (the feed always
 /// publishes), and so does `typography` (the site's [`typography`] setting).
+/// Form embeds render nothing: a feed reader runs no forms, and a submission form is not
+/// syndicated content.
 pub(crate) fn render_body(
     tree: &BlockTree,
     mode: RenderMode,
@@ -35,16 +37,33 @@ pub(crate) fn render_body(
 /// ([`rewrite_media_srcs`]). The permalink envelope ([`cached_page_from_object`]) bakes this.
 /// The media rows are read best-effort ([`MediaSizes::of_bodies`]): a read fault costs the
 /// `srcset`, never the page.
+///
+/// The forms the body embeds are read for it ([`crate::forms::embedded_forms`]) and posted
+/// with `page_path` as `fp_from`. Unlike the media rows, a fault reading them fails the
+/// render: a page cached without its form would stay that way until the next edit.
 pub(crate) async fn render_body_responsive(
     store: &Arc<dyn RhypeStore>,
     tree: &BlockTree,
     mode: RenderMode,
     custom: &dyn CustomBlockRenderer,
     typography: Typography,
-) -> String {
-    let raw = render_shown(tree, mode, custom, typography).into_string();
+    page_path: Option<&str>,
+) -> Result<String, CoreError> {
+    let forms = crate::forms::embedded_forms(store.as_ref(), [tree]).await?;
+    let raw = render_embeds(
+        tree,
+        mode,
+        &Embeds {
+            custom,
+            forms: &forms,
+            page_path,
+            id_prefix: "",
+            typography,
+        },
+    )
+    .into_string();
     let sizes = MediaSizes::of_bodies(store, [raw.as_str()]).await;
-    rewrite_media_srcs(&raw, &sizes)
+    Ok(rewrite_media_srcs(&raw, &sizes))
 }
 
 /// Rewrite the renderer's `src`-less media placeholder into a real media URL, plus a

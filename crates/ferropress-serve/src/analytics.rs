@@ -9,8 +9,8 @@
 //! **Where it goes.** Core puts it in the page the theme rendered, just before the head
 //! closes ([`insert_in_head`]), so it works with every theme and a theme has nothing to add.
 //! A theme's own head scripts come before it, which is where a consent default (Google's
-//! consent mode) has to be. Only the public page paths add it: the themed pages and the
-//! not-found page ([`Serving`](crate::themes::live::Serving)). The admin, its post preview
+//! consent mode) has to be. Only the public page paths add it: the themed pages, the
+//! not-found page and a form's result page ([`Serving`](crate::themes::live::Serving)). The admin, its post preview
 //! and the theme preview never do.
 //!
 //! **Live, like the rest of the chrome.** A cached envelope holds only a page's body, and

@@ -31,6 +31,7 @@ pub async fn render_preview(
 ) -> Resolved {
     let label = status_label(obj);
     let typography = typography(chrome.settings);
+    // A draft has no public URL, so its forms post no `fp_from`.
     match cached_page_from_object(
         store,
         custom,
@@ -38,6 +39,7 @@ pub async fn render_preview(
         typography,
         type_name,
         obj,
+        None,
     )
     .await
     {

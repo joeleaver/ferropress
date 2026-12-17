@@ -164,6 +164,10 @@ refuses to connect and prints the diff. The module docs of
   `featured_by_posts: [Post] @inverse(Post.featured_media)` and
   `featured_by_pages: [Page] @inverse(Page.featured_media)`: what uses an image, read when
   a WordPress ID link (`docs/import.md`, *ID links*) asks for one. No row changes.
+- **The release after 0.13.0:** a new back-relation on `Form`,
+  `usages: [FormUsage] @inverse(FormUsage.forms)`: the posts, pages and widgets that embed
+  a form, read when the form is saved so the pages showing it are rendered again. No row
+  changes.
 
 ## What happens with an older server
 
