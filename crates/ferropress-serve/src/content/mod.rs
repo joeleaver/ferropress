@@ -42,7 +42,7 @@ use ferropress_core::{
     TERM_TYPE, encode_path, is_media_token, media_srcset, media_url, variant_source,
 };
 use ferropress_render::{
-    CustomBlockRenderer, Embeds, RenderMode, Typography, render_embeds, render_shown,
+    CustomBlockRenderer, EmbeddedForm, Embeds, RenderMode, Typography, render_embeds, render_shown,
 };
 use ferropress_render_form::SiteSettings;
 use ferropress_theme::{ThemeEngine, ThemeError};
@@ -317,7 +317,7 @@ pub async fn resolve_path(
         return front_page(store, theme, custom, chrome, ListingAt::PostsPage, 1).await;
     }
 
-    match build_page(store, custom, typography(chrome.settings), path).await {
+    match build_page(store, custom, Bake::of(chrome.settings), path).await {
         Ok(Some(page)) => match compose_single(theme, chrome, &page, false, None, Some(path)).await
         {
             Ok(html) => Resolved::Found(html),

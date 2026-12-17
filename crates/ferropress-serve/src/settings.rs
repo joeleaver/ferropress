@@ -161,9 +161,12 @@ impl SettingsHandle {
     }
 
     /// Replace the current snapshot (called by the regen loop on a `Setting`
-    /// change).
-    pub fn set(&self, next: SiteSettings) {
-        *self.0.write() = Arc::new(next);
+    /// change). [`SiteSettings::forms_unavailable`] stays as it was seeded: it says what this
+    /// server can do, which no stored setting changes.
+    pub fn set(&self, mut next: SiteSettings) {
+        let mut current = self.0.write();
+        next.forms_unavailable = current.forms_unavailable;
+        *current = Arc::new(next);
     }
 }
 
@@ -172,5 +175,28 @@ impl Default for SettingsHandle {
     /// read (and what tests get without wiring settings).
     fn default() -> Self {
         Self::new(SiteSettings::default())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A settings change must not open forms on a server that can't take their posts.
+    #[test]
+    fn a_new_snapshot_keeps_whether_this_server_takes_forms() {
+        for unavailable in [true, false] {
+            let handle = SettingsHandle::new(SiteSettings {
+                forms_unavailable: unavailable,
+                ..SiteSettings::default()
+            });
+            handle.set(SiteSettings {
+                title: "Changed".to_owned(),
+                forms_unavailable: !unavailable,
+                ..SiteSettings::default()
+            });
+            assert_eq!(handle.current().title, "Changed");
+            assert_eq!(handle.current().forms_unavailable, unavailable);
+        }
     }
 }

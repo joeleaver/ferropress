@@ -5,12 +5,12 @@ use super::*;
 /// Build the [`CachedPage`] envelope for a permalink, or `None` if no PUBLISHED
 /// entity backs its slug. Resolves the entity, renders + media-rewrites its body,
 /// and gathers its metadata (author, featured image, SEO). The body is baked with
-/// `typography` (the site's [`typography`]). `pub(crate)` so the regen loop caches the
+/// `bake`. `pub(crate)` so the regen loop caches the
 /// envelope it produces.
 pub(crate) async fn build_page(
     store: &Arc<dyn RhypeStore>,
     custom: &dyn CustomBlockRenderer,
-    typography: Typography,
+    bake: Bake,
     path: &str,
 ) -> Result<Option<CachedPage>, CoreError> {
     let slug = slug_from_path(path);
@@ -25,7 +25,7 @@ pub(crate) async fn build_page(
             store,
             custom,
             RenderMode::Publish,
-            typography,
+            bake,
             type_name,
             &object,
             permalink.as_deref(),
@@ -56,8 +56,7 @@ pub(crate) async fn build_archive(
         return Ok(None);
     }
 
-    let rows =
-        to_cached_home_posts(store, &published, &links, custom, typography(settings)).await?;
+    let rows = to_cached_home_posts(store, &published, &links, custom, Bake::of(settings)).await?;
 
     Ok(Some(CachedTermArchive {
         term_id,
@@ -71,7 +70,7 @@ pub(crate) async fn build_archive(
 /// plus the metadata the chrome needs. The block dispatch is solely
 /// `ferropress_render::render_embeds` (the one-shared-renderer invariant); `custom`
 /// resolves plugin blocks, and the forms the body embeds are read for it
-/// ([`render_body_responsive`]). `typography` says whether the body's text is curled; the
+/// ([`render_body_responsive`]). `bake` says whether the body's text is curled; the
 /// title and excerpt are kept as stored, for the compose step to curl from the live setting.
 /// `page_path` is where the page is shown (percent-encoded), which its forms post as
 /// `fp_from`; `None` for a page with no public URL (a draft preview).
@@ -86,7 +85,7 @@ pub(crate) async fn cached_page_from_object(
     store: &Arc<dyn RhypeStore>,
     custom: &dyn CustomBlockRenderer,
     mode: RenderMode,
-    typography: Typography,
+    bake: Bake,
     type_name: &'static str,
     obj: &Object,
     page_path: Option<&str>,
@@ -106,7 +105,7 @@ pub(crate) async fn cached_page_from_object(
     // Render the block body, then rewrite `data-media-id` placeholders into real
     // media `src`s and `srcset`s — the serve layer's job, not the pure renderer's. This
     // runs pre-cache so cached envelopes always carry final URLs.
-    let body = render_body_responsive(store, &tree, mode, custom, typography, page_path).await?;
+    let body = render_body_responsive(store, &tree, mode, custom, bake, page_path).await?;
     let summary = tree_summary(&tree);
 
     let is_post = type_name == POST_TYPE;
@@ -185,7 +184,7 @@ pub(crate) async fn build_front(
                     store,
                     custom,
                     RenderMode::Publish,
-                    typography(settings),
+                    Bake::of(settings),
                     PAGE_TYPE,
                     &obj,
                     Some("/"),
@@ -232,8 +231,7 @@ pub(super) async fn build_galley(
         return Ok(None);
     }
 
-    let rows =
-        to_cached_home_posts(store, &published, &links, custom, typography(settings)).await?;
+    let rows = to_cached_home_posts(store, &published, &links, custom, Bake::of(settings)).await?;
     Ok(Some((rows, total)))
 }
 
@@ -243,7 +241,7 @@ pub(super) async fn build_galley(
 /// excerpt and the head of its body's plain text ([`summary_head`]), from which the compose
 /// step derives the excerpt at the theme's length; its `body` is the published render with its
 /// media rewritten as [`render_body_responsive`] does for the permalink (the rows' images
-/// looked up together), baked with `typography`; the title and excerpts stay as stored, for
+/// looked up together), baked with `bake`; the title and excerpts stay as stored, for
 /// the compose step to curl from the live setting.
 ///
 /// A row's embedded forms render as on its permalink (a theme that shows whole posts on the
@@ -259,10 +257,10 @@ pub(super) async fn to_cached_home_posts(
     posts: &[Object],
     links: &RowLinks,
     custom: &dyn CustomBlockRenderer,
-    typography: Typography,
+    bake: Bake,
 ) -> Result<Vec<CachedHomePost>, CoreError> {
     let trees: Vec<Option<BlockTree>> = posts.iter().map(listing_tree).collect();
-    let forms = crate::forms::embedded_forms(store.as_ref(), trees.iter().flatten()).await?;
+    let forms = bake.forms(store, trees.iter().flatten()).await?;
     let urls: Vec<String> = posts
         .iter()
         .map(|obj| format!("/{}", str_field(obj, "slug")))
@@ -278,7 +276,7 @@ pub(super) async fn to_cached_home_posts(
                 forms: &forms,
                 page_path: Some(&permalink),
                 id_prefix: &id_prefix,
-                typography,
+                typography: bake.typography,
             };
             tree.as_ref()
                 .map(|tree| render_embeds(tree, RenderMode::Publish, &embeds).into_string())

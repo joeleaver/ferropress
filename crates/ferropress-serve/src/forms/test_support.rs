@@ -1,6 +1,5 @@
 //! Fixtures for the delivery, webhook and retention tests: a form with actions, and a
-//! submission stored the way intake stores one (with its deliveries, in one
-//! transaction).
+//! submission stored by intake's own function (with its deliveries, in one transaction).
 
 use std::sync::Arc;
 
@@ -8,14 +7,13 @@ use serde_json::json;
 
 use ferropress_core::BlockTree;
 use ferropress_core::forms::{
-    FORM_DELIVERY_TYPE, FORM_SUBMISSION_TYPE, FORM_TYPE, FormSettings, FormStatus, Retention,
-    Verdict, initial_deliveries, parse_actions,
+    FORM_SUBMISSION_TYPE, FORM_TYPE, FormSettings, FormStatus, Retention, Verdict,
 };
 use ferropress_core::store::RhypeStore;
-use ferropress_core::txn::Transaction;
 use ferropress_core::value::{FieldMap, TypeName, Value};
 use ferropress_store_embedded::EmbeddedStore;
 
+use super::intake::{NewSubmission, store_submission};
 use super::{FormInput, FormRecord, create_form, get_form, latest_definition};
 
 pub(crate) fn store() -> Arc<dyn RhypeStore> {
@@ -74,44 +72,22 @@ pub(crate) async fn submit(
     values: serde_json::Value,
     now: i64,
 ) -> String {
-    let uuid = uuid::Uuid::now_v7().to_string();
     let definition = latest_definition(store, &form.uuid)
         .await
         .expect("definition");
-    let actions = parse_actions(&form.actions).expect("actions");
-    let mut txn = Transaction::new();
-    let submission = txn.create_row(
-        FORM_SUBMISSION_TYPE,
-        FieldMap::from([
-            ("uuid".to_owned(), Value::String(uuid.clone())),
-            ("created_at".to_owned(), Value::DateTime(now)),
-            (
-                "verdict".to_owned(),
-                Value::String(verdict.as_str().to_owned()),
-            ),
-            ("signals".to_owned(), Value::Json(json!([]))),
-            ("read".to_owned(), Value::Bool(false)),
-            ("values".to_owned(), Value::Json(values)),
-            (
-                "source_path".to_owned(),
-                Value::String("/contact".to_owned()),
-            ),
-            ("meta".to_owned(), Value::Json(json!({}))),
-        ]),
-    );
-    txn.link(FORM_SUBMISSION_TYPE, submission, "form", form.id);
-    txn.link(
-        FORM_SUBMISSION_TYPE,
-        submission,
-        "definition",
-        definition.id,
-    );
-    for fields in initial_deliveries(&actions, &uuid, verdict, now) {
-        let delivery = txn.create_row(FORM_DELIVERY_TYPE, fields);
-        txn.link(FORM_DELIVERY_TYPE, delivery, "submission", submission);
-    }
-    store.transaction(txn).await.expect("store submission");
-    uuid
+    let serde_json::Value::Object(values) = values else {
+        panic!("a submission's values are an object");
+    };
+    let new = NewSubmission {
+        verdict,
+        signals: &[],
+        values,
+        source_path: "/contact",
+    };
+    store_submission(store, form, definition.id, new, now)
+        .await
+        .expect("store submission")
+        .uuid
 }
 
 /// Whether submission `uuid` is still stored.

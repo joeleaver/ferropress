@@ -9,6 +9,39 @@ pub(crate) fn typography(settings: &SiteSettings) -> Typography {
     Typography::texturized_if(settings.texturize)
 }
 
+/// What a page's body is baked with besides its own content. Unlike the settings the compose
+/// step reads live, these are in the cached HTML.
+#[derive(Debug, Clone, Copy, Default)]
+pub(crate) struct Bake {
+    pub(crate) typography: Typography,
+    /// Show every form closed: this server can't take their posts
+    /// ([`SiteSettings::forms_unavailable`]). Fixed while the server runs, and a server
+    /// starts with an empty page cache, so no page keeps the other answer.
+    pub(crate) forms_unavailable: bool,
+}
+
+impl Bake {
+    pub(crate) fn of(settings: &SiteSettings) -> Self {
+        Self {
+            typography: typography(settings),
+            forms_unavailable: settings.forms_unavailable,
+        }
+    }
+
+    /// The forms `trees` embed ([`crate::forms::embedded_forms`]), as this server shows them.
+    pub(super) async fn forms<'a>(
+        self,
+        store: &Arc<dyn RhypeStore>,
+        trees: impl IntoIterator<Item = &'a BlockTree>,
+    ) -> Result<BTreeMap<String, EmbeddedForm>, CoreError> {
+        let mut forms = crate::forms::embedded_forms(store.as_ref(), trees).await?;
+        if self.forms_unavailable {
+            forms.values_mut().for_each(|form| form.open = false);
+        }
+        Ok(forms)
+    }
+}
+
 /// Render a block tree to its final, media-rewritten HTML body, without `srcset`s: the
 /// syndication feed's body ([`crate::feed::build_feed`]). A feed reader resolves an
 /// image's `src` against the feed's link, but not every one resolves a `srcset`, and a
@@ -38,7 +71,7 @@ pub(crate) fn render_body(
 /// The media rows are read best-effort ([`MediaSizes::of_bodies`]): a read fault costs the
 /// `srcset`, never the page.
 ///
-/// The forms the body embeds are read for it ([`crate::forms::embedded_forms`]) and posted
+/// The forms the body embeds are read for it ([`Bake::forms`]) and posted
 /// with `page_path` as `fp_from`. Unlike the media rows, a fault reading them fails the
 /// render: a page cached without its form would stay that way until the next edit.
 pub(crate) async fn render_body_responsive(
@@ -46,10 +79,10 @@ pub(crate) async fn render_body_responsive(
     tree: &BlockTree,
     mode: RenderMode,
     custom: &dyn CustomBlockRenderer,
-    typography: Typography,
+    bake: Bake,
     page_path: Option<&str>,
 ) -> Result<String, CoreError> {
-    let forms = crate::forms::embedded_forms(store.as_ref(), [tree]).await?;
+    let forms = bake.forms(store, [tree]).await?;
     let raw = render_embeds(
         tree,
         mode,
@@ -58,12 +91,17 @@ pub(crate) async fn render_body_responsive(
             forms: &forms,
             page_path,
             id_prefix: "",
-            typography,
+            typography: bake.typography,
         },
     )
     .into_string();
-    let sizes = MediaSizes::of_bodies(store, [raw.as_str()]).await;
-    Ok(rewrite_media_srcs(&raw, &sizes))
+    Ok(with_media_urls(store, &raw).await)
+}
+
+/// One rendered body with its images' `src`s and `srcset`s filled in.
+pub(crate) async fn with_media_urls(store: &Arc<dyn RhypeStore>, raw: &str) -> String {
+    let sizes = MediaSizes::of_bodies(store, [raw]).await;
+    rewrite_media_srcs(raw, &sizes)
 }
 
 /// Rewrite the renderer's `src`-less media placeholder into a real media URL, plus a

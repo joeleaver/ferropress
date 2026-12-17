@@ -319,6 +319,31 @@ async fn a_closed_form_renders_disabled_and_its_text_follows_the_typography_sett
     );
 }
 
+/// On a server that can't take posts (no server secret), an open form is shown closed
+/// rather than as one that only ever answers 503.
+#[tokio::test]
+async fn an_open_form_is_shown_closed_where_the_server_takes_no_posts() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let (store, blobs, theme) = boot(tmp.path());
+    let form = create_form(store.as_ref(), form_input("Subscribe"), 1)
+        .await
+        .expect("create form");
+    for (slug, unavailable) in [("takes-posts", false), ("takes-none", true)] {
+        seed_holder(&store, slug, embedding_tree(&form.uuid)).await;
+        let mut settings = SiteSettings::defaults();
+        settings.forms_unavailable = unavailable;
+        let page = serve_with(&store, &blobs, &theme, &settings, &format!("/{slug}")).await;
+        assert!(page.contains("class=\"fp-form"), "{page}");
+        let closed = page.contains("<form class=\"fp-form fp-form--closed\"");
+        assert_eq!(closed, unavailable, "{page}");
+        assert_eq!(
+            !page.contains("action=\"/_fp/forms/"),
+            unavailable,
+            "{page}"
+        );
+    }
+}
+
 /// A form's result page is a public page like any other: its title and message follow the
 /// typography setting, and it carries the site's analytics snippet.
 #[tokio::test]

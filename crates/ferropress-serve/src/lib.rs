@@ -550,12 +550,12 @@ impl ServeEngine {
         &self,
         page: &OutputPage,
     ) -> ferropress_core::error::Result<Option<content::CachedPage>> {
-        let typography = self
+        let bake = self
             .settings
             .as_ref()
-            .map(|settings| content::typography(&settings.current()))
+            .map(|settings| content::Bake::of(&settings.current()))
             .unwrap_or_default();
-        content::build_page(&self.store, self.custom.as_ref(), typography, &page.path).await
+        content::build_page(&self.store, self.custom.as_ref(), bake, &page.path).await
     }
 }
 

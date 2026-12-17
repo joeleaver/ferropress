@@ -82,6 +82,10 @@ pub struct SiteSettings {
     /// stored, so turning it on or off rebuilds every cached page. Off by default; a site
     /// imported from WordPress is switched on once (`ferropress_core::typography`).
     pub texturize: bool,
+    /// This server can't take form posts (it has no server secret), so every form on it is
+    /// shown closed. Like `logo_url`, not projected from the values map: the server sets it
+    /// on the first snapshot and the serve layer's settings handle keeps it.
+    pub forms_unavailable: bool,
 }
 
 impl SiteSettings {
@@ -149,6 +153,8 @@ impl SiteSettings {
             // Not projectable from the values map (a store lookup on the id); the
             // serve layer fills it. See the field doc.
             logo_url: None,
+            // The server's, not a stored value: see the field doc.
+            forms_unavailable: false,
             analytics: Analytics::from_values(values),
             texturize: boolean(TEXTURIZE_SETTING_KEY, false),
         }
