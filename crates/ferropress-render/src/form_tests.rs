@@ -94,6 +94,7 @@ fn page(blocks: Vec<Block>, forms: &BTreeMap<String, EmbeddedForm>, path: Option
         custom: &NoCustomBlocks,
         forms,
         page_path: path,
+        id_prefix: "",
         typography: Typography::AsTyped,
     };
     render_embeds(
@@ -509,6 +510,48 @@ fn a_forms_own_text_follows_the_sites_typography_and_its_values_do_not() {
         out.contains(&format!("aria-live=\"polite\">{CURLED}</div>")),
         "{out}"
     );
+}
+
+/// Two bodies on one page may use the same block uid; their forms' ids still differ.
+#[test]
+fn an_id_prefix_tells_the_forms_of_two_bodies_apart() {
+    let known = forms(form(vec![field("email", "Email", true, email())]));
+    let show = |id_prefix| {
+        let embeds = Embeds {
+            forms: &known,
+            id_prefix,
+            ..Embeds::none()
+        };
+        let tree = BlockTree::from_blocks(vec![embed("form")]);
+        render_embeds(&tree, RenderMode::Publish, &embeds).into_string()
+    };
+    for (prefix, key) in [("", "f-form-"), ("7-", "f-7-form-"), ("12-", "f-12-form-")] {
+        let out = show(prefix);
+        for part in ["for=\"", "id=\"", "aria-describedby=\""] {
+            assert!(out.contains(&format!("{part}{key}email")), "{out}");
+        }
+    }
+}
+
+/// A parser drops the newline that opens a textarea, so a posted one is written twice.
+#[test]
+fn a_textarea_keeps_the_newline_its_value_starts_with() {
+    let area = FieldControl::Textarea {
+        placeholder: String::new(),
+        rows: None,
+        min_len: None,
+        max_len: None,
+    };
+    let shown = form(vec![field("msg", "Message", false, area)]);
+    for (value, expected) in [("\nhi", ">\n\nhi</textarea>"), ("hi", ">hi</textarea>")] {
+        let fill = FormFill {
+            values: BTreeMap::from([("msg".to_owned(), vec![value.to_owned()])]),
+            ..FormFill::default()
+        };
+        let embeds = Embeds::none();
+        let out = render_form(&shown, "r", RenderMode::Publish, &embeds, Some(&fill));
+        assert!(out.as_str().contains(expected), "{}", out.as_str());
+    }
 }
 
 /// The blocks between the fields render as they do anywhere: aligned, sized, styled.

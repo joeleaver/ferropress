@@ -132,9 +132,11 @@ impl FormScope<'_> {
     }
 }
 
-/// An embed of `form`, the embed block's uid `uid` keying its ids.
+/// An embed of `form`, the embed block's uid `uid` keying its ids, after the body's own
+/// [`Embeds::id_prefix`].
 pub(crate) fn embed(form: &EmbeddedForm, uid: &str, ctx: Ctx<'_>) -> String {
-    form_html(form, uid, ctx, None)
+    let key = format!("{}{}", ctx.embeds.id_prefix, id_safe(uid));
+    form_html(form, &key, ctx, None)
 }
 
 /// Render `form` on its own: the result page's form (`key` `"r"`), shown again with what

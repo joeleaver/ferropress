@@ -269,13 +269,15 @@ pub(super) async fn to_cached_home_posts(
         .collect();
     let raw_bodies: Vec<String> = trees
         .iter()
-        .zip(&urls)
-        .map(|(tree, url)| {
+        .zip(posts.iter().zip(&urls))
+        .map(|(tree, (obj, url))| {
             let permalink = encode_path(url);
+            let id_prefix = format!("{}-", obj.id.0);
             let embeds = Embeds {
                 custom,
                 forms: &forms,
                 page_path: Some(&permalink),
+                id_prefix: &id_prefix,
                 typography,
             };
             tree.as_ref()

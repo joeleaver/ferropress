@@ -19,7 +19,7 @@ pub(crate) fn typography(settings: &SiteSettings) -> Typography {
 /// for every surface that bakes body HTML. `mode` threads to the renderer (the feed always
 /// publishes), and so does `typography` (the site's [`typography`] setting).
 /// Form embeds render nothing: a feed reader runs no forms, and a submission form is not
-/// syndicated content (`docs/design/forms.md`, 3.5).
+/// syndicated content.
 pub(crate) fn render_body(
     tree: &BlockTree,
     mode: RenderMode,
@@ -57,6 +57,7 @@ pub(crate) async fn render_body_responsive(
             custom,
             forms: &forms,
             page_path,
+            id_prefix: "",
             typography,
         },
     )

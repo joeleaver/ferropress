@@ -182,6 +182,5 @@ select.fp-field__input, textarea.fp-field__input {
   background: var(--fp-accent); color: var(--fp-on-accent); cursor: pointer;
 }
 .fp-form__submit:disabled { opacity: 0.6; cursor: default; }
-.fp-form__status:empty { display: none; }
-.fp-form__status { margin-top: 0.75rem; }
+.fp-form__status:not(:empty) { margin-top: 0.75rem; }
 .fp-form--closed .fp-form__status, .fp-form--sent .fp-form__status { font-weight: 600; }

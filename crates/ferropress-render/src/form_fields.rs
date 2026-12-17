@@ -150,7 +150,13 @@ pub(crate) fn field(scope: &FormScope<'_>, field: &Field<'_>) -> String {
             let value = scope.values(name).first().map_or("", String::as_str);
             let _ = write!(
                 out,
-                "<textarea class=\"fp-field__input\"{attrs}>{}</textarea>",
+                "<textarea class=\"fp-field__input\"{attrs}>{}{}</textarea>",
+                // A parser drops a newline right after the tag, so one is given up for it.
+                if value.starts_with(['\n', '\r']) {
+                    "\n"
+                } else {
+                    ""
+                },
                 text(value)
             );
         }

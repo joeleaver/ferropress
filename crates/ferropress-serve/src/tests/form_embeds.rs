@@ -10,7 +10,7 @@ use ferropress_core::value::FieldMap;
 
 use super::hook_bridge::change_of;
 use super::*;
-use crate::forms::{FormInput, create_form, save_form, trash_form};
+use crate::forms::{FormInput, create_form, restore_form, save_form, trash_form};
 use crate::{Chrome, WidgetBoard};
 
 fn form_input(submit: &str) -> FormInput {
@@ -184,6 +184,64 @@ async fn saving_a_form_evicts_the_pages_that_embed_it() {
         !page.contains(&marker) && !page.contains("/_fp/forms.js"),
         "a trashed form renders nothing:\n{page}"
     );
+
+    // Restored, they show it again.
+    let restored = restore_form(store.as_ref(), &form.uuid, 4)
+        .await
+        .expect("restore");
+    engine
+        .apply_change(&change_of(ChangeKind::Update, FORM_TYPE, restored.id.0, 12))
+        .await
+        .expect("form change applies");
+    let page = serve(&store, &blobs, &theme, "/join").await;
+    assert_eq!(page.matches(&marker).count(), 2, "{page}");
+}
+
+/// The front page bakes its rows' bodies, forms included: each row's form posts the post's own
+/// address and has ids of its own, even where two posts' embed blocks share a uid; and saving
+/// the form evicts the listing.
+#[tokio::test]
+async fn a_listing_rows_form_has_its_own_ids_and_way_back_and_follows_a_save() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let (store, blobs, theme) = boot(tmp.path());
+    let form = create_form(store.as_ref(), form_input("Subscribe"), 1)
+        .await
+        .expect("create form");
+    let one = seed_holder(&store, "one", embedding_tree(&form.uuid)).await;
+    let two = seed_holder(&store, "two", embedding_tree(&form.uuid)).await;
+    let engine = ServeEngine::new(
+        Arc::clone(&store),
+        Arc::clone(&blobs),
+        Arc::new(NoCustomBlocks),
+    )
+    .with_settings(SettingsHandle::new(SiteSettings::defaults()));
+
+    serve(&store, &blobs, &theme, "/").await;
+    let cached = blobs
+        .get(&cache_key("/"))
+        .await
+        .expect("the cached listing");
+    let listing = String::from_utf8(cached.to_vec()).expect("an envelope is JSON");
+    for (slug, id) in [("one", one), ("two", two)] {
+        let own_id = format!("id=\\\"f-{}-top-email\\\"", id.0);
+        assert_eq!(listing.matches(&own_id).count(), 1, "{own_id}\n{listing}");
+        let from = format!("name=\\\"fp_from\\\" value=\\\"/{slug}\\\"");
+        assert_eq!(listing.matches(&from).count(), 2, "{from}\n{listing}");
+    }
+
+    let mut closed = form_input("Subscribe");
+    closed.status = FormStatus::Closed;
+    let saved = save_form(store.as_ref(), &form.uuid, form.rev, closed, 2)
+        .await
+        .expect("close form");
+    engine
+        .apply_change(&change_of(ChangeKind::Update, FORM_TYPE, saved.id.0, 10))
+        .await
+        .expect("form change applies");
+    assert!(
+        !blobs.exists(&cache_key("/")).await.unwrap(),
+        "the listing showing the form is evicted"
+    );
 }
 
 /// A plugin's config change evicts the pages that embed a form whose body holds that
@@ -229,7 +287,7 @@ async fn a_plugin_change_evicts_pages_embedding_a_form_that_uses_it() {
     );
 }
 
-/// Closing a form re-renders the page that embeds it disabled, with its closed message; on a
+/// A closed form renders disabled, with its closed message; on a
 /// site that curls its text, the form's text is curled with the rest of the body.
 #[tokio::test]
 async fn a_closed_form_renders_disabled_and_its_text_follows_the_typography_setting() {

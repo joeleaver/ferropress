@@ -118,6 +118,10 @@ pub struct Embeds<'a> {
     /// `None` (or a path [`ferropress_core::forms::safe_from_path`] refuses) writes no
     /// `fp_from`.
     pub page_path: Option<&'a str>,
+    /// Goes before an embed block's uid in the ids of its form, to tell this body from the
+    /// others on the same page: uids are unique in one body only, and a listing shows
+    /// several. Empty for a page's own body.
+    pub id_prefix: &'a str,
     /// How the text an author wrote is shown: as typed, or curled as WordPress shows it
     /// ([`texturize`]). Only the text of blocks an author writes in is affected (see
     /// [`blocks`]); the stored tree never is.
@@ -131,6 +135,7 @@ impl Embeds<'static> {
             custom: &NoCustomBlocks,
             forms: &NoForms,
             page_path: None,
+            id_prefix: "",
             typography: Typography::AsTyped,
         }
     }

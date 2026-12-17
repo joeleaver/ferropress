@@ -241,7 +241,6 @@ pub(crate) fn form_result_fallback(settings: &SiteSettings, result: &FormResult)
   [aria-invalid=true] {{ border-color: #A1260D; }}
   .fp-form__submit {{ font: inherit; padding: .5rem 1.25rem; border: 0; border-radius: 4px;
     background: #9A2E11; color: #fff; cursor: pointer; }}
-  .fp-form__status:empty {{ display: none; }}
 </style>
 </head>
 <body>

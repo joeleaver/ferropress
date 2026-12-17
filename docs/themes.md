@@ -876,6 +876,10 @@ twice on a page stays valid HTML):
 - A **closed** form has the class `fp-form--closed`, no `method` or `action`, every control
   `disabled`, its closed message in the status line, and no script. A form in the trash renders
   nothing.
+- `<key>` tells one embed from another, so ids never repeat on a page, in a listing of full
+  posts included. Don't write CSS or scripts against the ids; use the classes and `data-fp-*`.
+- Keep the status line in the page while it is empty (no `display: none` on `:empty`): a screen
+  reader announces a message only in a line it already knew of.
 - The honeypot (`fp-form__hp`, after the form's blocks) hides itself with an inline style;
   don't show it.
 - A form in a listing row (a post shown in full on the front page or an archive) posts the

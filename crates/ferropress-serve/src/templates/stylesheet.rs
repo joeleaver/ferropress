@@ -310,8 +310,8 @@ textarea.fp-field__input { display: block; width: 100%; padding: .55rem .65rem;
   background: var(--minium-deep); color: #fff; cursor: pointer; }
 .fp-form__submit:hover { background: var(--minium); }
 .fp-form__submit:disabled { opacity: .55; cursor: default; }
-.fp-form__status { margin-top: .8rem; color: var(--ink); }
-.fp-form__status:empty { display: none; }
+.fp-form__status { color: var(--ink); }
+.fp-form__status:not(:empty) { margin-top: .8rem; }
 .fp-form--closed .fp-form__status, .fp-form--sent .fp-form__status { font-weight: 600; }
 /* Widget areas — the sidebar rail beside the reading column, and a row above the colophon.
    The theme frames each widget (`.widget` + heading); the body arrives pre-rendered. */
