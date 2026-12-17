@@ -95,13 +95,14 @@
 //! floor that refused only the evicted keys would have to name each of them, which is
 //! what the tombstones it replaces already do.
 
+use std::borrow::Cow;
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use ferropress_core::error::Result as CoreResult;
 use ferropress_core::ports::{BlobKey, BlobStore, CellVersion, CellWrite, PrefixInvalidation};
 
-use crate::CACHE_PREFIX;
 use crate::health::{RegenHealth, Stalls};
+use crate::{CACHE_PREFIX, FORMS_CLOSED_CACHE_PREFIX};
 
 /// How many applied changes the regen loop lets pass between tombstone compactions.
 pub(crate) const COMPACT_EVERY: u64 = 1024;
@@ -145,6 +146,9 @@ pub struct PrerenderCache {
     /// The retried steps of the regen loop and its followers that are stalled
     /// ([`crate::health`]).
     stalls: Stalls,
+    /// This is the cache of a server that shows every form closed
+    /// ([`for_forms_closed`](Self::for_forms_closed)).
+    forms_closed: bool,
 }
 
 /// The cache clock behind a [`PrerenderCache`] and all its clones.
@@ -171,6 +175,27 @@ impl PrerenderCache {
             })),
             published: Arc::new(tokio::sync::watch::Sender::new(CellVersion::ZERO)),
             stalls: Stalls::default(),
+            forms_closed: false,
+        }
+    }
+
+    /// This cache, kept apart from the main one when `forms_closed`: for a server that can't
+    /// take form posts and bakes every form closed. Servers of both kinds may share a blob
+    /// store, and a server changes kind when it is restarted with or without its secret, so
+    /// neither may serve the other's pages. Each kind's regen loop keeps its own cache
+    /// current; one left behind is floored at the head when a server starts on it again.
+    pub(crate) fn for_forms_closed(mut self, forms_closed: bool) -> Self {
+        self.forms_closed = forms_closed;
+        self
+    }
+
+    /// Where `key` (or prefix) is in the blob store. Every access goes through here.
+    fn place<'a>(&self, key: &'a BlobKey) -> Cow<'a, BlobKey> {
+        match key.0.strip_prefix(CACHE_PREFIX) {
+            Some(rest) if self.forms_closed => {
+                Cow::Owned(BlobKey(format!("{FORMS_CLOSED_CACHE_PREFIX}{rest}")))
+            }
+            _ => Cow::Borrowed(key),
         }
     }
 
@@ -264,7 +289,7 @@ impl PrerenderCache {
     /// clock is poisoned: a tombstone can only hide bytes, never bring stale ones back.
     pub async fn evict_now(&self, key: &BlobKey) -> CoreResult<()> {
         self.blobs
-            .put_versioned(key, self.now(), CellWrite::Tombstone)
+            .put_versioned(&self.place(key), self.now(), CellWrite::Tombstone)
             .await
             .map(drop)
     }
@@ -299,7 +324,11 @@ impl PrerenderCache {
     /// The regen loop's write of `key` for commit `commit`.
     pub(crate) async fn write(&self, key: &BlobKey, commit: u64, bytes: Vec<u8>) -> CoreResult<()> {
         self.blobs
-            .put_versioned(key, commit_version(commit), CellWrite::Bytes(bytes))
+            .put_versioned(
+                &self.place(key),
+                commit_version(commit),
+                CellWrite::Bytes(bytes),
+            )
             .await
             .map(drop)
     }
@@ -308,7 +337,11 @@ impl PrerenderCache {
     /// replace.
     pub(crate) async fn evict(&self, key: &BlobKey, commit: u64) -> CoreResult<()> {
         self.blobs
-            .put_versioned(key, commit_version(commit), CellWrite::Tombstone)
+            .put_versioned(
+                &self.place(key),
+                commit_version(commit),
+                CellWrite::Tombstone,
+            )
             .await
             .map(drop)
     }
@@ -318,7 +351,7 @@ impl PrerenderCache {
     pub(crate) async fn evict_prefix(&self, prefix: &BlobKey, commit: u64) -> CoreResult<()> {
         self.blobs
             .invalidate_prefix(
-                prefix,
+                &self.place(prefix),
                 PrefixInvalidation::OlderThan(commit_version(commit)),
             )
             .await
@@ -348,7 +381,7 @@ impl PrerenderCache {
             }
         };
         self.blobs
-            .invalidate_prefix(&BlobKey(CACHE_PREFIX.to_owned()), how)
+            .invalidate_prefix(&self.place(&BlobKey(CACHE_PREFIX.to_owned())), how)
             .await
     }
 
@@ -357,7 +390,7 @@ impl PrerenderCache {
     pub(crate) async fn compact(&self, bound: &mut CompactionBound) -> CoreResult<()> {
         let now = self.now();
         self.blobs
-            .compact_tombstones(&BlobKey(CACHE_PREFIX.to_owned()), bound.0)
+            .compact_tombstones(&self.place(&BlobKey(CACHE_PREFIX.to_owned())), bound.0)
             .await?;
         bound.0 = now;
         Ok(())
@@ -412,7 +445,7 @@ impl RenderTicket {
                 id: 0,
             });
         }
-        self.cache.blobs.get(key).await
+        self.cache.blobs.get(&self.cache.place(key)).await
     }
 
     /// Write a render through to the cache at this ticket's tag. Returns whether it was
@@ -427,7 +460,7 @@ impl RenderTicket {
         };
         self.cache
             .blobs
-            .put_versioned(key, tag, CellWrite::Bytes(bytes))
+            .put_versioned(&self.cache.place(key), tag, CellWrite::Bytes(bytes))
             .await
     }
 

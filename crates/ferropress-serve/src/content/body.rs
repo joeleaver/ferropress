@@ -15,8 +15,8 @@ pub(crate) fn typography(settings: &SiteSettings) -> Typography {
 pub(crate) struct Bake {
     pub(crate) typography: Typography,
     /// Show every form closed: this server can't take their posts
-    /// ([`SiteSettings::forms_unavailable`]). Fixed while the server runs, and a server
-    /// starts with an empty page cache, so no page keeps the other answer.
+    /// ([`SiteSettings::forms_unavailable`]). Fixed while the server runs, and such a
+    /// server has a page cache of its own ([`crate::PrerenderCache`]).
     pub(crate) forms_unavailable: bool,
 }
 

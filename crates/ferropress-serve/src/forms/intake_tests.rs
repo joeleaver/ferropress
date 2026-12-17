@@ -298,3 +298,21 @@ async fn the_form_shown_again_keeps_what_was_typed_and_its_pictures() {
         "{html}"
     );
 }
+
+/// Callers log a store's error, and the store may quote the row it refused.
+#[test]
+fn a_store_error_never_carries_what_the_visitor_typed() {
+    let typed = "ann@example.org";
+    for error in [
+        CoreError::Store(format!("bad row {typed}")),
+        CoreError::Validation(typed.to_owned()),
+        CoreError::TypeMismatch {
+            type_name: FORM_SUBMISSION_TYPE.to_owned(),
+            field: "values".to_owned(),
+            detail: typed.to_owned(),
+        },
+    ] {
+        let shown = super::intake::without_values(error);
+        assert!(!format!("{shown} {shown:?}").contains(typed), "{shown:?}");
+    }
+}

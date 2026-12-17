@@ -169,16 +169,21 @@ pub(super) async fn store_submission(
     })
 }
 
-/// A store's complaint about a row's contents may quote them, and callers log the error:
-/// keep which field it was, drop the detail.
-fn without_values(e: CoreError) -> CoreError {
+/// A store's complaint about a row may quote its contents, and callers log the error: keep
+/// what kind it was and which field, drop any text the store wrote.
+pub(super) fn without_values(e: CoreError) -> CoreError {
     match e {
         CoreError::TypeMismatch {
             type_name, field, ..
         } => CoreError::Store(format!("{type_name}.{field} was refused by the store")),
-        CoreError::Validation(_) => {
+        CoreError::Validation(_) | CoreError::BlockTree(_) => {
             CoreError::Store("the store refused the submission's contents".to_owned())
         }
+        CoreError::Store(_) => CoreError::Store(
+            "the store failed to write the submission (its message is left out, since it \
+             could quote what the visitor typed)"
+                .to_owned(),
+        ),
         other => other,
     }
 }
