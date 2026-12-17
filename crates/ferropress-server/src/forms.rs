@@ -48,7 +48,8 @@ pub fn start_delivery(
 ) -> Option<DeliveryWaker> {
     let Some(key) = signing_key else {
         tracing::warn!(
-            "{} is not set: form actions (webhooks) are not delivered",
+            "{} is not set: forms are shown closed and take no posts, and form actions \
+             (webhooks) are not delivered",
             crate::ADMIN_SECRET_KEY
         );
         return None;

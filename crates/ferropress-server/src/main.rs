@@ -41,7 +41,7 @@ use crate::config::{Cli, Command, ServerConfig, TlsMode};
 use crate::store_select::{seed_on_start, select_store, with_plugin_capabilities};
 use ferropress_blob_localfs::LocalFsBlobStore;
 use ferropress_cert_acme::{AcmeCertSource, AcmeConfig};
-use ferropress_http::{AdminConfig, AppState};
+use ferropress_http::{AdminConfig, AppState, FormIntake};
 use ferropress_plugin_host::PluginHost;
 use ferropress_sched_tokiocron::TokioCronScheduler;
 use ferropress_secrets_env::EnvSecretStore;
@@ -143,11 +143,14 @@ async fn run_server(cfg: ServerConfig) -> Result<()> {
     // (`ServeEngine`), which refreshes it on a `Setting` change — so a settings
     // edit is reflected on the public site with NO page regeneration (global
     // chrome + date formatting are composed live at request time).
-    let settings = SettingsHandle::new(
-        load_site_settings(&store)
-            .await
-            .context("loading site settings")?,
-    );
+    let mut site_settings = load_site_settings(&store)
+        .await
+        .context("loading site settings")?;
+    // Without the server secret a form post can't be checked, so forms are shown closed.
+    // The handle keeps this across every settings change.
+    let admin = select_admin_config(&cfg, secrets.as_ref()).await?;
+    site_settings.forms_unavailable = admin.is_none();
+    let settings = SettingsHandle::new(site_settings);
 
     // Seed the live author directory from the store ONCE at boot. The SAME handle is
     // shared with the HTTP read path (`AppState`) and the regen loop (`ServeEngine`),
@@ -330,7 +333,6 @@ async fn run_server(cfg: ServerConfig) -> Result<()> {
     // which is the safe default (never a weak/guessable key). The SPA bundle is
     // served only if its build dir exists, so the API is usable before the wasm is
     // built.
-    let admin = select_admin_config(&cfg, secrets.as_ref()).await?;
     // Form webhook secrets are sealed under a key derived from the same server secret.
     let form_key = admin.as_ref().map(|a| Arc::clone(&a.signing_key));
     if let Some(admin) = admin {
@@ -368,7 +370,8 @@ async fn run_server(cfg: ServerConfig) -> Result<()> {
     }
     // Forms: deliver submissions to their actions, and delete them when their
     // retention runs out (now, then hourly).
-    forms::start_delivery(&cfg, Arc::clone(&store), form_key.as_deref());
+    let waker = forms::start_delivery(&cfg, Arc::clone(&store), form_key.as_deref());
+    app_state = app_state.with_form_intake(FormIntake::new(cfg.trusted_proxy.clone(), waker));
     forms::start_retention(scheduler.as_ref(), Arc::clone(&store)).await?;
 
     // Scheduled publishing: the admin save arms a one-shot per Scheduled post/page on
