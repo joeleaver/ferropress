@@ -222,6 +222,15 @@ impl Converter<'_, '_> {
     pub(crate) fn divi_page(&mut self, page: &Page) -> Vec<Block> {
         self.divi.seen = true;
         self.divi.markers_misread |= page.misread;
+        if page.tangled {
+            self.issue(Issue::new(
+                Level::Warning,
+                "divi_markers_tangled",
+                "a Divi page's block-editor markers were too tangled to read in full: some of \
+                 the builder's shortcodes inside them were converted as blocks, and may show \
+                 as text",
+            ));
+        }
         let mut out = Vec::new();
         for part in &page.parts {
             match part {

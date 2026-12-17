@@ -835,7 +835,8 @@ does the importer:
 - A body is a Divi page when one of its sections is *the builder's*: the section's opening
   or closing tag stands outside every block. A block is a self-closing marker
   (`<!-- wp:latest-posts /-->`), or an opening marker with its closing one. A marker without
-  its other half makes no block; nor does a pair around a whole section that stands outside
+  its other half makes no block (a paragraph marker never closed shows its section, as in
+  WordPress); nor does a pair around a whole section that stands outside
   the element such a block always saves (a paragraph's `<p>`, a heading's `<h1>`…, a list,
   quote, code, preformatted or verse block's element, before or after it; a group's or
   columns' wrapper, directly inside the markers).
@@ -926,6 +927,7 @@ could not be imported).
 | `divi_module_dropped` | Warning | a [Divi Builder](#divi-builder) module with no Ferropress counterpart (named in the message) → the modules inside it converted, or else its text kept; its own settings lost |
 | `divi_design_dropped` | Note | a Divi body's design settings (colours, fonts, spacing and the like) → dropped, the theme draws the page; reported once per body, the settings' names in the report |
 | `divi_hidden_dropped` | Note | a Divi module hidden on every device → removed (the old site did not show it) |
+| `divi_markers_tangled` | Warning | a [Divi](#divi-builder) page whose left-over block-editor markers chain from section to section further than the importer follows (a bound on hostile input; real pages are far within it) → what the last reading found inside blocks converted as blocks, so some of the builder's shortcodes may show as text |
 | `divi_page_misread` | Note | never reported by this converter: what converter 11 and older did with a Divi page holding block-editor markers (read the markers as blocks, losing its rows, columns and modules), named so a re-run converts those entries again ([Re-running after an upgrade](#re-running-after-an-upgrade)) |
 | `divi_flattened` | Note | never reported by this converter: what converter 7 and older did with a Divi Builder body (removed its shortcodes, kept their text), named so a re-run converts those entries again ([Re-running after an upgrade](#re-running-after-an-upgrade)) |
 | `custom_html_converted` | Note | a Custom HTML block or a Divi Code module → converted to blocks (content holds no raw HTML) |

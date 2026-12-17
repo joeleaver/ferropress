@@ -26,7 +26,10 @@
 //! them is Divi content. The blocks that remain, between sections, are converted as blocks.
 //!
 //! A marker's other half may itself be left over, so the reading is repeated until it
-//! settles, [`ROUNDS`] times at most; each is one pass over the body.
+//! settles, [`ROUNDS`] times at most; each is one pass over the body. A body that has not
+//! settled by then (it takes a marker opened before each section and closed in the next, all
+//! the way along) keeps the blocks the last round found, and the report says so
+//! ([`Page::tangled`]): a bound on hostile input, as [`super::super::MAX_NESTING`] is.
 
 use std::collections::HashMap;
 use std::ops::Range;
@@ -35,7 +38,7 @@ use super::super::gutenberg::{Delimiter, delimiters};
 use super::super::shortcodes::open_tag;
 
 /// How often the markers are read again. Each further round needs a marker before one
-/// section whose other half is inside the next.
+/// section whose other half is inside the next; real pages settle in two.
 const ROUNDS: usize = 8;
 
 /// A Divi page's body.
@@ -44,6 +47,8 @@ pub(crate) struct Page<'s> {
     /// Whether a left-over marker made a block of it, for a converter that read every
     /// marker as a block's.
     pub(crate) misread: bool,
+    /// Whether the markers had not settled after [`ROUNDS`] readings.
+    pub(crate) tangled: bool,
 }
 
 /// A stretch of a Divi page.
@@ -96,7 +101,11 @@ pub(crate) fn page(content: &str) -> Option<Page<'_>> {
         left_over = extents(&tags);
         blocks = self::blocks(content, &marks, &tags, &left_over);
     }
-    Some(split(content, &marks, &blocks, &left_over))
+    let tangled = tags.iter().any(|t| !t.outside && outside(t, &blocks));
+    let last_tag = tags.last().map_or(0, |t| t.open);
+    let mut page = split(content, &marks, &blocks, &left_over, last_tag);
+    page.tangled = tangled;
+    Some(page)
 }
 
 /// Cut a page at its blocks, taking the left-over markers out of the rest.
@@ -105,10 +114,12 @@ fn split<'s>(
     marks: &[Delimiter],
     blocks: &[Range<usize>],
     left_over: &[Range<usize>],
+    last_tag: usize,
 ) -> Page<'s> {
     let mut page = Page {
         parts: Vec::new(),
         misread: false,
+        tangled: false,
     };
     let mut text = String::new();
     let mut pos = 0;
@@ -116,8 +127,10 @@ fn split<'s>(
     for block in blocks.iter().cloned().map(Some).chain([None]) {
         let end = block.as_ref().map_or(content.len(), |b| b.start);
         while let Some(m) = marks.next_if(|m| m.start < end) {
-            // A closing marker between sections always was nothing.
-            page.misread |= !m.closer || within(left_over, m.start);
+            // Read as a block's, a marker between the builder's tags cut its shortcodes
+            // apart, and an opening one took in what follows it, which matters when a
+            // shortcode does. A closing one between sections always was nothing.
+            page.misread |= within(left_over, m.start) || (!m.closer && m.start < last_tag);
             if !m.void {
                 text.push_str(&content[pos..m.start]);
                 pos = m.end;
@@ -152,7 +165,10 @@ fn tags(content: &str, marks: &[Delimiter]) -> Vec<Tags> {
             continue;
         }
         let before = &content[..at];
-        if before.ends_with("[/") {
+        if before.ends_with("[[/") {
+            // An escaped closing tag is text.
+            continue;
+        } else if before.ends_with("[/") {
             let name = &content[at..];
             let len = name
                 .find(|c: char| !(c.is_ascii_alphanumeric() || c == '_' || c == '-'))
@@ -347,6 +363,9 @@ mod tests {
             format!("{A}{P}"),
             format!("{A}{P}{A}"),
             format!("{END_P}{A}{P}"),
+            // A paragraph's opening marker with no closing one is no block: WordPress
+            // expands the section it shows.
+            format!("{P}<p>Start a page with [et_pb_section].</p>"),
             // Around sections, with no `<p>` of a paragraph's own around them.
             format!("{P}\n{A}\n{END_P}"),
             format!("{P}<p>x</p>{A}{END_P}"),
@@ -414,6 +433,8 @@ mod tests {
             format!("<!-- wp:divi/placeholder -->{A}<!-- /wp:divi/placeholder -->"),
             "<!-- wp:acme/box {\"say\":\"[et_pb_section]\"} /-->".to_owned(),
             format!("{P}<p>x</p>{END_P}[[et_pb_section]]"),
+            "<!-- wp:code --><pre>[et_pb_section]</pre><!-- /wp:code -->[[/et_pb_section]]"
+                .to_owned(),
             format!("{P}<p>x</p>{END_P}"),
             A.to_owned(),
         ] {
@@ -440,6 +461,23 @@ mod tests {
     }
 
     #[test]
+    fn a_chain_past_the_bound_is_said_to_be_tangled() {
+        // Markers opened before sections, each closed in a section of its own after them,
+        // the last opened first: each round frees one more.
+        let chain = |k: usize| {
+            format!("{P}<p>[et_pb_section]a[/et_pb_section]").repeat(k)
+                + &format!("[et_pb_section]{END_P}b[/et_pb_section]").repeat(k)
+        };
+        let (short, long) = (chain(ROUNDS - 1), chain(ROUNDS + 2));
+        let short = page(&short).unwrap();
+        assert!(!short.tangled);
+        assert!(short.parts.iter().all(|p| matches!(p, Part::Divi(_))));
+        let long = page(&long).unwrap();
+        assert!(long.tangled);
+        assert!(long.parts.iter().any(|p| matches!(p, Part::Blocks(_))));
+    }
+
+    #[test]
     fn only_a_marker_that_made_a_block_was_misread() {
         let misread = |s: &str| page(s).unwrap().misread;
         assert!(misread(&format!(
@@ -448,5 +486,8 @@ mod tests {
         assert!(misread(&format!("{P}{A}")));
         assert!(!misread(&format!("{A}{P}<p>x</p>{END_P}{A}")));
         assert!(!misread(&format!("{A}{END_P}{A}{P}<p>x</p>{END_P}")));
+        // After the last section, an opening marker took in nothing of the builder's.
+        assert!(!misread(&format!("{A}{P}<p>x</p>")));
+        assert!(misread(&format!("{A}{P}<p>x</p>{A}")));
     }
 }
