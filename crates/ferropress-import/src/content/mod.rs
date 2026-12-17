@@ -38,6 +38,7 @@ mod links;
 mod markup;
 mod media_text;
 mod parse;
+mod picture;
 mod shortcodes;
 mod structure;
 mod styles;
@@ -131,6 +132,9 @@ pub struct Converted {
     pub divi_markers: bool,
     /// Whether a media-and-text block became a layout.
     pub media_text: bool,
+    /// Whether an image shows another picture than a converter before version 13 showed:
+    /// the one the image names, where that converter took its caption's or block's id.
+    pub image_repicked: bool,
 }
 
 /// How deep reusable blocks may nest in one another (one showing itself, directly
@@ -199,6 +203,9 @@ pub(crate) struct Converter<'c, 'a> {
     lost_links: links::LostAttributes,
     /// Whether a media-and-text block became a layout.
     pub(crate) media_text: bool,
+    /// Whether an image shows another picture than a converter before version 13 showed
+    /// ([`picture`]).
+    pub(crate) image_repicked: bool,
     /// Which text came to wear its font size.
     sizes: font_size::worn::Sizes,
 }
@@ -220,6 +227,7 @@ impl<'c, 'a> Converter<'c, 'a> {
             divi: divi::State::default(),
             lost_links: links::LostAttributes::default(),
             media_text: false,
+            image_repicked: false,
             sizes: font_size::worn::Sizes::default(),
         }
     }
@@ -231,6 +239,7 @@ impl<'c, 'a> Converter<'c, 'a> {
             divi: self.divi.seen,
             divi_markers: self.divi.markers_misread,
             media_text: self.media_text,
+            image_repicked: self.image_repicked,
             tree: BlockTree::from_blocks(blocks),
             issues: self.issues,
             uploads: self.uploads,

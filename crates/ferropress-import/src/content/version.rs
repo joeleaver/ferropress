@@ -66,7 +66,18 @@ use super::Converted;
 /// - **12**: a Divi page with block markers left in it (`super::divi::page`) is read as Divi
 ///   content, where version 11 read the markers as blocks and lost the sections around them
 ///   (see [`DIVI_PAGE_MISREAD`]).
-pub const CONVERTER_VERSION: u64 = 12;
+/// - **13**: an image shows the attachment the `<img>` names (its `wp-image-N` class, else
+///   the file its `src` is), where version 12 put a caption's or block's `id` (a
+///   `[caption]`'s, a `wp:image`'s, a media-and-text block's `mediaId`, an old gallery's
+///   `data-id`) first and showed that picture without a word (see [`IMAGE_ID_OVERRIDDEN`]).
+///   A disagreement is reported, as `image_id_mismatch`.
+pub const CONVERTER_VERSION: u64 = 13;
+
+/// What a converter before version 13 did with an image whose caption or block names
+/// another attachment than the image itself: it showed the other one. It never reported
+/// it; [`earlier_codes`] assumes it for a body in which this converter shows another
+/// picture than that converter did, so a re-run converts that entry again.
+pub const IMAGE_ID_OVERRIDDEN: &str = "image_id_overridden";
 
 /// What a converter before version 12 lost of a Divi page with block markers left in it: its
 /// rows, columns and modules. It reported `shortcode_dropped` for some of them, which this
@@ -155,6 +166,8 @@ pub struct Summary {
     pub holds_layout_width: bool,
     /// A paragraph or heading with a font size.
     pub holds_font_size: bool,
+    /// An image showing another picture than a converter before version 13 showed.
+    pub holds_repicked_image: bool,
 }
 
 impl Summary {
@@ -194,6 +207,7 @@ impl Summary {
                     }
                 )
             }),
+            holds_repicked_image: converted.image_repicked,
         }
     }
 }
@@ -203,10 +217,10 @@ impl Summary {
 /// it never reported (a re-run reads those as reported, beside a record's own codes:
 /// [`BUTTON_FLATTENED`], [`TEXT_ALIGN_DROPPED`], [`STYLE_LOST`], [`DIVI_FLATTENED`],
 /// [`LINK_WINDOW_DROPPED`], [`MEDIA_TEXT_FLATTENED`], [`LAYOUT_WIDTH_DROPPED`],
-/// [`FONT_SIZE_LOST`], [`DIVI_PAGE_MISREAD`]). `stored` is the tree that conversion wrote,
-/// when it is still as written (the record's stamp matches): it tells a version-0 record
-/// made by 0.9.0 (already holding layouts) from one made by an older converter. `None`
-/// predicts the most an older converter can have lost.
+/// [`FONT_SIZE_LOST`], [`DIVI_PAGE_MISREAD`], [`IMAGE_ID_OVERRIDDEN`]). `stored` is the tree
+/// that conversion wrote, when it is still as written (the record's stamp matches): it tells
+/// a version-0 record made by 0.9.0 (already holding layouts) from one made by an older
+/// converter. `None` predicts the most an older converter can have lost.
 pub fn earlier_codes(
     version: u64,
     now: &Summary,
@@ -243,6 +257,9 @@ pub fn earlier_codes(
     }
     if version < 12 && now.holds_divi_markers {
         codes.insert(DIVI_PAGE_MISREAD);
+    }
+    if version < 13 && now.holds_repicked_image {
+        codes.insert(IMAGE_ID_OVERRIDDEN);
     }
     codes
 }

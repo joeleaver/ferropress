@@ -185,7 +185,10 @@ entry they made whose body now holds one counts as having reported `font_size_lo
 12 reads a [Divi page with block-editor markers left in it](#divi-builder) as Divi content,
 where converter 11 and older read the markers as blocks and lost the rows, columns and modules
 around them: an entry they made whose body holds such markers counts as having reported
-`divi_page_misread`. For a version-0
+`divi_page_misread`. Converter 13 shows the picture an image names itself where a
+caption or block names another attachment, where converter 12 and older showed the other
+one ([Content conversion](#content-conversion)): an entry they made whose body now shows
+another picture counts as having reported `image_id_overridden`. For a version-0
 record, which kept no codes, what it reported is worked out from what each version
 changed: a body that now holds a layout or a spacer was flattened
 (`layout_flattened`), unless its stored body already holds one (it was imported by
@@ -629,6 +632,15 @@ URL) and handles blocks with no HTML.
   width), gallery (columns; old and 5.9+ formats), embed, details.
 - An image, embed, table or list met inside a paragraph splits the paragraph
   around it.
+- **Which picture an image shows**: the one the `<img>` itself names, as WordPress
+  shows it: its `wp-image-N` class, else the attachment its `src` is a file of (the
+  original or one of its sizes), else the uploads file its `src` names. An id kept
+  beside the image (a `[caption]`'s `id="attachment_N"`, an image block's `id`, a
+  media-and-text block's `mediaId`, an old gallery's `data-id`) is used only when the
+  image names nothing. An author who replaces the picture often leaves that id naming
+  the old one: when the two disagree, the image's own is shown and the disagreement is
+  reported (`image_id_mismatch`, naming both ids, or the id and the uploads file the
+  image's `src` names when no attachment claims that file).
 
 ### Embeds
 
@@ -937,6 +949,8 @@ could not be imported).
 | `external_image` | Warning | an image hosted elsewhere → a link to it (Ferropress shows only its own media; `--fetch-external-images` fetches it instead: [Images from other sites](#images-from-other-sites)) |
 | `external_image_fetched` | Note | an image hosted elsewhere, fetched into the media library (or, in a dry run, that would be) → an image shown from there; its source in the report |
 | `tracking_pixel_dropped` | Note | an image hosted elsewhere declared 1×1 or 0×0 by its `width` and `height` (an affiliate or analytics tracking pixel) → removed, with any link around only it; the text around it stays one paragraph; its source in the report |
+| `image_id_mismatch` | Warning | an image whose `[caption]` `id`, image block `id`, media-and-text `mediaId` or old gallery `data-id` names another attachment than the `<img>` itself (its `wp-image-N` class, else the file its `src` is) (or else the uploads file its `src` names) → the image's own picture, as WordPress showed it; both in the message, the image's `src` in the report |
+| `image_id_overridden` | Note | never reported by this converter: what converter 12 and older did with such an image (showed the picture its caption or block named), named so a re-run converts those entries again ([Re-running after an upgrade](#re-running-after-an-upgrade)) |
 | `media_unresolved` | Warning | an upload or attachment that was not imported → a link to where it was |
 | `link_not_rewritten` | Note | a link to an old-site page that was not imported → left pointing at the old site |
 | `link_target_dropped` | Note | links whose `target` is neither `_blank` nor `_self` (a named window or frame), or an image's link that opened a new window (an image's link has no such setting) → the link kept, opening in the same window; reported once per body, with how many links, the values, and each link in the report |
