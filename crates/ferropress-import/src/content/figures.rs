@@ -1,8 +1,9 @@
 //! Images, figures, tables and media elements (galleries: [`super::galleries`]).
 //!
 //! An image becomes an `Image` block only when its picture is an imported media
-//! item: the attachment named by the block editor's `id` (or the `wp-image-N`
-//! class classic content carries), else the uploads file its `src` names. An image
+//! item: the attachment its `wp-image-N` class names, else the one its `src` is a file
+//! of, else the uploads file its `src` names; a caption's or block's `id` only when the
+//! image names nothing ([`super::picture`]). An image
 //! Ferropress cannot hold — hotlinked from another site, or an upload that was not
 //! imported — becomes a link to where it was, with a report line, rather than
 //! vanishing.
@@ -17,13 +18,13 @@ use super::html::{Flow, sole_image};
 use super::inline::Style;
 use super::{Converter, block};
 use crate::report::{Issue, Level};
-use crate::urls::LinkTarget;
 
 /// What a block's attributes (or a shortcode's) say about an image, over what its
 /// HTML says.
 #[derive(Debug, Default)]
 pub(crate) struct ImageHint {
-    /// The attachment id.
+    /// The attachment id the caption or block records for the image: shown only when the
+    /// `<img>` names no picture of its own ([`super::picture`]).
     pub(crate) id: Option<u64>,
     /// `left`, `right`, `center`, `wide`, `full` (WordPress's `none` is `None`).
     pub(crate) align: Option<String>,
@@ -143,18 +144,7 @@ impl Converter<'_, '_> {
         if let Some(t) = &target {
             self.used(t);
         }
-        let id = hint
-            .id
-            .or_else(|| attachment_id_from_classes(img))
-            .or_else(|| el.attr("data-id").and_then(|v| v.trim().parse().ok()))
-            .filter(|id| self.ctx.attachments.contains_key(id));
-        let token = id
-            .and_then(|id| self.ctx.resolve.media(id))
-            .or_else(|| match &target {
-                Some(LinkTarget::Media { attachment, .. }) => self.ctx.resolve.media(*attachment),
-                Some(LinkTarget::Upload { file }) => self.ctx.resolve.upload(file),
-                _ => None,
-            });
+        let token = self.picture(img, target.as_ref(), hint.id);
         // An image from another site is the media item fetched from it, when the
         // import fetched one.
         let external = (token.is_none() && target.is_none())

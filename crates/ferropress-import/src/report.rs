@@ -201,6 +201,10 @@ pub const FORM_FOUND: &str = "form_found";
 /// it, it is a custom size, or it sits on something with no size of its own.
 pub const FONT_SIZE_DROPPED: &str = "font_size_dropped";
 
+/// The code of an image whose caption or block names another attachment than the image
+/// itself does (`crate::content`'s `picture`).
+pub const IMAGE_ID_MISMATCH: &str = "image_id_mismatch";
+
 /// The code of an external 1×1 (or 0×0) image the converter removed: a tracking pixel.
 pub const TRACKING_PIXEL_DROPPED: &str = "tracking_pixel_dropped";
 
