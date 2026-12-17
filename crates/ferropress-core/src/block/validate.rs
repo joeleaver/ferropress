@@ -18,8 +18,8 @@ use std::collections::HashMap;
 use super::{
     BUTTON_ALIGNMENTS, Block, BlockKind, BlockTree, GALLERY_COLUMNS_RANGE, IMAGE_ALIGNMENTS,
     IMAGE_WIDTH_RANGE, LAYOUT_ALIGN, LAYOUT_CELLS_RANGE, LAYOUT_DEPTH_MAX, LAYOUT_JUSTIFY,
-    LAYOUT_STACK, STYLE_NAME_MAX, STYLED_KINDS, SizeUse, TEXT_ALIGNMENTS, is_style_name,
-    takes_style,
+    LAYOUT_STACK, LAYOUT_WIDTHS, STYLE_NAME_MAX, STYLED_KINDS, SizeUse, TEXT_ALIGNMENTS,
+    is_style_name, takes_style,
 };
 use crate::error::{CoreError, Result};
 
@@ -35,8 +35,8 @@ impl BlockTree {
     /// - a `layout` holds [`LAYOUT_CELLS_RANGE`] blocks, all of them `cell`s; its
     ///   `gap` and `row_gap` parse as [`SizeUse::Gap`], `justify` is one of
     ///   [`LAYOUT_JUSTIFY`], `align` one of [`LAYOUT_ALIGN`], `stack` one of
-    ///   [`LAYOUT_STACK`]; and it sits inside at most `LAYOUT_DEPTH_MAX - 1` other
-    ///   layouts;
+    ///   [`LAYOUT_STACK`], `width` one of [`LAYOUT_WIDTHS`]; and it sits inside at most
+    ///   `LAYOUT_DEPTH_MAX - 1` other layouts;
     /// - a `cell` is a layout's child, its sizes parse as [`SizeUse::Track`] and its
     ///   `align` is one of [`LAYOUT_ALIGN`];
     /// - a `spacer`'s `height` parses as [`SizeUse::Height`], and it has no children;
@@ -272,6 +272,7 @@ impl Block {
                 align,
                 wrap: _,
                 stack,
+                width,
             } => {
                 const W: &str = "layout";
                 if within.layouts + 1 > LAYOUT_DEPTH_MAX {
@@ -307,6 +308,9 @@ impl Block {
                 }
                 if let Some(stack) = stack {
                     one_of(path, W, "stack", stack, &LAYOUT_STACK)?;
+                }
+                if let Some(width) = width {
+                    one_of(path, W, "width", width, &LAYOUT_WIDTHS)?;
                 }
                 for (i, child) in self.children.iter().enumerate() {
                     child.validate(
@@ -435,6 +439,7 @@ impl BlockKind {
             align: None,
             wrap: false,
             stack: None,
+            width: None,
         }
     }
 

@@ -377,6 +377,7 @@ impl Converter<'_, '_> {
                 align,
                 wrap: false,
                 stack: None,
+                width: None,
             },
             cells,
         );

@@ -223,6 +223,7 @@ mod import_forms;
 mod import_hardening;
 /// The Import API: uploads, jobs, only Administrators may start and see them.
 mod import_jobs;
+mod import_media_text;
 /// WordPress page templates on import: mapped to the theme's own, or reported.
 mod import_page_templates;
 /// The posts page an import is told: set through the Settings service, or reported.

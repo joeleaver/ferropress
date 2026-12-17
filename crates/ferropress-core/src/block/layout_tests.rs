@@ -170,6 +170,7 @@ fn layout_options_are_checked_against_their_lists_and_grammar() {
             justify,
             align,
             stack,
+            width,
             ..
         } = k
         {
@@ -178,6 +179,7 @@ fn layout_options_are_checked_against_their_lists_and_grammar() {
             *justify = Some("space-between".into());
             *align = Some("stretch".into());
             *stack = Some("medium".into());
+            *width = Some("full".into());
         }
     })
     .unwrap();
@@ -187,6 +189,7 @@ fn layout_options_are_checked_against_their_lists_and_grammar() {
         ("justify", "left", "justify \"left\" is not one of"),
         ("align", "baseline", "align \"baseline\" is not one of"),
         ("stack", "always", "stack \"always\" is not one of"),
+        ("width", "900px", "width \"900px\" is not one of"),
     ] {
         let err = with(&|k| {
             if let BlockKind::Layout {
@@ -195,6 +198,7 @@ fn layout_options_are_checked_against_their_lists_and_grammar() {
                 justify,
                 align,
                 stack,
+                width,
                 ..
             } = k
             {
@@ -203,6 +207,7 @@ fn layout_options_are_checked_against_their_lists_and_grammar() {
                     "row_gap" => row_gap,
                     "justify" => justify,
                     "align" => align,
+                    "width" => width,
                     _ => stack,
                 };
                 *slot = Some(value.into());

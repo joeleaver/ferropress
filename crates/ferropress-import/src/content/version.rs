@@ -55,12 +55,27 @@ use super::Converted;
 ///   only their text, and reported each `shortcode_dropped` (see [`DIVI_FLATTENED`]).
 /// - **9**: a link in text that opens a new window (`target="_blank"`) keeps it, where
 ///   version 8 dropped it without a word (see [`LINK_WINDOW_DROPPED`]).
-pub const CONVERTER_VERSION: u64 = 9;
+/// - **10**: a media-and-text block becomes a layout of two cells, where version 9
+///   flattened it (`layout_flattened`, see [`MEDIA_TEXT_FLATTENED`]); and a layout keeps
+///   the wide or full width its block had, where version 9 dropped it without a word (see
+///   [`LAYOUT_WIDTH_DROPPED`]).
+pub const CONVERTER_VERSION: u64 = 10;
 
 /// What a converter before version 9 lost when it dropped a text link's new window. It
 /// never reported it; [`earlier_codes`] assumes it for a body this converter keeps such a
 /// link in, so a re-run converts that entry again.
 pub const LINK_WINDOW_DROPPED: &str = "link_window_dropped";
+
+/// What a converter before version 10 lost of a media-and-text block: its arrangement. It
+/// reported `layout_flattened`, which this converter still reports for another block in
+/// the same body, so that code can't tell; [`earlier_codes`] assumes this one for a body
+/// this converter makes a layout of such a block in, so a re-run converts it again.
+pub const MEDIA_TEXT_FLATTENED: &str = "media_text_flattened";
+
+/// What a converter before version 10 lost when it dropped a wide or full layout's width.
+/// It never reported it; [`earlier_codes`] assumes it for a body this converter keeps
+/// such a width in, so a re-run converts that entry again.
+pub const LAYOUT_WIDTH_DROPPED: &str = "layout_width_dropped";
 
 /// What a converter before version 8 lost of a Divi Builder body: its sections, rows,
 /// columns and modules, each removed (`shortcode_dropped`) and only their text kept. It
@@ -113,6 +128,10 @@ pub struct Summary {
     pub holds_divi: bool,
     /// A link in text that opens a new window.
     pub holds_window_link: bool,
+    /// A media-and-text block, made a layout.
+    pub holds_media_text: bool,
+    /// A layout wider than the text.
+    pub holds_layout_width: bool,
 }
 
 impl Summary {
@@ -135,6 +154,10 @@ impl Summary {
             holds_window_link: holds(&converted.tree.blocks, &|k| {
                 text_runs(k).iter().any(|r| r.new_window)
             }),
+            holds_media_text: converted.media_text,
+            holds_layout_width: holds(&converted.tree.blocks, &|k| {
+                matches!(k, BlockKind::Layout { width: Some(_), .. })
+            }),
         }
     }
 }
@@ -143,10 +166,10 @@ impl Summary {
 /// `now`, as far as is known from what each version changed, together with the losses
 /// it never reported (a re-run reads those as reported, beside a record's own codes:
 /// [`BUTTON_FLATTENED`], [`TEXT_ALIGN_DROPPED`], [`STYLE_LOST`], [`DIVI_FLATTENED`],
-/// [`LINK_WINDOW_DROPPED`]). `stored` is the tree that
-/// conversion wrote, when it is still as written (the record's stamp matches): it tells
-/// a version-0 record made by 0.9.0 (already holding layouts) from one made by an older
-/// converter. `None` predicts the most an older converter can have lost.
+/// [`LINK_WINDOW_DROPPED`], [`MEDIA_TEXT_FLATTENED`], [`LAYOUT_WIDTH_DROPPED`]). `stored`
+/// is the tree that conversion wrote, when it is still as written (the record's stamp
+/// matches): it tells a version-0 record made by 0.9.0 (already holding layouts) from one
+/// made by an older converter. `None` predicts the most an older converter can have lost.
 pub fn earlier_codes(
     version: u64,
     now: &Summary,
@@ -171,6 +194,12 @@ pub fn earlier_codes(
     }
     if version < 9 && now.holds_window_link {
         codes.insert(LINK_WINDOW_DROPPED);
+    }
+    if version < 10 && now.holds_media_text {
+        codes.insert(MEDIA_TEXT_FLATTENED);
+    }
+    if version < 10 && now.holds_layout_width {
+        codes.insert(LAYOUT_WIDTH_DROPPED);
     }
     codes
 }

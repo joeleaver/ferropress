@@ -71,6 +71,7 @@ fn layout() -> Block {
             align: Some("start".to_owned()),
             wrap: true,
             stack: Some("medium".to_owned()),
+            width: Some("wide".to_owned()),
         },
         vec![
             cell(

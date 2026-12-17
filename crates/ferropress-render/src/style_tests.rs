@@ -59,6 +59,7 @@ fn each_kind_that_takes_a_style_wears_it_as_a_class() {
             align: None,
             wrap: false,
             stack: None,
+            width: None,
         },
         Some("band"),
         vec![

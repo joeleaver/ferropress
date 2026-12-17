@@ -179,6 +179,7 @@ fn alignment_and_layout_options_take_only_their_lists() {
     let l = edit_layout(&l, LayoutEdit::Align(Some("center".into()))).unwrap();
     let l = edit_layout(&l, LayoutEdit::Wrap(true)).unwrap();
     let l = edit_layout(&l, LayoutEdit::Stack("medium".into())).unwrap();
+    let l = edit_layout(&l, LayoutEdit::Width(Some("wide".into()))).unwrap();
     let l = edit_layout(&l, LayoutEdit::Gap("0".into())).unwrap();
     let l = edit_layout(&l, LayoutEdit::RowGap("1.5rem".into())).unwrap();
     valid(&l);
@@ -189,6 +190,7 @@ fn alignment_and_layout_options_take_only_their_lists() {
         align,
         wrap,
         stack,
+        width,
     } = &l.kind
     else {
         panic!()
@@ -199,6 +201,10 @@ fn alignment_and_layout_options_take_only_their_lists() {
     assert_eq!(align.as_deref(), Some("center"));
     assert!(*wrap);
     assert_eq!(stack.as_deref(), Some("medium"));
+    assert_eq!(width.as_deref(), Some("wide"));
+    let column = edit_layout(&l, LayoutEdit::Width(Some(String::new()))).unwrap();
+    assert!(matches!(column.kind, BlockKind::Layout { width: None, .. }));
+    assert!(edit_layout(&l, LayoutEdit::Width(Some("huge".into()))).is_err());
     // The default stacking is kept as unset; `None` and "" clear a choice.
     let narrow = edit_layout(&l, LayoutEdit::Stack("narrow".into())).unwrap();
     assert!(matches!(narrow.kind, BlockKind::Layout { stack: None, .. }));

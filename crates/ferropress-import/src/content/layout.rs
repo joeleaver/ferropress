@@ -4,7 +4,8 @@
 //!
 //! Each column becomes a cell holding the column's blocks, its `width` the cell's
 //! size; `verticalAlignment` becomes the layout's or the cell's `align`, and
-//! `isStackedOnMobile: false` a layout that never stacks. A row's blocks each
+//! `isStackedOnMobile: false` a layout that never stacks; a wide or full `align` is the
+//! layout's `width`. A row's blocks each
 //! become a cell, sized by their own flex setting (`auto` when they have none).
 //! What still can't be represented flattens as before (`layout_flattened`): more
 //! columns than a layout holds, layouts nested deeper than core allows. A setting
@@ -12,7 +13,9 @@
 //! drops alone (`layout_setting_dropped`) and the layout stays. Issues raised by a
 //! column's content say which column they came from.
 
-use ferropress_core::{Block, BlockKind, LAYOUT_CELLS_RANGE, LAYOUT_DEPTH_MAX, SizeUse};
+use ferropress_core::{
+    Block, BlockKind, LAYOUT_CELLS_RANGE, LAYOUT_DEPTH_MAX, LAYOUT_WIDTHS, SizeUse,
+};
 use serde_json::Value;
 
 use super::gutenberg::{GBlock, Inner};
@@ -28,17 +31,18 @@ const SPACER_DEFAULT_HEIGHT: &str = "100px";
 
 /// A layout's own settings, before its cells.
 #[derive(Default)]
-struct Settings {
-    gap: Option<String>,
-    row_gap: Option<String>,
-    justify: Option<String>,
-    align: Option<String>,
-    wrap: bool,
-    stack: Option<String>,
+pub(super) struct Settings {
+    pub(super) gap: Option<String>,
+    pub(super) row_gap: Option<String>,
+    pub(super) justify: Option<String>,
+    pub(super) align: Option<String>,
+    pub(super) wrap: bool,
+    pub(super) stack: Option<String>,
+    pub(super) width: Option<String>,
 }
 
 impl Settings {
-    fn into_kind(self) -> BlockKind {
+    pub(super) fn into_kind(self) -> BlockKind {
         BlockKind::Layout {
             gap: self.gap,
             row_gap: self.row_gap,
@@ -46,6 +50,7 @@ impl Settings {
             align: self.align,
             wrap: self.wrap,
             stack: self.stack,
+            width: self.width,
         }
     }
 }
@@ -64,6 +69,7 @@ impl Converter<'_, '_> {
         }
         let mut settings = Settings {
             align: vertical_alignment(b).map(str::to_owned),
+            width: self.layout_width(b),
             ..Settings::default()
         };
         self.gaps(b, &mut settings);
@@ -120,6 +126,7 @@ impl Converter<'_, '_> {
             ),
             wrap: setting("flexWrap") != Some("nowrap"),
             stack: Some("never".to_owned()),
+            width: self.layout_width(b),
             ..Settings::default()
         };
         self.gaps(b, &mut settings);
@@ -164,15 +171,16 @@ impl Converter<'_, '_> {
         {
             return false;
         }
+        let settings = Settings {
+            width: self.layout_width(b),
+            ..Settings::default()
+        };
         let content = self.inside("a group", |conv| {
             let mut content = Vec::new();
             conv.walk_pieces(b, &mut content);
             content
         });
-        let mut layout = block_with(
-            Settings::default().into_kind(),
-            vec![cell(None, None, content)],
-        );
+        let mut layout = block_with(settings.into_kind(), vec![cell(None, None, content)]);
         // The same style, now that a layout wears it, with whatever of the look it
         // doesn't keep (a block style the theme lacks) reported.
         layout.style = self.block_style(b, "layout");
@@ -228,7 +236,7 @@ impl Converter<'_, '_> {
     }
 
     /// Keep a layout block's content but not its arrangement.
-    fn flatten(&mut self, b: &GBlock, why: &str, out: &mut Vec<Block>) {
+    pub(super) fn flatten(&mut self, b: &GBlock, why: &str, out: &mut Vec<Block>) {
         self.issue(
             Issue::new(
                 Level::Note,
@@ -273,6 +281,14 @@ impl Converter<'_, '_> {
             }
         }
         content
+    }
+
+    /// The width past the text column a block's `align` gives its layout. Only a layout in
+    /// the text itself has one: inside another, WordPress keeps it to its column.
+    pub(super) fn layout_width(&self, b: &GBlock) -> Option<String> {
+        b.attr_str("align")
+            .filter(|a| self.layouts == 0 && LAYOUT_WIDTHS.contains(a))
+            .map(str::to_owned)
     }
 
     /// The `blockGap` spacing setting: one gap, or `left` across and `top` between rows.
@@ -388,7 +404,7 @@ impl Converter<'_, '_> {
             .ok()
     }
 
-    fn setting_dropped(&mut self, b: &GBlock, message: String) {
+    pub(super) fn setting_dropped(&mut self, b: &GBlock, message: String) {
         self.issue(
             Issue::new(Level::Note, "layout_setting_dropped", message).with_detail(b.opener()),
         );
@@ -413,7 +429,7 @@ pub(super) fn cell(
 }
 
 /// A block's `verticalAlignment` as a layout or cell `align`.
-fn vertical_alignment(b: &GBlock) -> Option<&'static str> {
+pub(super) fn vertical_alignment(b: &GBlock) -> Option<&'static str> {
     match b.attr_str("verticalAlignment")? {
         "top" => Some("start"),
         "center" => Some("center"),
@@ -426,7 +442,7 @@ fn vertical_alignment(b: &GBlock) -> Option<&'static str> {
 /// `raw` as a size for `use_`, its number rounded to the grammar's four decimal
 /// places first (older editors saved widths like `33.333333333%`). The result is
 /// the normalised form core stores.
-fn size(raw: &str, use_: SizeUse) -> Result<String, String> {
+pub(super) fn size(raw: &str, use_: SizeUse) -> Result<String, String> {
     let lower = raw.trim().to_ascii_lowercase();
     let split = lower
         .find(|c: char| !(c.is_ascii_digit() || c == '.'))

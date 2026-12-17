@@ -345,6 +345,7 @@ fn a_theme_style_rides_with_each_figure_through_the_editor() {
             align: None,
             wrap: false,
             stack: None,
+            width: None,
         },
         vec![
             styled(blk(BlockKind::cell(), vec![para("One")]), "card"),

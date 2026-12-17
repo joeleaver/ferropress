@@ -1,0 +1,141 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!-- A synthetic WordPress export (WXR 1.2) for the importer's media-and-text blocks and
+     font sizes, written for these tests: an invented portfolio at folio.example.org whose
+     front page is two media-and-text blocks as WordPress 6.0 saved them (one 15% wide and
+     wide-aligned by its class alone, one at the default half), their paragraphs at the
+     "medium" font size; a second page with the block's other settings (a right-hand,
+     cropped, linked picture; a video that never stacks); and the pictures they show. -->
+<rss version="2.0"
+	xmlns:excerpt="http://wordpress.org/export/1.2/excerpt/"
+	xmlns:content="http://purl.org/rss/1.0/modules/content/"
+	xmlns:wfw="http://wellformedweb.org/CommentAPI/"
+	xmlns:dc="http://purl.org/dc/elements/1.1/"
+	xmlns:wp="http://wordpress.org/export/1.2/"
+>
+<channel>
+	<title>Folio Example</title>
+	<link>https://folio.example.org</link>
+	<description>An invented portfolio</description>
+	<pubDate>Wed, 16 Dec 2026 12:00:00 +0000</pubDate>
+	<language>en-US</language>
+	<wp:wxr_version>1.2</wp:wxr_version>
+	<wp:base_site_url>https://folio.example.org</wp:base_site_url>
+	<wp:base_blog_url>https://folio.example.org</wp:base_blog_url>
+
+	<wp:author><wp:author_id>1</wp:author_id><wp:author_login><![CDATA[ada]]></wp:author_login><wp:author_email><![CDATA[ada@folio.example.org]]></wp:author_email><wp:author_display_name><![CDATA[Ada Example]]></wp:author_display_name><wp:author_first_name><![CDATA[Ada]]></wp:author_first_name><wp:author_last_name><![CDATA[Example]]></wp:author_last_name></wp:author>
+
+	<item>
+		<title><![CDATA[Welcome]]></title>
+		<link>https://folio.example.org/</link>
+		<dc:creator><![CDATA[ada]]></dc:creator>
+		<guid isPermaLink="false">https://folio.example.org/?page_id=301</guid>
+		<content:encoded><![CDATA[<!-- wp:media-text {"mediaId":310,"mediaLink":"https://folio.example.org/welcome/badge/","mediaType":"image","mediaWidth":15,"verticalAlignment":"center"} -->
+<div class="wp-block-media-text alignwide is-stacked-on-mobile is-vertically-aligned-center" style="grid-template-columns:15% auto"><figure class="wp-block-media-text__media"><img src="https://folio.example.org/wp-content/uploads/2026/11/badge.png" alt="A round badge" class="wp-image-310 size-full"/></figure><div class="wp-block-media-text__content"><!-- wp:paragraph {"fontSize":"medium"} -->
+<p class="has-medium-font-size">I design signs, badges and wayfinding for small museums.</p>
+<!-- /wp:paragraph -->
+
+<!-- wp:paragraph {"fontSize":"medium"} -->
+<p class="has-medium-font-size">This is some of the work I am proud of.</p>
+<!-- /wp:paragraph --></div></div>
+<!-- /wp:media-text -->
+
+<!-- wp:media-text {"align":"none","mediaId":311,"mediaLink":"https://folio.example.org/welcome/gate/","mediaType":"image"} -->
+<div class="wp-block-media-text is-stacked-on-mobile"><figure class="wp-block-media-text__media"><img src="https://folio.example.org/wp-content/uploads/2026/11/gate.png" alt="A painted gate" class="wp-image-311 size-full"/></figure><div class="wp-block-media-text__content"><!-- wp:heading -->
+<h2>The garden gate</h2>
+<!-- /wp:heading -->
+
+<!-- wp:paragraph {"fontSize":"medium"} -->
+<p class="has-medium-font-size">A gate for a walled garden, painted by hand over two weeks, with the opening hours worked into the ironwork.</p>
+<!-- /wp:paragraph --></div></div>
+<!-- /wp:media-text -->]]></content:encoded>
+		<excerpt:encoded><![CDATA[]]></excerpt:encoded>
+		<wp:post_id>301</wp:post_id>
+		<wp:post_date><![CDATA[2026-11-20 09:00:00]]></wp:post_date>
+		<wp:post_date_gmt><![CDATA[2026-11-20 09:00:00]]></wp:post_date_gmt>
+		<wp:comment_status><![CDATA[closed]]></wp:comment_status>
+		<wp:post_name><![CDATA[welcome]]></wp:post_name>
+		<wp:status><![CDATA[publish]]></wp:status>
+		<wp:post_parent>0</wp:post_parent>
+		<wp:menu_order>0</wp:menu_order>
+		<wp:post_type><![CDATA[page]]></wp:post_type>
+		<wp:post_password><![CDATA[]]></wp:post_password>
+		<wp:is_sticky>0</wp:is_sticky>
+	</item>
+
+	<item>
+		<title><![CDATA[More work]]></title>
+		<link>https://folio.example.org/more-work/</link>
+		<dc:creator><![CDATA[ada]]></dc:creator>
+		<guid isPermaLink="false">https://folio.example.org/?page_id=302</guid>
+		<content:encoded><![CDATA[<!-- wp:media-text {"align":"full","mediaPosition":"right","mediaId":311,"mediaLink":"https://folio.example.org/welcome/gate/","linkDestination":"custom","mediaType":"image","mediaWidth":62.5,"verticalAlignment":"top","imageFill":true} -->
+<div class="wp-block-media-text alignfull has-media-on-the-right is-stacked-on-mobile is-vertically-aligned-top is-image-fill" style="grid-template-columns:auto 62.5%"><div class="wp-block-media-text__content"><!-- wp:paragraph -->
+<p>The gate again, on the other side.</p>
+<!-- /wp:paragraph --></div><figure class="wp-block-media-text__media"><a href="https://folio.example.org/more-work/" target="_blank" rel="noopener"><img src="https://folio.example.org/wp-content/uploads/2026/11/gate.png" alt="A painted gate" class="wp-image-311 size-full"/></a></figure></div>
+<!-- /wp:media-text -->
+
+<!-- wp:media-text {"align":"none","mediaId":312,"mediaType":"video","isStackedOnMobile":false,"verticalAlignment":"bottom"} -->
+<div class="wp-block-media-text is-vertically-aligned-bottom"><figure class="wp-block-media-text__media"><video controls src="https://folio.example.org/wp-content/uploads/2026/11/press.mp4"></video></figure><div class="wp-block-media-text__content"><!-- wp:paragraph -->
+<p>The press at work.</p>
+<!-- /wp:paragraph --></div></div>
+<!-- /wp:media-text -->]]></content:encoded>
+		<excerpt:encoded><![CDATA[]]></excerpt:encoded>
+		<wp:post_id>302</wp:post_id>
+		<wp:post_date><![CDATA[2026-11-20 09:00:00]]></wp:post_date>
+		<wp:post_date_gmt><![CDATA[2026-11-20 09:00:00]]></wp:post_date_gmt>
+		<wp:comment_status><![CDATA[closed]]></wp:comment_status>
+		<wp:post_name><![CDATA[more-work]]></wp:post_name>
+		<wp:status><![CDATA[publish]]></wp:status>
+		<wp:post_parent>0</wp:post_parent>
+		<wp:menu_order>0</wp:menu_order>
+		<wp:post_type><![CDATA[page]]></wp:post_type>
+		<wp:post_password><![CDATA[]]></wp:post_password>
+		<wp:is_sticky>0</wp:is_sticky>
+	</item>
+
+	<item>
+		<title><![CDATA[badge]]></title>
+		<link>https://folio.example.org/welcome/badge/</link>
+		<dc:creator><![CDATA[ada]]></dc:creator>
+		<guid isPermaLink="false">https://folio.example.org/?page_id=310</guid>
+		<content:encoded><![CDATA[]]></content:encoded>
+		<excerpt:encoded><![CDATA[]]></excerpt:encoded>
+		<wp:post_id>310</wp:post_id>
+		<wp:post_date><![CDATA[2026-11-20 09:00:00]]></wp:post_date>
+		<wp:post_date_gmt><![CDATA[2026-11-20 09:00:00]]></wp:post_date_gmt>
+		<wp:comment_status><![CDATA[closed]]></wp:comment_status>
+		<wp:post_name><![CDATA[badge]]></wp:post_name>
+		<wp:status><![CDATA[inherit]]></wp:status>
+		<wp:post_parent>301</wp:post_parent>
+		<wp:menu_order>0</wp:menu_order>
+		<wp:post_type><![CDATA[attachment]]></wp:post_type>
+		<wp:post_password><![CDATA[]]></wp:post_password>
+		<wp:is_sticky>0</wp:is_sticky>
+		<wp:attachment_url><![CDATA[https://folio.example.org/wp-content/uploads/2026/11/badge.png]]></wp:attachment_url>
+		<wp:postmeta><wp:meta_key><![CDATA[_wp_attached_file]]></wp:meta_key><wp:meta_value><![CDATA[2026/11/badge.png]]></wp:meta_value></wp:postmeta>
+		<wp:postmeta><wp:meta_key><![CDATA[_wp_attachment_image_alt]]></wp:meta_key><wp:meta_value><![CDATA[A round badge]]></wp:meta_value></wp:postmeta>
+	</item>
+
+	<item>
+		<title><![CDATA[gate]]></title>
+		<link>https://folio.example.org/welcome/gate/</link>
+		<dc:creator><![CDATA[ada]]></dc:creator>
+		<guid isPermaLink="false">https://folio.example.org/?page_id=311</guid>
+		<content:encoded><![CDATA[]]></content:encoded>
+		<excerpt:encoded><![CDATA[]]></excerpt:encoded>
+		<wp:post_id>311</wp:post_id>
+		<wp:post_date><![CDATA[2026-11-20 09:00:00]]></wp:post_date>
+		<wp:post_date_gmt><![CDATA[2026-11-20 09:00:00]]></wp:post_date_gmt>
+		<wp:comment_status><![CDATA[closed]]></wp:comment_status>
+		<wp:post_name><![CDATA[gate]]></wp:post_name>
+		<wp:status><![CDATA[inherit]]></wp:status>
+		<wp:post_parent>301</wp:post_parent>
+		<wp:menu_order>0</wp:menu_order>
+		<wp:post_type><![CDATA[attachment]]></wp:post_type>
+		<wp:post_password><![CDATA[]]></wp:post_password>
+		<wp:is_sticky>0</wp:is_sticky>
+		<wp:attachment_url><![CDATA[https://folio.example.org/wp-content/uploads/2026/11/gate.png]]></wp:attachment_url>
+		<wp:postmeta><wp:meta_key><![CDATA[_wp_attached_file]]></wp:meta_key><wp:meta_value><![CDATA[2026/11/gate.png]]></wp:meta_value></wp:postmeta>
+		<wp:postmeta><wp:meta_key><![CDATA[_wp_attachment_image_alt]]></wp:meta_key><wp:meta_value><![CDATA[A painted gate]]></wp:meta_value></wp:postmeta>
+	</item>
+</channel>
+</rss>

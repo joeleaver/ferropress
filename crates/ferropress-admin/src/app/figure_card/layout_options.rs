@@ -1,8 +1,8 @@
 //! The layout's own settings, under its card when opened: the gap and row gap,
-//! how the cells spread and align along the row, whether they wrap, and where
-//! they stack. And the size field the cell panel shares: a text field in the
-//! size grammar that says what is wrong while the author types and keeps the
-//! size when it loses focus (or on Enter), with quick picks beside it.
+//! how the cells spread and align along the row, whether they wrap, where they
+//! stack, and how wide the layout is. And the size field the cell panel shares: a
+//! text field in the size grammar that says what is wrong while the author types and
+//! keeps the size when it loses focus (or on Enter), with quick picks beside it.
 
 use std::rc::Rc;
 
@@ -12,7 +12,7 @@ use rinch::prelude::*;
 
 use super::layout::Edit;
 use super::layout_model::{
-    ALIGN_CHOICES, JUSTIFY_CHOICES, LayoutView, STACK_CHOICES, size_problem,
+    ALIGN_CHOICES, JUSTIFY_CHOICES, LayoutView, STACK_CHOICES, WIDTH_CHOICES, size_problem,
 };
 use super::style_menu::{BlockStyles, Placing, SetStyle, style_menu};
 
@@ -186,7 +186,13 @@ pub(super) fn options_panel(
         "Same as gap",
         true,
     );
-    let (s1, s2, s3, s4) = (send.clone(), send.clone(), send.clone(), send.clone());
+    let (s1, s2, s3, s4, s5) = (
+        send.clone(),
+        send.clone(),
+        send.clone(),
+        send.clone(),
+        send.clone(),
+    );
     let justify = choice_select(
         __scope,
         "Spread cells",
@@ -211,6 +217,14 @@ pub(super) fn options_panel(
         move |v| s3(LayoutEdit::Stack(v)),
         read_only,
     );
+    let width = choice_select(
+        __scope,
+        "Layout width",
+        &WIDTH_CHOICES,
+        move || lv.get().width,
+        move |v| s5(LayoutEdit::Width(Some(v))),
+        read_only,
+    );
     let theme_style = Memo::new(move || lv.get().theme_style);
     let set_style: SetStyle = {
         let s = send.clone();
@@ -224,6 +238,7 @@ pub(super) fn options_panel(
                 {justify}
                 {align}
                 {stack}
+                {width}
                 {style_menu(__scope, Placing::Field, "layout", styles, read_only, theme_style, set_style)}
                 label { class: "lyfield lyfield--check",
                     input { r#type: "checkbox",

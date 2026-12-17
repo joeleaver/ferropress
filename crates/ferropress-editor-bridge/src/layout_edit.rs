@@ -15,7 +15,7 @@
 use ferropress_core::block::{Block, BlockKind, BlockTree};
 use ferropress_core::{
     LAYOUT_ALIGN, LAYOUT_CELLS_RANGE, LAYOUT_DEPTH_MAX, LAYOUT_JUSTIFY, LAYOUT_STACK,
-    LAYOUT_STACK_DEFAULT, SizeUse,
+    LAYOUT_STACK_DEFAULT, LAYOUT_WIDTHS, SizeUse,
 };
 
 use crate::from_doc::new_block;
@@ -198,6 +198,8 @@ pub enum LayoutEdit {
     /// One of [`LAYOUT_STACK`]; the default ([`LAYOUT_STACK_DEFAULT`]) is kept
     /// as unset.
     Stack(String),
+    /// One of [`LAYOUT_WIDTHS`], or `None` for the text's own width.
+    Width(Option<String>),
 }
 
 /// `block` (a layout) with `edit` made; `Err` says why it can't be kept.
@@ -210,6 +212,7 @@ pub fn edit_layout(block: &Block, edit: LayoutEdit) -> Result<Block, String> {
         align,
         wrap,
         stack,
+        width,
     } = &mut block.kind
     else {
         return Err("this figure isn't a layout".to_owned());
@@ -224,6 +227,7 @@ pub fn edit_layout(block: &Block, edit: LayoutEdit) -> Result<Block, String> {
             *stack = listed(&LAYOUT_STACK, Some(choice), "stacking")?
                 .filter(|s| s != LAYOUT_STACK_DEFAULT);
         }
+        LayoutEdit::Width(choice) => *width = listed(&LAYOUT_WIDTHS, choice, "width")?,
         LayoutEdit::AddCell { after } => add_cell(&mut block.children, after.as_deref())?,
         LayoutEdit::RemoveCell(uid) => {
             let i = cell_index(&block.children, &uid)?;

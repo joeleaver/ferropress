@@ -341,6 +341,7 @@ impl Converter<'_, '_> {
             align: Some("center".to_owned()),
             wrap: true,
             stack: Some("never".to_owned()),
+            width: None,
         };
         vec![block_with(layout, cells)]
     }

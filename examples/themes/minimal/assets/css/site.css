@@ -107,6 +107,10 @@ h1 { font-size: clamp(1.9rem, 4vw, 2.6rem); line-height: 1.15; margin: 0 0 0.5re
 .fp-layout[data-align="start"] { align-items: flex-start; }
 .fp-layout[data-align="center"] { align-items: center; }
 .fp-layout[data-align="end"] { align-items: flex-end; }
+/* A layout wider than the text, into the space beside it. Not where a sidebar stands there,
+   and never narrower than the text. */
+.layout:not(:has(.sidebar)) .body > .fp-layout[data-width="wide"] { width: max(100%, min(54rem, 100vw - 8rem)); }
+.layout:not(:has(.sidebar)) .body > .fp-layout[data-width="full"] { width: max(100%, min(64rem, 100vw - 8rem)); }
 .fp-cell {
   --fp-cell-flex: 1 1 0%;
   --fp-cell-flex-medium: var(--fp-cell-flex);

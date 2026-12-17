@@ -68,6 +68,7 @@ fn every_option_becomes_its_hook() {
         align: Some("center".into()),
         wrap: true,
         stack: Some("never".into()),
+        width: Some("full".into()),
     };
     let sized = block(
         BlockKind::Cell {
@@ -82,7 +83,7 @@ fn every_option_becomes_its_hook() {
     assert_eq!(
         out,
         "<div class=\"fp-layout\" data-stack=\"never\" data-justify=\"space-between\" \
-         data-align=\"center\" data-wrap style=\"--fp-gap:2rem;--fp-row-gap:0px\">\
+         data-align=\"center\" data-wrap data-width=\"full\" style=\"--fp-gap:2rem;--fp-row-gap:0px\">\
          <div class=\"fp-cell\" data-size=\"33.33%\" data-size-medium=\"50%\" \
          data-size-narrow=\"100%\" data-align=\"end\" \
          style=\"--fp-cell-flex:0 1 calc(33.33% - 0.6667 * var(--fp-gap));\
@@ -133,6 +134,7 @@ fn stored_values_never_reach_the_page_unparsed() {
         align: Some("middle".into()),
         wrap: false,
         stack: Some("<b>".into()),
+        width: Some("wide\" onclick=\"x".into()),
     };
     let bad_cell = block(
         BlockKind::Cell {

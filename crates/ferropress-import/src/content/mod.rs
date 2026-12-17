@@ -34,6 +34,7 @@ mod inline;
 mod layout;
 mod links;
 mod markup;
+mod media_text;
 mod parse;
 mod shortcodes;
 mod structure;
@@ -122,6 +123,8 @@ pub struct Converted {
     pub external_images: Vec<String>,
     /// Whether the body was (or held) Divi Builder content.
     pub divi: bool,
+    /// Whether a media-and-text block became a layout.
+    pub media_text: bool,
 }
 
 /// How deep reusable blocks may nest in one another (one showing itself, directly
@@ -188,6 +191,8 @@ pub(crate) struct Converter<'c, 'a> {
     pub(crate) divi: divi::State,
     /// What the body's links lost of their `target` and `rel`.
     lost_links: links::LostAttributes,
+    /// Whether a media-and-text block became a layout.
+    pub(crate) media_text: bool,
 }
 
 impl<'c, 'a> Converter<'c, 'a> {
@@ -206,6 +211,7 @@ impl<'c, 'a> Converter<'c, 'a> {
             builder_shortcodes: true,
             divi: divi::State::default(),
             lost_links: links::LostAttributes::default(),
+            media_text: false,
         }
     }
 
@@ -214,6 +220,7 @@ impl<'c, 'a> Converter<'c, 'a> {
         self.link_report();
         Converted {
             divi: self.divi.seen,
+            media_text: self.media_text,
             tree: BlockTree::from_blocks(blocks),
             issues: self.issues,
             uploads: self.uploads,

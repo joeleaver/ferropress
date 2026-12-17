@@ -249,6 +249,14 @@ main { padding: 2.4rem 0 3rem; }
 .fp-layout[data-align="start"] { align-items: flex-start; }
 .fp-layout[data-align="center"] { align-items: center; }
 .fp-layout[data-align="end"] { align-items: flex-end; }
+/* A layout wider than the text, centred on it (beside a sidebar there is no room to take). */
+.gauge:not(.gauge--rail) .proof-body > .fp-layout[data-width] {
+  --fp-layout-width: max(100%, min(60rem, 100vw - 3rem));
+  width: var(--fp-layout-width); margin-left: calc(50% - var(--fp-layout-width) / 2);
+}
+.gauge:not(.gauge--rail) .proof-body > .fp-layout[data-width="full"] {
+  --fp-layout-width: max(100%, 100vw - 3rem);
+}
 .fp-cell {
   --fp-cell-flex: 1 1 0%;
   --fp-cell-flex-medium: var(--fp-cell-flex);
