@@ -506,7 +506,7 @@ window is `<a href="…" target="_blank" rel="noopener">`; any other is `<a href
 | Spacer | `<div class="fp-spacer" aria-hidden="true" style="--fp-spacer-height:40px"></div>`: empty space. A spacer's `height` is required, so the `style` is always there for a valid tree. |
 | Button | `<div class="fp-button-wrap fp-button-center"><a class="fp-button" href="/contact">Book a call</a></div>`: a link drawn as a button. `fp-button-*` is one of `left`, `center`, `right`, or absent for the theme's default (the start of the line). A button that opens a new window adds `target="_blank" rel="noopener"` to its `<a>`. Buttons side by side are a layout of `auto` cells, one button each. |
 | Text alignment | `<p class="fp-text-center">`, `<h3 class="fp-text-justify">`: a paragraph or heading the author aligned. `fp-text-*` is one of `left`, `center`, `right`, `justify`; with no class, the theme decides. (`fp-text-*`, not `fp-align-*`, which places images.) |
-| Font size | `<p class="fp-size-large">`, `<h2 class="fp-text-center fp-size-x-large">`: a paragraph or heading the author gave a [font size](#font-sizes) (new in the release after 0.12.0). With no class, the theme decides. |
+| Font size | `<p class="fp-size-large">`, `<h2 class="fp-text-center fp-size-x-large">`: a paragraph or heading the author gave a [font size](#font-sizes) (new in 0.13.0). With no class, the theme decides. |
 | Line break | `<br>` inside a paragraph, heading, quote or caption. |
 | Block style | `<div class="fp-cell fp-style-card">`, `<div class="fp-button-wrap fp-style-outline">`: a layout, cell, image, gallery or button the author gave a [block style](#block-styles). The class is on the block's outermost element. |
 | Embed | `<div class="fp-embed" data-provider="youtube">` holding a link to the embedded page (`<a href rel="noopener">`, its URL as the text). A Kindle Instant Preview card is its frame instead: `<div class="fp-embed fp-embed-frame" data-provider="kindle">` holding an `<iframe width="336" height="550" style="max-width:100%;border:0" sandbox="allow-scripts allow-same-origin allow-popups" loading="lazy" title="Kindle Instant Preview">` of `https://read.amazon.com/kp/card?asin=…`. Any embed whose URL is such a card shows this way, whatever provider it was saved with (`data-provider` is then `kindle`). |
@@ -634,7 +634,7 @@ pass unchanged.
 
 ### Font sizes
 
-New in the release after 0.12.0. A font size is a named text size, such as `large`, that the
+New in 0.13.0. A font size is a named text size, such as `large`, that the
 theme declares and draws. The author picks one for a paragraph or heading in the editor's
 **Size** menu (or over MCP), and the content stores only its name.
 
@@ -742,7 +742,7 @@ the reference CSS below. In the theme-editing gate, an edit to a stored theme th
 them is not blocked by it (the finding is inherited from the live revision), but a new theme
 imported without them is refused.
 
-**Changed in the release after 0.12.0:** `data-width` is new. A theme without a rule for it shows
+**Changed in 0.13.0:** `data-width` is new. A theme without a rule for it shows
 such a layout as wide as the text, as before; the contract check doesn't ask for one.
 
 | Hook | On | Values | Absent means |

@@ -314,6 +314,34 @@ so this upgrade, like every one, can't be rolled back.
   the theme's alignment. To style them, start from the example theme's rules
   ("The body's markup" in [`docs/themes.md`](themes.md)).
 
+**Changed in 0.13.0:** the store schema grows (see [`docs/remote-store.md`](remote-store.md)),
+so this upgrade, like every one, can't be rolled back.
+
+- **Three back-relations on `Media`.** The embedded store adds them when it opens. A remote
+  server needs them added before this build connects.
+- **Imported sites show curled quotes and dashes**, as WordPress does. Starting this version on a
+  site imported from WordPress turns on **Settings › Formatting › Typography**, unless the
+  setting was already stored. Stored content stays as typed, and turning the setting off shows
+  it that way again. Sites made in Ferropress keep it off
+  ([`docs/design/typography.md`](design/typography.md)).
+- **WordPress ID links redirect.** On an imported site, `/?p=`, `/?page_id=` and
+  `/?attachment_id=` go to the imported item without a re-import. `/?cat=` needs the import run
+  again on a site imported by 0.12.0 or older. A CDN in front must keep the query string in its
+  cache key for `/` ([`docs/import.md`](import.md), *ID links*).
+- **Analytics** ([`docs/analytics.md`](analytics.md)): an owner can add Google Analytics 4 in
+  the settings. It is off until they do, and an import never turns it on.
+- **Re-running an import converts more.** The importer now carries over media-and-text blocks,
+  wide and full-width layouts, links that open in a new window, and font sizes the site's theme
+  declares. Its converter version is now 11, so a re-run converts again the entries an older
+  one carried over less well, and leaves alone the ones edited since
+  ([`docs/import.md`](import.md), *Re-running after an upgrade*).
+- **Pages render again.** Pages cached before the upgrade are rendered once more on their next
+  request or regeneration.
+- **Themes need no change.** A theme can declare font sizes (`[[font_sizes]]` in `theme.toml`;
+  [Font sizes](themes.md#font-sizes)), and the contract check's new step applies only to a theme
+  that declares some. A theme without a rule for `data-width` shows a wide layout as wide as the
+  text.
+
 ## Pointing the server at the archive's directories
 
 The defaults for these settings are paths inside a source checkout

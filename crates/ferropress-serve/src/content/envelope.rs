@@ -12,7 +12,7 @@ use super::*;
 ///   browsers laid those images out 150 px tall. Its envelopes have no `body_format`.
 /// * 2 (0.12.0): a Kindle Instant Preview card's embed is its frame,
 ///   where it was a link to the card's URL.
-/// * 3 (the release after 0.12.0): a body is baked with the site's typography setting (quotes and dashes
+/// * 3 (0.13.0): a body is baked with the site's typography setting (quotes and dashes
 ///   curled, or as typed), and a feed item records its body format too.
 pub(crate) const BODY_FORMAT: u32 = 3;
 
