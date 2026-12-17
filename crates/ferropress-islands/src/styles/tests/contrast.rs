@@ -90,6 +90,7 @@ const TEXT: &[&[Element]] = &[
     &[ISLAND, THREAD, COMMENT, REPLY, HEAD, &[".fp-time"]],
     &[ISLAND, THREAD, COMMENT, REPLY, &[".fp-body"]],
     &[ISLAND, &[".fp-confirm"]],
+    &[ISLAND, &[".fp-closed"]],
     &[ISLAND, &[".fp-confirm"], &[".fp-confirm strong"]],
     &[ISLAND, FORM, &[".fp-form-title"]],
     &[ISLAND, FORM, ROW, FIELD, &["label", ".fp-field label"]],
