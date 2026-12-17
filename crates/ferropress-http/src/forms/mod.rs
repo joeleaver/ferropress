@@ -113,7 +113,7 @@ pub(crate) async fn submit(State(state): State<AppState>, req: Request) -> Respo
         .and_then(safe_from_path)
         // An earlier answer to this form: a page that can't be gone back to.
         .filter(|path| !path.starts_with(FORM_ENDPOINT_PREFIX));
-    let mut answers = Answers {
+    let answers = Answers {
         state: &state,
         path,
         format,
@@ -149,27 +149,32 @@ pub(crate) async fn submit(State(state): State<AppState>, req: Request) -> Respo
     let ip = client::client_ip(peer, headers, &state.forms.trusted_proxies);
     let client = client_hash(key, ip);
     let limits = Limits::of(form.settings.antispam.rate);
-    if let Err(seconds) = state.forms.limiter.take(form.id, client, limits) {
-        let mut response = answers
-            .say(
-                StatusCode::TOO_MANY_REQUESTS,
-                FormResultStatus::Limited,
-                "You've sent this form several times. Please try again shortly.",
-            )
-            .await;
-        response
-            .headers_mut()
-            .insert(header::RETRY_AFTER, HeaderValue::from(seconds));
-        return response;
-    }
+    let taken = match state.forms.limiter.take(form.id, client, limits) {
+        Ok(taken) => taken,
+        Err(seconds) => return limited(&answers, seconds).await,
+    };
 
     // 4. A form post, no larger than any form needs.
     let posted = match read(headers, body).await {
         Ok(posted) => posted,
         Err((code, message)) => return answers.say(code, FormResultStatus::Refused, message).await,
     };
+    // The body may have been slow to arrive: what it is checked against, and whether it is
+    // taken at all, is the form as it is now.
+    let form = match find(&state, path, "").await {
+        Ok(Some(form)) => form,
+        Ok(None) => return answer::not_found(&state, path, format).await,
+        Err(e) => return failed(&state, format, "reading the form", &e),
+    };
     let from = posted.first(FROM_KEY).and_then(safe_from_path);
-    answers.back = from.or(referrer).unwrap_or("/");
+    let answers = Answers {
+        title: &form.title,
+        back: from.or(referrer).unwrap_or("/"),
+        ..answers
+    };
+    if form.status == FormStatus::Closed {
+        return closed(&answers, &form).await;
+    }
 
     // 5 to 8. What it says, and storing it.
     let now = state.clock.now_millis();
@@ -184,7 +189,7 @@ pub(crate) async fn submit(State(state): State<AppState>, req: Request) -> Respo
             sent(&answers, &form)
         }
         Ok(Intake::Invalid(errors)) => {
-            state.forms.limiter.give_back(form.id, client);
+            state.forms.limiter.give_back(taken);
             let changed = posted
                 .first(VERSION_KEY)
                 .is_some_and(|v| v != form.definition_version.to_string());
@@ -196,6 +201,7 @@ pub(crate) async fn submit(State(state): State<AppState>, req: Request) -> Respo
             };
             invalid(&answers, &form, &posted, from, &message, errors).await
         }
+        // Not given back, unlike a mistake in a field: guessing at a challenge is limited.
         Ok(Intake::ChallengeFailed) => {
             invalid(
                 &answers,
@@ -318,6 +324,20 @@ async fn read(headers: &HeaderMap, body: Body) -> Result<PostedForm, (StatusCode
         PostedError::TooManyKeys => TOO_LARGE,
         PostedError::NotUtf8 => UNREADABLE,
     })
+}
+
+async fn limited(answers: &Answers<'_>, seconds: u64) -> Response {
+    let mut response = answers
+        .say(
+            StatusCode::TOO_MANY_REQUESTS,
+            FormResultStatus::Limited,
+            "You've sent this form several times. Please try again shortly.",
+        )
+        .await;
+    response
+        .headers_mut()
+        .insert(header::RETRY_AFTER, HeaderValue::from(seconds));
+    response
 }
 
 async fn closed(answers: &Answers<'_>, form: &FormRecord) -> Response {

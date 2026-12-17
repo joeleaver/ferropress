@@ -42,6 +42,25 @@ impl Limits {
             form_per_minute: rate.form_per_minute,
         }
     }
+
+    /// What a post of `form` by `client` counts against, with each one's limits a minute and
+    /// an hour. Everyone together has no hourly limit: one that can't be reached.
+    fn due(self, form: ObjectId, client: ClientHash) -> impl Iterator<Item = (Key, u32, u32)> {
+        let one = ((form, Some(client)), self.per_minute, self.per_hour);
+        let all = self
+            .form_per_minute
+            .map(|per_minute| ((form, None), per_minute, u32::MAX));
+        std::iter::once(one).chain(all)
+    }
+}
+
+/// A post that was counted, for [`RateLimiter::give_back`].
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(super) struct Taken {
+    form: ObjectId,
+    client: ClientHash,
+    limits: Limits,
+    at: u64,
 }
 
 /// Who a bucket counts: one client on one form, or everyone on it.
@@ -106,18 +125,34 @@ impl RateLimiter {
         form: ObjectId,
         client: ClientHash,
         limits: Limits,
-    ) -> Result<(), u64> {
+    ) -> Result<Taken, u64> {
         self.take_at(form, client, limits, self.now())
     }
 
     /// Give back a post [`take`](Self::take) counted: it was answered invalid, and a
     /// visitor correcting a mistake is never limited.
-    pub(super) fn give_back(&self, form: ObjectId, client: ClientHash) {
+    pub(super) fn give_back(&self, taken: Taken) {
+        self.give_back_at(taken, self.now());
+    }
+
+    /// What has refilled since the post was counted came back by itself, so only the rest is
+    /// given: holding posts open and failing them later must not add to the allowance.
+    fn give_back_at(&self, taken: Taken, now: u64) {
         let mut used = self.used.lock();
-        for key in [(form, Some(client)), (form, None)] {
+        for (key, per_minute, per_hour) in taken.limits.due(taken.form, taken.client) {
             if let Some(used) = used.get_mut(&key) {
-                used.minute = (used.minute - 1.0).max(0.0);
-                used.hour = (used.hour - 1.0).max(0.0);
+                let one = Used {
+                    minute: 1.0,
+                    hour: 1.0,
+                    at: taken.at,
+                };
+                let left = one.aged(per_minute, per_hour, now);
+                let aged = used.aged(per_minute, per_hour, now);
+                *used = Used {
+                    minute: (aged.minute - left.minute).max(0.0),
+                    hour: (aged.hour - left.hour).max(0.0),
+                    at: now,
+                };
             }
         }
     }
@@ -132,16 +167,11 @@ impl RateLimiter {
         client: ClientHash,
         limits: Limits,
         now: u64,
-    ) -> Result<(), u64> {
+    ) -> Result<Taken, u64> {
         let mut used = self.used.lock();
-        let mut due = vec![((form, Some(client)), limits.per_minute, limits.per_hour)];
-        if let Some(per_minute) = limits.form_per_minute {
-            // No hourly limit for everyone together: one that can't be reached.
-            due.push(((form, None), per_minute, u32::MAX));
-        }
-        let mut next = Vec::with_capacity(due.len());
+        let mut next = Vec::with_capacity(2);
         let mut wait = 0.0_f64;
-        for (key, per_minute, per_hour) in due {
+        for (key, per_minute, per_hour) in limits.due(form, client) {
             let current = used.get(&key).copied().unwrap_or(Used {
                 minute: 0.0,
                 hour: 0.0,
@@ -169,7 +199,12 @@ impl RateLimiter {
                 },
             );
         }
-        Ok(())
+        Ok(Taken {
+            form,
+            client,
+            limits,
+            at: now,
+        })
     }
 }
 
@@ -231,12 +266,12 @@ mod tests {
         let limiter = RateLimiter::default();
         let take = |now| limiter.take_at(FORM, client(1), limits(10, 1_000, None), now);
         for _ in 0..10 {
-            assert_eq!(take(0), Ok(()));
+            assert!(take(0).is_ok());
         }
         // A tenth of a minute per post, and asking again doesn't push it back.
         assert_eq!(take(0), Err(6));
         assert_eq!(take(1_000), Err(5));
-        assert_eq!(take(6_000), Ok(()));
+        assert!(take(6_000).is_ok());
         assert_eq!(take(6_000), Err(6));
     }
 
@@ -261,20 +296,20 @@ mod tests {
     fn clients_and_forms_are_counted_apart() {
         let limiter = RateLimiter::default();
         let one = limits(1, 60, None);
-        assert_eq!(limiter.take_at(FORM, client(1), one, 0), Ok(()));
+        assert!(limiter.take_at(FORM, client(1), one, 0).is_ok());
         assert!(limiter.take_at(FORM, client(1), one, 0).is_err());
-        assert_eq!(limiter.take_at(FORM, client(2), one, 0), Ok(()));
-        assert_eq!(limiter.take_at(ObjectId(2), client(1), one, 0), Ok(()));
+        assert!(limiter.take_at(FORM, client(2), one, 0).is_ok());
+        assert!(limiter.take_at(ObjectId(2), client(1), one, 0).is_ok());
     }
 
     #[test]
     fn a_forms_own_total_counts_everyone() {
         let limiter = RateLimiter::default();
         let total = limits(10, 60, Some(2));
-        assert_eq!(limiter.take_at(FORM, client(1), total, 0), Ok(()));
-        assert_eq!(limiter.take_at(FORM, client(2), total, 0), Ok(()));
+        assert!(limiter.take_at(FORM, client(1), total, 0).is_ok());
+        assert!(limiter.take_at(FORM, client(2), total, 0).is_ok());
         assert_eq!(limiter.take_at(FORM, client(3), total, 0), Err(30));
-        assert_eq!(limiter.take_at(FORM, client(3), total, MINUTE), Ok(()));
+        assert!(limiter.take_at(FORM, client(3), total, MINUTE).is_ok());
     }
 
     #[test]
@@ -282,9 +317,26 @@ mod tests {
         let limiter = RateLimiter::default();
         let one = limits(1, 1, Some(1));
         for _ in 0..20 {
-            assert_eq!(limiter.take_at(FORM, client(1), one, 0), Ok(()));
-            limiter.give_back(FORM, client(1));
+            let taken = limiter.take_at(FORM, client(1), one, 0).expect("allowed");
+            limiter.give_back_at(taken, 0);
         }
+    }
+
+    /// Ten posts held open for a minute have refilled by then: failing them afterwards
+    /// doesn't buy ten more.
+    #[test]
+    fn a_post_given_back_late_gives_only_what_has_not_refilled() {
+        let limiter = RateLimiter::default();
+        let ten = limits(10, 1_000, None);
+        let take = |now| limiter.take_at(FORM, client(1), ten, now);
+        let held: Vec<_> = (0..10).map(|_| take(0).expect("allowed")).collect();
+        for _ in 0..10 {
+            take(MINUTE).expect("refilled");
+        }
+        for taken in held {
+            limiter.give_back_at(taken, MINUTE);
+        }
+        assert!(take(MINUTE).is_err());
     }
 
     #[test]

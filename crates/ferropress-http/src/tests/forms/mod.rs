@@ -1,5 +1,6 @@
 //! The public form endpoint, through the router: the two kinds of answer here, and in
-//! [`checks`] what each check refuses, storing nothing. The checks' own rules are tested where they live (`crate::forms`, `ferropress_serve::forms::intake`,
+//! [`checks`] what each check refuses, storing nothing. The checks' own rules are tested
+//! where they live (`crate::forms`, `ferropress_serve::forms::intake`,
 //! `ferropress_core::forms`).
 
 use std::net::SocketAddr;

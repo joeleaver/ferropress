@@ -108,6 +108,37 @@ async fn an_endless_body_is_cut_off() {
     assert!(read.load(std::sync::atomic::Ordering::Relaxed) <= 18);
 }
 
+/// A post whose body arrives slowly is held to the form as it is once it has arrived.
+#[tokio::test]
+async fn a_form_closed_or_trashed_while_the_body_arrives_takes_nothing() {
+    let site = Site::new();
+    for (trashed, code) in [(false, StatusCode::CONFLICT), (true, StatusCode::NOT_FOUND)] {
+        let form = site.form(FormSettings::default()).await;
+        let (store, uuid, rev) = (Arc::clone(&site.store), form.uuid.clone(), form.rev);
+        let body = tokio_stream::StreamExt::then(tokio_stream::once(()), move |()| {
+            let (store, uuid) = (Arc::clone(&store), uuid.clone());
+            async move {
+                if trashed {
+                    trash_form(store.as_ref(), &uuid, 2).await.unwrap();
+                } else {
+                    let mut closing = input(FormSettings::default());
+                    closing.status = FormStatus::Closed;
+                    save_form(store.as_ref(), &uuid, rev, closing, 2)
+                        .await
+                        .unwrap();
+                }
+                Ok::<_, std::io::Error>("email=a%40b.co")
+            }
+        });
+        let (parts, _) = request(&form.uuid, "", &[]).into_parts();
+        let response = site
+            .send(Request::from_parts(parts, Body::from_stream(body)))
+            .await;
+        assert_eq!(response.status(), code);
+    }
+    assert!(site.submissions().await.is_empty());
+}
+
 /// A stream that never ends, each item made by `next`.
 fn endless(
     mut next: impl FnMut() -> String + Unpin,
