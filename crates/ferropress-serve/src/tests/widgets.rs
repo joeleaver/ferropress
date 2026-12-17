@@ -266,6 +266,41 @@ async fn an_untitled_post_is_linked_as_no_title() {
     );
 }
 
+/// The Tag Cloud sizes tags between 0.8em and 1.8em by use; when every tag has the same
+/// count, all take the smallest size.
+#[tokio::test]
+async fn tag_cloud_sizes_equal_counts_smallest() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let (store, _blobs, _theme) = boot(tmp.path());
+    let one = seed_titled_post(&store, "one", "One", Status::Published).await;
+    let two = seed_titled_post(&store, "two", "Two", Status::Published).await;
+    let rust = seed_term(&store, "tag", "rust", "Rust").await;
+    let wasm = seed_term_beside(&store, rust, "wasm", "Wasm").await;
+    link_term(&store, one, rust).await;
+    link_term(&store, two, wasm).await;
+    seed_widget(&store, "sidebar", 0, "tag_cloud", "", serde_json::json!({})).await;
+
+    let size = |html: &str, name: &str| {
+        let at = html
+            .find(&format!(">{name}</a>"))
+            .unwrap_or_else(|| panic!("{name} is in the cloud: {html}"));
+        let tag = &html[html[..at].rfind("<a ").expect("its link")..at];
+        let start = tag.find("font-size:").expect("a size") + "font-size:".len();
+        tag[start..tag[start..].find('"').expect("closing quote") + start].to_owned()
+    };
+    let board = load_widget_board(&store).await.expect("board loads");
+    let html = &only(&board, "sidebar").html;
+    assert_eq!(size(html, "Rust"), "0.80em", "{html}");
+    assert_eq!(size(html, "Wasm"), "0.80em", "{html}");
+
+    // Wasm on both posts now: the range spreads from smallest to largest.
+    link_term(&store, one, wasm).await;
+    let board = load_widget_board(&store).await.expect("board loads");
+    let html = &only(&board, "sidebar").html;
+    assert_eq!(size(html, "Rust"), "0.80em", "{html}");
+    assert_eq!(size(html, "Wasm"), "1.80em", "{html}");
+}
+
 /// "Top level only" lists root categories alone, each shown and counted by what its archive
 /// lists (its own posts and its subcategories', each post once); the default lists every
 /// category with posts directly in it.

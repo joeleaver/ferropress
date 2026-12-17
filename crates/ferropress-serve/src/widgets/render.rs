@@ -284,7 +284,8 @@ pub(crate) fn categories(config: &WidgetConfig, sources: &Sources) -> Option<Str
     (!items.is_empty()).then(|| wrap("ul", "categories", "fp-widget-list", &items))
 }
 
-/// The `max_tags` most-used tags, shown alphabetically, each sized by its use count.
+/// The `max_tags` most-used tags, shown alphabetically, each sized by its use count between
+/// [`CLOUD_MIN_EM`] and [`CLOUD_MAX_EM`]; when every tag has the same count, all are the smallest.
 pub(crate) fn tag_cloud(config: &WidgetConfig, sources: &Sources) -> Option<String> {
     let max_tags = cfg_count(config, "max_tags", 45, 5, 100);
     let mut tags: Vec<(&str, String, usize)> = term_links(sources, TAG_TAXONOMY).collect();
@@ -299,10 +300,11 @@ pub(crate) fn tag_cloud(config: &WidgetConfig, sources: &Sources) -> Option<Stri
     let items: String = tags
         .iter()
         .map(|(name, href, count)| {
+            // Equal counts all take the smallest size, as WordPress sizes them.
             let scale = if hi > lo {
                 (*count - lo) as f64 / (hi - lo) as f64
             } else {
-                0.5
+                0.0
             };
             let em = CLOUD_MIN_EM + scale * (CLOUD_MAX_EM - CLOUD_MIN_EM);
             let noun = if *count == 1 { "post" } else { "posts" };
