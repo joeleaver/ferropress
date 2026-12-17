@@ -14,7 +14,6 @@ use scraper::{ElementRef, Html};
 use serde_json::Value;
 
 use super::figures::{ImageHint, ImageOutcome};
-use super::font_size::saved_html;
 use super::galleries::columns_from_classes;
 use super::gutenberg::{GBlock, Inner};
 use super::html::{Flow, Look, Mode};
@@ -66,7 +65,8 @@ impl Converter<'_, '_> {
             // Divi wraps its builder's shortcodes in a placeholder block when the block
             // editor is on.
             "core/freeform" | "core/shortcode" | "divi/placeholder" => {
-                out.extend(self.classic(&b.html()))
+                let html = self.html_of(b);
+                out.extend(self.classic(&html))
             }
             "core/html" => {
                 self.issue(Issue::new(
@@ -74,14 +74,16 @@ impl Converter<'_, '_> {
                     "custom_html_converted",
                     "a Custom HTML block was converted to blocks (Ferropress content holds no raw HTML)",
                 ));
-                self.html_into(&b.html(), out);
+                let html = self.html_of(b);
+                self.html_into(&html, out);
             }
             "core/paragraph" | "core/heading" => {
                 let look = Look {
                     align: text_align::of_block(b),
                     size: self.block_size(b),
                 };
-                self.html_into_looking(&b.html(), look, out);
+                let html = self.html_of(b);
+                self.html_into_looking(&html, look, out);
             }
             n if HTML_BLOCKS.contains(&n) => self.whole_block(b, out),
             "core/image" => out.extend(self.image_block(b)),
@@ -89,7 +91,8 @@ impl Converter<'_, '_> {
             "core/embed" => self.embed_block(b, out),
             n if n.starts_with("core-embed/") => self.embed_block(b, out),
             "core/video" | "core/audio" => {
-                let read = self.read_html(&b.html(), |conv, doc| conv.media_block(b, doc));
+                let html = self.html_of(b);
+                let read = self.read_html(&html, |conv, doc| conv.media_block(b, doc));
                 out.extend(read.unwrap_or_else(|text| text));
             }
             "core/more" => self.issue(Issue::new(
@@ -155,7 +158,15 @@ impl Converter<'_, '_> {
             align: None,
             size: self.block_size(b),
         };
-        self.html_into_looking(&saved_html(b), look, out);
+        let html = self.html_of(b);
+        self.html_into_looking(&html, look, out);
+    }
+
+    /// The HTML `b` saved, exactly as it saved it, to convert the block from: the sizes of
+    /// the blocks inside it that the HTML doesn't have are reported.
+    pub(super) fn html_of(&mut self, b: &GBlock) -> String {
+        self.sizes_inside(b);
+        b.html()
     }
 
     /// A container's pieces in order: its own HTML (a cover's background image) and its
@@ -217,7 +228,8 @@ impl Converter<'_, '_> {
     /// `core/image`: the picture, its caption and link from the HTML; its
     /// attachment, alignment and width from the attributes.
     fn image_block(&mut self, b: &GBlock) -> Vec<Block> {
-        self.read_html(&b.html(), |conv, doc| conv.image_in(b, doc))
+        let html = self.html_of(b);
+        self.read_html(&html, |conv, doc| conv.image_in(b, doc))
             .unwrap_or_else(|text| {
                 self.look_not_kept(b, "image");
                 text
@@ -291,6 +303,7 @@ impl Converter<'_, '_> {
             .and_then(|c| u8::try_from(c).ok())
             .filter(|c| *c > 0);
         if let Parsed::Text(text) = self.parse_html(&b.html()) {
+            self.sizes_inside(b);
             self.look_not_kept(b, "gallery");
             return out.extend(text);
         }
@@ -361,7 +374,8 @@ impl Converter<'_, '_> {
 
     /// `core/embed` (and the older `core-embed/youtube` and so on).
     fn embed_block(&mut self, b: &GBlock, out: &mut Vec<Block>) {
-        let read = self.read_html(&b.html(), |conv, doc| conv.embed_in(b, doc));
+        let html = self.html_of(b);
+        let read = self.read_html(&html, |conv, doc| conv.embed_in(b, doc));
         out.extend(read.unwrap_or_else(|text| text));
     }
 

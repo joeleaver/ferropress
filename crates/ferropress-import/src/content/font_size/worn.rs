@@ -25,7 +25,7 @@ use super::super::gutenberg::GBlock;
 use super::super::html::{DROPPED, Flow, is_inline};
 use super::super::shortcodes::{HAS_WORDS, SHORTCODE_TAG};
 use super::super::{Converter, block, bound, plain_text};
-use super::{SIZE_ATTR, Written, plain};
+use super::{Written, plain};
 use crate::report::{FONT_SIZE_DROPPED, Issue, Level};
 
 /// A theme's size that the text in hand is under, for the block it becomes.
@@ -178,7 +178,7 @@ struct Place {
 /// An element's start tag, for a report line.
 fn opener(el: ElementRef) -> String {
     let mut tag = format!("<{}", el.value().name());
-    for (key, value) in el.value().attrs().filter(|(key, _)| *key != SIZE_ATTR) {
+    for (key, value) in el.value().attrs() {
         tag.push_str(&format!(" {key}=\"{value}\""));
     }
     tag.push('>');
@@ -492,9 +492,49 @@ impl Converter<'_, '_> {
         plain_text(html)
     }
 
-    /// Report that some text does not wear `size`, and why, once per body for each size
-    /// and reason.
+    /// `b` is converted from the HTML it saved ([`GBlock::html`]), not block by block:
+    /// report each size that the attributes of a block inside it, at any depth, give text
+    /// which that HTML does not show at that size. (A size the HTML does show is accounted
+    /// for where it is read.)
+    pub(crate) fn sizes_inside(&mut self, b: &GBlock) {
+        for inner in b.blocks() {
+            if let Some(size) = Written::of_attributes(inner)
+                && !self.html_says(&size, &inner.html())
+            {
+                let why = "only the settings of a block inside another one give it, and that \
+                           one was converted from its saved HTML, which doesn't";
+                self.size_lost_for(&size, why, inner.opener());
+            }
+            self.sizes_inside(inner);
+        }
+    }
+
+    /// Whether all the text `html` shows (it may show none) stands right under `size`, by
+    /// its own markup. Any doubt is a no, which costs a report too many at most: text under
+    /// another size, even one nearer to it, and markup too deep to read.
+    fn html_says(&mut self, size: &Written, html: &str) -> bool {
+        if !bound::within_limit(html) {
+            return plain_text(html).is_empty();
+        }
+        // What is around `html` doesn't count.
+        let outer = std::mem::take(&mut self.sizes.scope);
+        let doc = Html::parse_fragment(html);
+        let (sources, places) = self.sized_text(&doc);
+        self.sizes.scope = outer;
+        places
+            .values()
+            .all(|p| p.source.is_some_and(|i| sources[i].written.same(size)))
+    }
+
+    /// Report that some text does not wear `size`, which its markup gives it.
     fn size_lost(&mut self, size: &Written, detail: &str) {
+        let why = "only a whole paragraph or heading has a size, and this one was on other text";
+        self.size_lost_for(size, why, detail);
+    }
+
+    /// Report that some text does not wear `size`, once per body for each size and reason:
+    /// `why`, if the size is one the theme declares.
+    fn size_lost_for(&mut self, size: &Written, why: &'static str, detail: &str) {
         let why = match size {
             Written::Custom(_) => {
                 "it is a custom size, and Ferropress keeps only the sizes a theme names"
@@ -502,9 +542,7 @@ impl Converter<'_, '_> {
             Written::Named(_) if self.theme_size(size).is_none() => {
                 "the active theme declares no size of that name"
             }
-            Written::Named(_) => {
-                "only a whole paragraph or heading has a size, and this one was on other text"
-            }
+            Written::Named(_) => why,
         };
         let (key, shown) = match size {
             Written::Named(slug) => (plain(slug), format!("{slug:?}")),

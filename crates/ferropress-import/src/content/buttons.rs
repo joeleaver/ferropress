@@ -146,7 +146,10 @@ impl Converter<'_, '_> {
                 .next()
                 .map(|e| e.value().classes().map(str::to_owned).collect::<Vec<_>>())
                 .unwrap_or_default(),
-            Parsed::Text(text) => return out.extend(text),
+            Parsed::Text(text) => {
+                self.sizes_inside(b);
+                return out.extend(text);
+            }
         };
         let group = group_of(b, &classes);
         let mut buttons = Vec::new();
@@ -164,7 +167,8 @@ impl Converter<'_, '_> {
     /// block's style, and anything else its HTML holds, as blocks.
     fn button_block(&mut self, b: &GBlock, out: &mut Vec<Block>) {
         self.button_style(b);
-        let (html, codes) = self.expand_shortcodes(&b.html());
+        let whole = self.html_of(b);
+        let (html, codes) = self.expand_shortcodes(&whole);
         let mut f = Flow::new(Mode::Html, &codes);
         f.size = self.block_size(b);
         // The look goes to the first button markup; once taken, it is worn or reported.

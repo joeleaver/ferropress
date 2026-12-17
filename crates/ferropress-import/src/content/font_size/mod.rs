@@ -11,19 +11,20 @@
 //! is never matched to the nearest declared size, and a size on text that became something
 //! without one (a quote, a button, a caption, a few words of a paragraph).
 //!
+//! A block converted from all the HTML it saved is read exactly as WordPress saved it, so a
+//! size that only the attributes of a block inside it give is not there to be kept. It is
+//! reported ([`Converter::sizes_inside`](super::Converter::sizes_inside)), never written into
+//! that HTML: no element or attribute can be added to it without changing some page.
+//!
 //! This module reads the sizes WordPress wrote; [`worn`] keeps the account of which text
 //! came to wear its size.
 
-use scraper::{ElementRef, Html, Node};
+use scraper::{ElementRef, Html};
 use serde_json::Value;
 
-use super::bound;
 use super::gutenberg::{GBlock, Inner};
 
 pub(crate) mod worn;
-
-/// Where [`saved_html`] writes the size a nested block's attributes give it.
-pub(super) const SIZE_ATTR: &str = "data-fp-font-size";
 
 /// A size as WordPress wrote it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -117,18 +118,12 @@ impl Written {
             return Some(Written::Named(slug.to_owned()));
         }
         // The last declaration wins, as in CSS.
-        let inline = e.attr("style").and_then(|style| {
-            style.split(';').rev().find_map(|decl| {
-                let (key, value) = decl.split_once(':')?;
-                key.trim()
-                    .eq_ignore_ascii_case("font-size")
-                    .then(|| Self::value(value))
-            })
-        });
-        match inline {
-            Some(size) => size,
-            None => Self::value(e.attr(SIZE_ATTR)?),
-        }
+        e.attr("style")?.split(';').rev().find_map(|decl| {
+            let (key, value) = decl.split_once(':')?;
+            key.trim()
+                .eq_ignore_ascii_case("font-size")
+                .then(|| Self::value(value))
+        })?
     }
 
     /// Whether `other` is this size, as a block's attribute and its saved class write
@@ -163,77 +158,9 @@ pub fn matching_size<'n>(
         .or_else(|| names.clone().find(|n| plain(n) == wanted))
 }
 
-/// A block's saved HTML ([`GBlock::html`]), for a block converted from it whole. An inner
-/// block's attributes are lost that way, so the size they give is written where the walk
-/// finds it, if the markup doesn't say one there (it normally has a class too): on the element the inner block
-/// saved, or on a `<div>` around what it saved when that is not one element of its own.
-pub(crate) fn saved_html(b: &GBlock) -> String {
-    let mut out = String::new();
-    for piece in &b.inner {
-        match piece {
-            Inner::Html(html) => out.push_str(html),
-            Inner::Block(inner) => {
-                let html = saved_html(inner);
-                match Written::of_attributes(inner) {
-                    Some(size) => push_sized(&html, &size, own_element(inner, &html), &mut out),
-                    None => out.push_str(&html),
-                }
-            }
-        }
-    }
-    out
-}
-
-/// `html` with `size` on it: as an attribute at `at`, in a start tag, or else on a wrapper.
-fn push_sized(html: &str, size: &Written, at: Option<usize>, out: &mut String) {
-    let value = match size {
-        Written::Named(slug) => format!("var:preset|font-size|{slug}"),
-        Written::Custom(css) => css.clone(),
-    };
-    let value = value.replace('&', "&amp;").replace('"', "&quot;");
-    let attr = format!(" {SIZE_ATTR}=\"{value}\"");
-    match at {
-        Some(at) => out.extend([&html[..at], &attr, &html[at..]]),
-        None => out.extend(["<div", &attr, ">", html, "</div>"]),
-    }
-}
-
-/// Where an attribute goes in the start tag of the element `b` saved, if its HTML (`html`)
-/// is that one element, written by the block itself and not by a block in it.
-fn own_element(b: &GBlock, html: &str) -> Option<usize> {
-    let Some(Inner::Html(first)) = b.inner.first() else {
-        return None;
-    };
-    let mut at = 0;
-    loop {
-        at += first[at..].len() - first[at..].trim_start().len();
-        match first[at..].strip_prefix("<!--") {
-            Some(comment) => at = first.len() - comment.len() + comment.find("-->")? + 3,
-            None => break,
-        }
-    }
-    let name = first[at..]
-        .strip_prefix('<')
-        .filter(|n| n.starts_with(|c: char| c.is_ascii_alphabetic()))?;
-    let end = name.find(|c: char| c.is_ascii_whitespace() || matches!(c, '/' | '>'))?;
-    if !bound::within_limit(html) {
-        // Kept as plain text: its elements are not read.
-        return None;
-    }
-    let doc = Html::parse_fragment(html);
-    let mut shown = doc.root_element().children().filter(|n| match n.value() {
-        Node::Text(t) => !t.trim().is_empty(),
-        Node::Element(_) => true,
-        _ => false,
-    });
-    let one = shown.next().is_some_and(|n| n.value().is_element()) && shown.next().is_none();
-    one.then_some(at + 1 + end)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::content::gutenberg;
 
     #[test]
     fn a_size_is_matched_by_name_whatever_wordpress_did_to_its_hyphens() {
@@ -247,39 +174,6 @@ mod tests {
         assert_eq!(find("Small"), Some("small"));
         assert_eq!(find("medium"), None);
         assert_eq!(find(""), None);
-    }
-
-    #[test]
-    fn an_inner_blocks_size_is_written_without_changing_what_it_saved() {
-        let saved = |inner: &str| {
-            let body = [
-                "<!-- wp:a -->[<!-- wp:b {\"fontSize\":\"large\"} -->",
-                inner,
-                "<!-- /wp:b -->]<!-- /wp:a -->",
-            ];
-            saved_html(&gutenberg::parse(&body.concat())[0])
-        };
-        let at = " data-fp-font-size=\"var:preset|font-size|large\"";
-        assert_eq!(saved("<p>x</p>"), format!("[<p{at}>x</p>]"));
-        assert_eq!(
-            saved("\n<my-card>x</my-card>\n"),
-            format!("[\n<my-card{at}>x</my-card>\n]")
-        );
-        assert_eq!(
-            saved("<!-- <p> --><p>x</p>"),
-            format!("[<!-- <p> --><p{at}>x</p>]")
-        );
-        for whole in [
-            "Plain words",
-            "x < y",
-            "<h2>T</h2><p>x</p>",
-            "\n<!-- wp:c --><p>x</p><!-- /wp:c -->\n",
-        ] {
-            let html = whole
-                .replace("<!-- wp:c -->", "")
-                .replace("<!-- /wp:c -->", "");
-            assert_eq!(saved(whole), format!("[<div{at}>{html}</div>]"));
-        }
     }
 
     #[test]

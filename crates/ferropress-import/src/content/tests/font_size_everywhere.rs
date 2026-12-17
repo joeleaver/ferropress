@@ -3,6 +3,10 @@
 //! every two, and what the converter kept and reported is compared with what a browser would
 //! have shown, read from the template's own markup: every word under a size wears it or the
 //! size is reported, no size is reported for nothing, and nothing but the sizes changes.
+//!
+//! One place is different: the attributes of a block inside a block that is converted from
+//! its saved HTML. A size there is never worn. It is reported unless the block's own markup
+//! puts every word it shows under the same size.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -101,6 +105,13 @@ struct Try {
     reported: &'static str,
 }
 
+impl Try {
+    /// Whether [`THEME`] declares it.
+    fn declared(&self) -> bool {
+        matches!(self.reported, "\"large\"" | "\"small\"")
+    }
+}
+
 const LARGE: Try = Try {
     attr: " class=\"has-large-font-size\"",
     json: "\"fontSize\":\"large\"",
@@ -154,21 +165,42 @@ fn with_sizes(body: &str, sizes: &[(usize, usize)], marked: bool) -> String {
     if marked { as_elements(&out) } else { out }
 }
 
+/// Blocks whose inner blocks are converted one by one.
+const ONE_BY_ONE: [&str; 6] = [
+    "group",
+    "columns",
+    "column",
+    "media-text",
+    "gallery",
+    "buttons",
+];
+
 /// `body` with each block's comments (`<!-- wp:x {…} -->` … `<!-- /wp:x -->`) an element
-/// around what the block holds, a `data-size` among its attributes on that element.
+/// around what the block holds, a `data-size` among its attributes on that element (a
+/// `data-inside`, if the block is inside one converted from its saved HTML).
 fn as_elements(body: &str) -> String {
     let mut out = String::new();
+    // Of each open block, whether what it holds is converted from its saved HTML.
+    let mut whole: Vec<bool> = Vec::new();
     let mut rest = body;
     while let Some((before, after)) = rest.split_once("<!-- ") {
         let (comment, after) = after.split_once(" -->").unwrap();
         out.push_str(before);
-        if comment.starts_with('/') {
+        if comment.starts_with("/wp:") {
             out.push_str("</x-block>");
-        } else {
+            whole.pop();
+        } else if let Some(opener) = comment.strip_prefix("wp:") {
             let size = comment
                 .find("data-size")
                 .map_or("", |at| comment[at..].trim_end_matches('}'));
+            let inside = whole.last() == Some(&true);
+            let size = match inside {
+                true => size.replace("data-size", "data-inside"),
+                false => size.to_owned(),
+            };
             out.push_str(&format!("<x-block {size}>"));
+            let name = opener.split(' ').next().unwrap();
+            whole.push(inside || !ONE_BY_ONE.contains(&name));
         }
         rest = after;
     }
@@ -192,13 +224,40 @@ fn words_of(text: &str) -> impl Iterator<Item = &str> {
     })
 }
 
+/// What a report of a theme's size on an inner block says, and no other does.
+const INSIDE: &str = "a block inside another one";
+
+/// The sizes that a block inside one converted from its saved HTML gives words its own
+/// markup doesn't put under the same size.
+fn losses_inside(marked: &str) -> BTreeSet<(&'static str, bool)> {
+    let doc = Html::parse_fragment(marked);
+    let blocks = doc.root_element().descendent_elements();
+    blocks
+        .filter_map(|b| {
+            let size = b.value().attr("data-inside")?;
+            let said = |text: ego_tree::NodeRef<_>| {
+                text.ancestors()
+                    .take_while(|a| a.id() != b.id())
+                    .filter_map(ElementRef::wrap)
+                    .find_map(|el| el.value().attr("data-size"))
+                    == Some(size)
+            };
+            let t = &TRIES[size.parse::<usize>().unwrap()];
+            b.descendants()
+                .filter(|n| n.value().as_text().is_some_and(|t| t.contains('W')))
+                .any(|text| !said(text))
+                .then_some((t.reported, t.declared()))
+        })
+        .collect()
+}
+
 /// The sizes a conversion that made `worn` of `marked` has to report, `embeds` the blocks
-/// that show no words of their address.
+/// that show no words of their address. (With each, whether [`INSIDE`] is the reason.)
 fn losses(
     marked: &str,
     worn: &BTreeMap<String, Option<String>>,
     embeds: &str,
-) -> BTreeSet<&'static str> {
+) -> BTreeSet<(&'static str, bool)> {
     let doc = Html::parse_fragment(marked);
     let size_of = |el: ElementRef| el.value().attr("data-size").map(|t| t.parse().unwrap());
     let mut under: BTreeMap<_, Under> = BTreeMap::new();
@@ -246,7 +305,8 @@ fn losses(
     under
         .values()
         .filter(|u| u.bare || (u.heading && !u.worn))
-        .map(|u| TRIES[u.size].reported)
+        .map(|u| (TRIES[u.size].reported, false))
+        .chain(losses_inside(marked))
         .collect()
 }
 
@@ -297,10 +357,14 @@ fn check(fx: &Fixture, body: &str, sizes: &[(usize, usize)], plain: &Converted) 
         }
     }
     let got = dropped(&out);
-    let reported: BTreeSet<&str> = TRIES
+    let reported: BTreeSet<(&str, bool)> = got
         .iter()
-        .map(|t| t.reported)
-        .filter(|r| got.iter().any(|m| m.contains(&format!("size {r} was"))))
+        .map(|m| {
+            let size = TRIES
+                .iter()
+                .find(|t| m.contains(&format!("size {} was", t.reported)));
+            (size.unwrap().reported, m.contains(INSIDE))
+        })
         .collect();
     let want = losses(
         &with_sizes(body, sizes, true),
@@ -369,5 +433,24 @@ fn a_blocks_size_is_around_what_it_holds() {
         marked,
         "<x-block ><div data-size=\"3\"><x-block ><p>W1</p></x-block>\
          <x-block data-size=\"0\"><p>W2</p></x-block></div></x-block>"
+    );
+}
+
+#[test]
+fn a_block_inside_another_is_not_inside_one_converted_piece_by_piece() {
+    let marked = with_sizes(
+        "<!-- wp:group {@} --><!-- wp:acme/in {@} --><!-- wp:group --><!-- wp:b {@} -->W1\
+         <!-- /wp:b --><!-- /wp:group --><!-- /wp:acme/in --><!-- /wp:group -->",
+        &[(0, 3), (1, 0), (2, 1)],
+        true,
+    );
+    assert_eq!(
+        marked,
+        "<x-block data-size=\"3\"><x-block data-size=\"0\"><x-block ><x-block data-inside=\"1\">W1\
+         </x-block></x-block></x-block></x-block>"
+    );
+    assert_eq!(
+        losses_inside(&marked),
+        BTreeSet::from([("\"small\"", true)])
     );
 }

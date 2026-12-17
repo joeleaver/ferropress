@@ -7,7 +7,6 @@ use scraper::{ElementRef, Node};
 
 use ferropress_core::BlockKind;
 
-use super::font_size::SIZE_ATTR;
 use super::html::{Flow, TextKind};
 use super::inline::Style;
 use super::{Converter, block, block_with, text_align};
@@ -72,16 +71,6 @@ impl Converter<'_, '_> {
                     within.out.extend(list);
                     self.size_out(size, &mut within);
                     items.extend(within.out);
-                }
-                // Items a block in the list saved, with the size it gave them
-                // ([`super::font_size::saved_html`]).
-                _ if child_el.value().attr(SIZE_ATTR).is_some() => {
-                    let mut within = f.nested();
-                    within.align = list_align;
-                    let size = self.size_in(child, &mut within);
-                    let list = self.list_items(child_el, &within);
-                    self.size_out(size, &mut within);
-                    items.extend(list.into_iter().flat_map(|l| l.children));
                 }
                 _ => {}
             }

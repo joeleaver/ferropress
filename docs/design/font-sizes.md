@@ -53,6 +53,23 @@ button, a few words in a paragraph), or on a group or column block, is reported.
 accounts for every piece of text a body shows: what it doesn't know to wear its size is reported,
 so a kind of markup nobody thought of costs a report too many, not a size lost in silence.
 
+### A size only in an inner block's settings
+
+A block Ferropress has no mapping for is converted from all the HTML it saved, the blocks inside it
+included, so their attributes are not read. WordPress nearly always writes a size into that HTML too,
+as a class, and then it is kept or reported like any other. When it is only in an inner block's
+attributes, the importer **leaves the HTML as it is and reports the size**.
+
+It doesn't write the size into the HTML. An inner block can save anything: table rows, list items, a
+`<summary>`, half an element, a few words in the middle of a paragraph. There is no element or
+attribute that can be added around all of those without changing some page. A missing size is a line
+in the report, and a page changed by the importer's own markup would not be.
+
+The size counts as carried by the HTML only when the inner block's own HTML puts all the text it
+shows under that same size. Anything less is reported, even where it may have made no difference
+(the HTML sets another size, or a block further out sets the same one): a report too many is
+cheap, and a size lost in silence is not. An inner block that shows no text reports nothing.
+
 **Converter version 11**: an entry an older converter made whose body now keeps a size counts as
 having reported `font_size_lost`, so a re-run converts it
 again.

@@ -781,8 +781,14 @@ the same name ([Font sizes](themes.md#font-sizes)). Only the name is stored; the
   heading has one. The words stay where they are, at the size of the text around them.
 - A size on a group, column or other container block is not passed down to the blocks in it. It is
   reported when some text in it has no size of its own.
+- **A block inside one that is converted from its saved HTML** (any block Ferropress doesn't know,
+  and a list, quote, table or details block) is read as WordPress saved it. A size that HTML carries,
+  as the class or an inline `font-size`, follows the rules above. A size only in the inner block's
+  settings is reported, however deep the block is, if the block saved any text. It is also reported
+  when the HTML has the size on some of that text but not all, or sets another size there, so now and
+  then a size is reported that the page didn't show.
 
-A size is reported only for text the page shows that doesn't wear it: not on an empty element, not
+Otherwise a size is reported only for text the page shows that doesn't wear it: not on an empty element, not
 where everything inside sets its own, and not where it repeats the size already around it. Each is
 reported once per body for each reason, with where it was first found. The sizes written inside
 markup too deep to read are not listed one by one: `nesting_too_deep` says that only its text was

@@ -12,6 +12,7 @@ mod embeds;
 mod external;
 mod font_size;
 mod font_size_everywhere;
+mod font_size_inside;
 mod forms;
 mod layout;
 mod links;
