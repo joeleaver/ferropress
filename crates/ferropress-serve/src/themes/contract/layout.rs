@@ -76,6 +76,7 @@ pub(super) fn probe_body() -> String {
                 align: Some("start".to_owned()),
                 wrap: true,
                 stack: Some("never".to_owned()),
+                width: Some("wide".to_owned()),
             },
             vec![
                 cell("2fr", None, "Layout probe one"),

@@ -92,6 +92,10 @@ pub const LAYOUT_STACK: [&str; 3] = ["never", "medium", "narrow"];
 /// WordPress's columns do by default.
 pub const LAYOUT_STACK_DEFAULT: &str = "narrow";
 
+/// The values a layout's `width` may take: how far it reaches past the text column.
+/// Named as an image's are ([`IMAGE_ALIGNMENTS`]); the theme says how wide each is.
+pub const LAYOUT_WIDTHS: [&str; 2] = ["wide", "full"];
+
 /// Bumped whenever the on-the-wire block JSON shape changes incompatibly. Stored
 /// in every `BlockTree` so a reader can refuse / migrate older trees explicitly.
 pub const BLOCK_SCHEMA_VERSION: u32 = 1;
@@ -375,6 +379,10 @@ pub enum BlockKind {
         /// [`LAYOUT_STACK`]. `None`: [`LAYOUT_STACK_DEFAULT`].
         #[serde(default, skip_serializing_if = "Option::is_none")]
         stack: Option<String>,
+        /// How far the layout reaches past the text column: one of
+        /// [`LAYOUT_WIDTHS`]. `None`: as wide as the text.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        width: Option<String>,
     },
     /// One cell of a [`Layout`](BlockKind::Layout), and only ever a layout's child. Its
     /// children are its content: any blocks, in order. It may be empty (a blank

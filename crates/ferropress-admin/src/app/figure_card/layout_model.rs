@@ -48,6 +48,13 @@ pub(super) const STACK_CHOICES: [(&str, &str); 3] = [
     ("narrow", "On narrow screens"),
 ];
 
+/// The layout's width choices; `""` is the text's own width.
+pub(super) const WIDTH_CHOICES: [(&str, &str); 3] = [
+    ("", "As wide as the text"),
+    ("wide", "Wide"),
+    ("full", "Full width"),
+];
+
 /// The quick picks under a cell's width: the value they set (`""` clears it to an
 /// equal share) and their label.
 pub(super) const SIZE_PICKS: [(&str, &str); 6] = [
@@ -104,6 +111,7 @@ pub(super) struct LayoutView {
     pub wrap: bool,
     /// Always one of the stack choices (the default when unset).
     pub stack: String,
+    pub width: String,
     /// The theme style it wears, by name.
     pub theme_style: Option<String>,
     pub cells: Vec<CellView>,
@@ -118,6 +126,7 @@ pub(super) fn layout_view(block: &Block) -> Option<LayoutView> {
         align,
         wrap,
         stack,
+        width,
     } = &block.kind
     else {
         return None;
@@ -131,6 +140,7 @@ pub(super) fn layout_view(block: &Block) -> Option<LayoutView> {
         stack: stack
             .clone()
             .unwrap_or_else(|| LAYOUT_STACK_DEFAULT.to_owned()),
+        width: width.clone().unwrap_or_default(),
         theme_style: block.style.clone(),
         cells: block.children.iter().filter_map(cell_view).collect(),
     })

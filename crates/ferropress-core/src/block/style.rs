@@ -68,6 +68,7 @@ mod tests {
             align: None,
             wrap: false,
             stack: None,
+            width: None,
         }
     }
 

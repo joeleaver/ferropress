@@ -3,7 +3,7 @@
 //!
 //! ```html
 //! <div class="fp-layout" data-stack="narrow" data-justify="center" data-align="center"
-//!      data-wrap style="--fp-gap:2rem;--fp-row-gap:1rem">
+//!      data-wrap data-width="wide" style="--fp-gap:2rem;--fp-row-gap:1rem">
 //!   <div class="fp-cell" data-size="33.33%" data-align="end"
 //!        style="--fp-cell-flex:0 1 calc(33.33% - 0.6667 * var(--fp-gap))">…</div>
 //!   <div class="fp-cell">…</div>
@@ -12,7 +12,7 @@
 //! ```
 //!
 //! **Content says what, the theme says how.** The enumerated options (`stack`,
-//! `justify`, `align`, `wrap`) become `data-*` attributes, spelled from the fixed
+//! `justify`, `align`, `wrap`, `width`) become `data-*` attributes, spelled from the fixed
 //! lists in core, never from the stored string. The sizes become CSS custom
 //! properties in a `style` attribute: the only CSS this module writes, and every
 //! byte of it is generated here from a value parsed by [`SizeUse`] (a number and an
@@ -46,7 +46,7 @@ use std::fmt::Write as _;
 
 use ferropress_core::{
     Block, BlockKind, CssSize, LAYOUT_ALIGN, LAYOUT_JUSTIFY, LAYOUT_STACK, LAYOUT_STACK_DEFAULT,
-    SizeUse, block::Unit,
+    LAYOUT_WIDTHS, SizeUse, block::Unit,
 };
 
 use crate::blocks::{render_block, style_class};
@@ -77,6 +77,7 @@ pub(crate) fn layout(
         align,
         wrap,
         stack,
+        width,
     } = &block.kind
     else {
         return String::new();
@@ -97,6 +98,9 @@ pub(crate) fn layout(
     }
     if *wrap {
         open.push_str(" data-wrap");
+    }
+    if let Some(width) = listed(&LAYOUT_WIDTHS, width.as_deref()) {
+        let _ = write!(open, " data-width=\"{width}\"");
     }
     let mut style = String::new();
     if let Some(gap) = parsed(SizeUse::Gap, gap.as_deref()) {

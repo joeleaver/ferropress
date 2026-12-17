@@ -173,7 +173,7 @@ you reorder them.
 
 ```json
 {"uid": "…", "kind": {"type": "layout", "gap": "2rem", "row_gap": "1rem",
-  "justify": "space-between", "align": "center", "wrap": true, "stack": "medium"},
+  "justify": "space-between", "align": "center", "wrap": true, "stack": "medium", "width": "wide"},
  "children": [
    {"uid": "…", "kind": {"type": "cell", "size": "2fr", "size_medium": "50%",
      "size_narrow": "100%", "align": "end"}, "children": [ … blocks … ]},
@@ -190,6 +190,7 @@ Every layout and cell field but `type` may be left out:
 | layout `align`, cell `align` | `start`, `center`, `end`, `stretch` | `stretch` (a cell: the layout's) |
 | layout `wrap` | `true`: cells that don't fit go to the next row | `false` |
 | layout `stack` | `never`, `medium`, `narrow`: below which of the theme's breakpoints the cells stack one above another | `narrow` |
+| layout `width` | `wide`, `full`: reaches past the text column, as far as the theme allows (a layout inside a cell has only its cell's room) | as wide as the text |
 | cell `size` | a track size (below) | an equal share (`1fr`) |
 | cell `size_medium`, `size_narrow` | a track size, used at that breakpoint and below when the layout isn't stacked there | the next wider size |
 

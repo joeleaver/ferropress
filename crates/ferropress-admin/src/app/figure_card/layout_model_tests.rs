@@ -174,7 +174,7 @@ fn sizes_read_back_per_breakpoint_and_bad_ones_are_named_as_typed() {
 
 #[test]
 fn the_choices_are_the_ones_a_layout_can_hold() {
-    use ferropress_core::{LAYOUT_ALIGN, LAYOUT_JUSTIFY, LAYOUT_STACK};
+    use ferropress_core::{LAYOUT_ALIGN, LAYOUT_JUSTIFY, LAYOUT_STACK, LAYOUT_WIDTHS};
     for (v, _) in JUSTIFY_CHOICES.iter().skip(1) {
         assert!(LAYOUT_JUSTIFY.contains(v), "{v}");
     }
@@ -187,6 +187,8 @@ fn the_choices_are_the_ones_a_layout_can_hold() {
     }
     let stacks: Vec<_> = STACK_CHOICES.iter().map(|(v, _)| *v).collect();
     assert_eq!(stacks, LAYOUT_STACK);
+    let widths: Vec<_> = WIDTH_CHOICES.iter().skip(1).map(|(v, _)| *v).collect();
+    assert_eq!(widths, LAYOUT_WIDTHS);
 }
 
 #[test]

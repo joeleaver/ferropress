@@ -34,8 +34,8 @@ pub(super) struct ContentInput {
     /// The body as Ferropress block-tree JSON (`{"schema_version":1,"blocks":[…]}`),
     /// for what Markdown can't say exactly (a read's `markdown_omits` names it). Read
     /// one back from any get_* tool to see the shape. A layout is
-    /// `{"type":"layout","gap","row_gap","justify","align","wrap","stack"}` whose children
-    /// are 1 to 12 `{"type":"cell","size","size_medium","size_narrow","align"}` blocks,
+    /// `{"type":"layout","gap","row_gap","justify","align","wrap","stack","width"}`
+    /// (`width`: wide or full, past the text column) whose children are 1 to 12 `{"type":"cell","size","size_medium","size_narrow","align"}` blocks,
     /// each holding any blocks; a spacer is `{"type":"spacer","height":"3rem"}`; a button is
     /// `{"type":"button","label","href","align","new_window"}` (`align`: left, center or
     /// right; buttons side by side are a layout of cells, one button each); a paragraph or

@@ -674,7 +674,7 @@ what those look like. The block says *what* through hooks, and the theme's style
 
 ```html
 <div class="fp-layout" data-stack="narrow" data-justify="center" data-align="center" data-wrap
-     style="--fp-gap:2rem;--fp-row-gap:1rem">
+     data-width="wide" style="--fp-gap:2rem;--fp-row-gap:1rem">
   <div class="fp-cell" data-size="33.33%" data-size-narrow="100%" data-align="end"
        style="--fp-cell-flex:0 1 calc(33.33% - 0.6667 * var(--fp-gap));--fp-cell-flex-narrow:0 1 100%">…</div>
   <div class="fp-cell">…</div>
@@ -688,12 +688,16 @@ the reference CSS below. In the theme-editing gate, an edit to a stored theme th
 them is not blocked by it (the finding is inherited from the live revision), but a new theme
 imported without them is refused.
 
+**Changed in the release after 0.12.0:** `data-width` is new. A theme without a rule for it shows
+such a layout as wide as the text, as before; the contract check doesn't ask for one.
+
 | Hook | On | Values | Absent means |
 |---|---|---|---|
 | `data-stack` | layout | `never`, `medium`, `narrow` (always present) | — |
 | `data-justify` | layout | `start`, `center`, `end`, `space-between`, `space-around`, `space-evenly` | `start` |
 | `data-align` | layout | `start`, `center`, `end`, `stretch` | `stretch` |
 | `data-wrap` | layout | present: cells that don't fit wrap onto the next row | cells shrink to fit one row |
+| `data-width` | layout | `wide`, `full`: how far it reaches past the text column, as the theme decides | as wide as the text |
 | `--fp-gap`, `--fp-row-gap` | layout | a length (`2rem`, `0px`, `2%`) | the theme's gap |
 | `data-size`, `data-size-medium`, `data-size-narrow` | cell | the cell's size, normalised: `2fr`, `33.33%`, `240px`, `auto` | an equal share |
 | `--fp-cell-flex`, `--fp-cell-flex-medium`, `--fp-cell-flex-narrow` | cell | the size as a `flex` value (below) | the theme's default |
@@ -705,6 +709,17 @@ stacks the cells, one above the next and full width, on narrow screens; `medium`
 medium screens and below; `never` keeps them side by side everywhere. A cell's `-medium` and
 `-narrow` sizes apply at those breakpoints when the layout isn't stacked there (with `data-wrap`,
 four `25%` cells with a `50%` medium size become two rows of two on a tablet).
+
+**A wide layout's width is the theme's.** `data-width` is the author's wish (and what a WordPress
+block's *Wide width* or *Full width* becomes); how much room there is beside the text only the
+theme knows. Style it on a layout directly in the body (`.body > .fp-layout[data-width="wide"]`),
+since one inside a cell has only its cell's room. `examples/themes/minimal` widens it where no
+sidebar stands beside the text, and never makes it narrower than the text:
+
+```css
+.layout:not(:has(.sidebar)) .body > .fp-layout[data-width="wide"] { width: max(100%, min(54rem, 100vw - 8rem)); }
+.layout:not(:has(.sidebar)) .body > .fp-layout[data-width="full"] { width: max(100%, min(64rem, 100vw - 8rem)); }
+```
 
 **Sizes become `flex` values**, worked out by the renderer from the parsed size, so a theme only
 has to apply them: `2fr` is `2 1 0%` (a share of the free space), `240px` is `0 1 240px`, `auto` is
