@@ -6,7 +6,8 @@
 //! picture often leaves that record naming the old one. So the image's own names win:
 //! its `wp-image-N` class, else the attachment its `src` is a file of (the original or one
 //! of its sizes), else the uploads file its `src` names. The record is used only when the
-//! image names nothing; when the two disagree it is reported, as `image_id_mismatch`.
+//! image names nothing; when the two disagree it is reported, as `image_id_mismatch`,
+//! naming both.
 //!
 //! A converter before version 13 put the record first, and showed its picture; a body
 //! whose picture this converter chooses differently is marked ([`Converter::image_repicked`])
@@ -28,13 +29,12 @@ impl Converter<'_, '_> {
         &mut self,
         img: ElementRef,
         target: Option<&LinkTarget>,
-        record: Option<u64>,
+        beside: Option<u64>,
     ) -> Option<String> {
         let el = img.value();
-        let data_id = el.attr("data-id").and_then(|v| v.trim().parse().ok());
         // An old gallery writes its own record of the attachment on the image.
-        let hint = record;
-        let record = hint.or(data_id);
+        let data_id = el.attr("data-id").and_then(|v| v.trim().parse().ok());
+        let record = beside.or(data_id);
         let class_id = attachment_id_from_classes(img);
         let src_id = match target {
             Some(LinkTarget::Media { attachment, .. }) => Some(*attachment),
@@ -62,7 +62,7 @@ impl Converter<'_, '_> {
                     .and_then(media)
             });
         // What a converter before version 13 showed: the record first.
-        let before = hint
+        let before = beside
             .or(class_id)
             .or(data_id)
             .filter(imported)
@@ -71,9 +71,14 @@ impl Converter<'_, '_> {
         if before != shown {
             self.image_repicked = true;
         }
-        if let (Some(record), Some(named)) = (record, named)
-            && record != named
-        {
+        // What the image is, when that is not the record: another attachment, or an
+        // uploads file no attachment claims.
+        let own = match (named, target) {
+            (Some(named), _) => (Some(named) != record).then(|| format!("attachment {named}")),
+            (None, Some(LinkTarget::Upload { file })) => Some(format!("the uploads file {file}")),
+            _ => None,
+        };
+        if let (Some(record), Some(own)) = (record, own) {
             let src = el.attr("src").unwrap_or_default().trim();
             self.issue(
                 Issue::new(
@@ -81,7 +86,7 @@ impl Converter<'_, '_> {
                     IMAGE_ID_MISMATCH,
                     format!(
                         "an image's caption or block names attachment {record}, but the image \
-                         itself is attachment {named} → the image's own, as WordPress showed it"
+                         itself is {own} → the image's own, as WordPress showed it"
                     ),
                 )
                 .with_detail(src),

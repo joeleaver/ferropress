@@ -171,3 +171,27 @@ fn a_media_text_blocks_media_id_against_its_image() {
     assert_eq!(shown(&block(20)), (dog(), true, true));
     assert_eq!(shown(&block(21)), (dog(), false, false));
 }
+
+#[test]
+fn an_uploads_file_no_attachment_claims_is_the_images_own_too() {
+    // The `src` is a file of the old site's uploads that no attachment of the export
+    // claims: that file is the picture (here not imported: a link to where it was), never
+    // the caption's attachment, and the two are named in the report.
+    let body = format!(
+        "[caption id=\"attachment_20\"]<img src=\"{UPLOADS}/stray.jpg\"> A caption[/caption]"
+    );
+    let out = Fixture::new().convert_str(&body, 1);
+    assert!(pictures(&out.tree.blocks).is_empty());
+    let m = out
+        .issues
+        .iter()
+        .find(|i| i.code == IMAGE_ID_MISMATCH)
+        .expect("reported");
+    assert!(
+        m.message.contains("attachment 20") && m.message.contains("2024/03/stray.jpg"),
+        "{}",
+        m.message
+    );
+    assert!(codes(&out).contains(&"media_unresolved"));
+    assert!(out.image_repicked);
+}

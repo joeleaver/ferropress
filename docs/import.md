@@ -639,7 +639,8 @@ URL) and handles blocks with no HTML.
   media-and-text block's `mediaId`, an old gallery's `data-id`) is used only when the
   image names nothing. An author who replaces the picture often leaves that id naming
   the old one: when the two disagree, the image's own is shown and the disagreement is
-  reported (`image_id_mismatch`, naming both ids).
+  reported (`image_id_mismatch`, naming both ids, or the id and the uploads file the
+  image's `src` names when no attachment claims that file).
 
 ### Embeds
 
@@ -948,7 +949,7 @@ could not be imported).
 | `external_image` | Warning | an image hosted elsewhere → a link to it (Ferropress shows only its own media; `--fetch-external-images` fetches it instead: [Images from other sites](#images-from-other-sites)) |
 | `external_image_fetched` | Note | an image hosted elsewhere, fetched into the media library (or, in a dry run, that would be) → an image shown from there; its source in the report |
 | `tracking_pixel_dropped` | Note | an image hosted elsewhere declared 1×1 or 0×0 by its `width` and `height` (an affiliate or analytics tracking pixel) → removed, with any link around only it; the text around it stays one paragraph; its source in the report |
-| `image_id_mismatch` | Warning | an image whose `[caption]` `id`, image block `id`, media-and-text `mediaId` or old gallery `data-id` names another attachment than the `<img>` itself (its `wp-image-N` class, else the file its `src` is) → the image's own picture, as WordPress showed it; both ids in the message, the image's `src` in the report |
+| `image_id_mismatch` | Warning | an image whose `[caption]` `id`, image block `id`, media-and-text `mediaId` or old gallery `data-id` names another attachment than the `<img>` itself (its `wp-image-N` class, else the file its `src` is) (or else the uploads file its `src` names) → the image's own picture, as WordPress showed it; both in the message, the image's `src` in the report |
 | `image_id_overridden` | Note | never reported by this converter: what converter 12 and older did with such an image (showed the picture its caption or block named), named so a re-run converts those entries again ([Re-running after an upgrade](#re-running-after-an-upgrade)) |
 | `media_unresolved` | Warning | an upload or attachment that was not imported → a link to where it was |
 | `link_not_rewritten` | Note | a link to an old-site page that was not imported → left pointing at the old site |
