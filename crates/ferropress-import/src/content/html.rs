@@ -51,6 +51,12 @@ pub(crate) struct Flow<'s> {
     /// The alignment the text in hand is under ([`super::text_align`]), which a
     /// paragraph or heading made from it keeps.
     pub(crate) align: Option<&'static str>,
+    /// The theme's font size the text in hand is under ([`super::font_size`]), which a
+    /// paragraph or heading made from it keeps.
+    pub(crate) size: Option<String>,
+    /// Whether a block's attribute gave [`Self::size`], so its saved `<p>` or heading
+    /// (which says the same) is not asked again.
+    pub(crate) size_settled: bool,
     pub(crate) mode: Mode,
     /// Inside `<pre>`: text is shown as written.
     pub(crate) pre: bool,
@@ -64,6 +70,8 @@ impl<'s> Flow<'s> {
             runs: Runs::default(),
             kind: TextKind::Paragraph,
             align: None,
+            size: None,
+            size_settled: false,
             mode,
             pre: false,
             codes,
@@ -71,23 +79,34 @@ impl<'s> Flow<'s> {
     }
 
     /// A fresh flow for a nested part (a list item, a caption), with this one's
-    /// mode, shortcodes and alignment (which its text inherits).
+    /// mode, shortcodes, alignment and size (which its text inherits).
     pub(crate) fn nested(&self) -> Flow<'s> {
         let mut f = Flow::new(self.mode, self.codes);
         f.align = self.align;
+        f.size = self.size.clone();
         f
     }
 }
 
+/// What a block's attributes say of its text, for the markup it saved.
+#[derive(Default)]
+pub(crate) struct Look {
+    /// The alignment, where the markup says nothing else.
+    pub(crate) align: Option<&'static str>,
+    /// The font size ([`Converter::block_size`]): `None` when the attributes say
+    /// nothing, so the markup decides.
+    pub(crate) size: Option<Option<String>>,
+}
+
 /// Elements whose content never reaches the page as text.
-const DROPPED: [&str; 18] = [
+pub(super) const DROPPED: [&str; 18] = [
     "script", "style", "noscript", "template", "form", "input", "button", "select", "textarea",
     "canvas", "svg", "math", "link", "meta", "base", "head", "title", "map",
 ];
 
 /// Elements that are blocks of their own wherever they appear: inside a paragraph
 /// they split it.
-const BREAKOUT: [&str; 21] = [
+pub(super) const BREAKOUT: [&str; 21] = [
     "img",
     "iframe",
     "video",
@@ -140,24 +159,26 @@ impl Converter<'_, '_> {
         mode: Mode,
         codes: &[Shortcode],
     ) -> Vec<ferropress_core::Block> {
-        self.html_blocks_aligned(html, mode, codes, None)
+        self.html_blocks_looking(html, mode, codes, Look::default())
     }
 
-    /// [`Self::html_blocks`], its text under `align` unless its markup says otherwise
-    /// (a block's alignment attribute).
-    pub(crate) fn html_blocks_aligned(
+    /// [`Self::html_blocks`], its text under `look`, what the attributes of the block it
+    /// came from say.
+    pub(crate) fn html_blocks_looking(
         &mut self,
         html: &str,
         mode: Mode,
         codes: &[Shortcode],
-        align: Option<&'static str>,
+        look: Look,
     ) -> Vec<ferropress_core::Block> {
         let doc = match self.parse_html(html) {
             Parsed::Tree(doc) => doc,
             Parsed::Text(text) => return text,
         };
         let mut flow = Flow::new(mode, codes);
-        flow.align = align;
+        flow.align = look.align;
+        flow.size_settled = look.size.is_some();
+        flow.size = look.size.flatten();
         self.block_children(*doc.root_element(), &mut flow);
         self.flush(&mut flow);
         flow.out
@@ -174,6 +195,7 @@ impl Converter<'_, '_> {
                 level,
                 runs,
                 align: f.align.map(str::to_owned),
+                font_size: f.size.clone(),
             },
             TextKind::Quote => BlockKind::Quote { runs },
             TextKind::Paragraph => {
@@ -193,6 +215,7 @@ impl Converter<'_, '_> {
                     BlockKind::Paragraph {
                         runs,
                         align: f.align.map(str::to_owned),
+                        font_size: f.size.clone(),
                     }
                 }
             }
@@ -216,7 +239,9 @@ impl Converter<'_, '_> {
                 return;
             }
             let outer = self.align_in(node, f);
+            let size = self.size_in(node, f);
             self.block_element(node, f);
+            self.size_out(size, f);
             self.align_out(outer, f);
             self.leave();
         } else {
@@ -358,6 +383,7 @@ impl Converter<'_, '_> {
                 self.flat_text(node, style, f);
                 return;
             }
+            self.inline_size(node);
             self.inline_element(node, style, f);
             self.leave();
         } else {

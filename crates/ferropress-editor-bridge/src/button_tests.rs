@@ -28,6 +28,7 @@ fn para(text: &str) -> Block {
                 new_window: false,
             }],
             align: None,
+            font_size: None,
         },
         vec![],
     )

@@ -22,7 +22,16 @@ impl Resolve for FolioMedia {
 }
 
 /// `content` converted as the folio's page `item`.
-fn folio(content: Option<&str>, item: u64) -> Converted {
+pub(super) fn folio(content: Option<&str>, item: u64) -> Converted {
+    folio_under(content, item, &super::super::NoStyles)
+}
+
+/// [`folio`], under a theme that declares `styles`.
+pub(super) fn folio_under(
+    content: Option<&str>,
+    item: u64,
+    styles: &dyn super::super::Styles,
+) -> Converted {
     let fx = Fixture::from_wxr(FOLIO);
     let body = fx.export.items.iter().find(|i| i.id == item).unwrap();
     let ctx = Context {
@@ -32,7 +41,7 @@ fn folio(content: Option<&str>, item: u64) -> Converted {
         reusable: &fx.reusable,
         item,
         footnotes: None,
-        styles: &super::super::NoStyles,
+        styles,
     };
     let out = convert(content.unwrap_or(&body.content), &ctx);
     out.tree.validate().expect("a converted tree is valid");

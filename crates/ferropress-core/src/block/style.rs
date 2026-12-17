@@ -28,6 +28,13 @@ pub fn is_style_name(name: &str) -> bool {
         })
 }
 
+/// Whether `name` is a font size's name (`medium`, `x-large`, `2xl`): the grammar of a
+/// [style name](is_style_name), so it too is safe as part of a class
+/// (`fp-size-<name>`).
+pub fn is_font_size_name(name: &str) -> bool {
+    is_style_name(name)
+}
+
 /// Whether a block of kind `type_name` ([`BlockKind::type_name`](super::BlockKind::type_name))
 /// takes a style.
 pub fn takes_style(type_name: &str) -> bool {

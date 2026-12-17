@@ -36,7 +36,7 @@ impl Converter<'_, '_> {
                 Issue::new(
                     Level::Warning,
                     "block_unsupported",
-                    "a media-text block showed the entry's featured image, which is not shown \
+                    "a media-text block was set to show the entry's featured image, which is not shown \
                      there now; its text, and any picture or video of its own, were kept",
                 )
                 .with_detail(b.opener()),

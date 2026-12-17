@@ -19,7 +19,7 @@ use super::{
     BUTTON_ALIGNMENTS, Block, BlockKind, BlockTree, GALLERY_COLUMNS_RANGE, IMAGE_ALIGNMENTS,
     IMAGE_WIDTH_RANGE, LAYOUT_ALIGN, LAYOUT_CELLS_RANGE, LAYOUT_DEPTH_MAX, LAYOUT_JUSTIFY,
     LAYOUT_STACK, LAYOUT_WIDTHS, STYLE_NAME_MAX, STYLED_KINDS, SizeUse, TEXT_ALIGNMENTS,
-    is_style_name, takes_style,
+    is_font_size_name, is_style_name, takes_style,
 };
 use crate::error::{CoreError, Result};
 
@@ -44,7 +44,8 @@ impl BlockTree {
     ///   [`crate::is_safe_href`], its `align` is one of [`BUTTON_ALIGNMENTS`], and it
     ///   has no children;
     /// - a `paragraph`'s or `heading`'s `align`, when set, is one of
-    ///   [`TEXT_ALIGNMENTS`];
+    ///   [`TEXT_ALIGNMENTS`], and its `font_size`, when set, a
+    ///   [font size's name](is_font_size_name);
     /// - no two blocks anywhere in the tree share a `uid`.
     /// - a `form_field` or `form_submit` is refused: they belong only in a form's body,
     ///   which [`Self::validate_form_body`] checks; a `form_embed` names a form by a
@@ -377,10 +378,25 @@ impl Block {
                     return Err(invalid(path, W, "a button holds no children".to_owned()));
                 }
             }
-            BlockKind::Paragraph { align, .. } | BlockKind::Heading { align, .. } => {
+            BlockKind::Paragraph {
+                align, font_size, ..
+            }
+            | BlockKind::Heading {
+                align, font_size, ..
+            } => {
+                let what = self.kind.type_name();
                 if let Some(align) = align {
-                    let what = self.kind.type_name();
                     one_of(path, what, "align", align, &TEXT_ALIGNMENTS)?;
+                }
+                if let Some(size) = font_size.as_deref().filter(|s| !is_font_size_name(s)) {
+                    return Err(invalid(
+                        path,
+                        what,
+                        format!(
+                            "font_size {size:?} is not a font size's name (lowercase letters and \
+                             digits joined by single hyphens, at most {STYLE_NAME_MAX} bytes)"
+                        ),
+                    ));
                 }
             }
             BlockKind::Quote { .. }

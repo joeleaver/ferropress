@@ -74,7 +74,14 @@ fn block(kind: BlockKind, children: Vec<Block>) -> Block {
 }
 
 fn para(runs: Vec<InlineRun>) -> Block {
-    block(BlockKind::Paragraph { runs, align: None }, Vec::new())
+    block(
+        BlockKind::Paragraph {
+            runs,
+            align: None,
+            font_size: None,
+        },
+        Vec::new(),
+    )
 }
 
 fn p(text: &str) -> Block {

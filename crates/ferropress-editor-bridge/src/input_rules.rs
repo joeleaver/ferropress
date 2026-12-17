@@ -104,7 +104,8 @@ mod tests {
             Some(BlockKind::Heading {
                 level: 2,
                 runs: Vec::new(),
-                align: None
+                align: None,
+                font_size: None
             })
         );
         assert_eq!(

@@ -79,6 +79,7 @@ impl Converter<'_, '_> {
         let n = columns.len();
         let mut cells = Vec::with_capacity(n);
         for (k, column) in columns.into_iter().enumerate() {
+            self.block_size_lost(column);
             let size = self.column_width(column);
             let align = vertical_alignment(column);
             let content = self.inside(&format!("column {} of {n}", k + 1), |conv| {

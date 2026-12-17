@@ -39,7 +39,7 @@ pub use form_budget::{
     FieldCost, FormBodyBudget, form_body_worst_case,
 };
 pub use size::{CssSize, Number, SizeUse, Unit};
-pub use style::{STYLE_NAME_MAX, STYLED_KINDS, is_style_name, takes_style};
+pub use style::{STYLE_NAME_MAX, STYLED_KINDS, is_font_size_name, is_style_name, takes_style};
 
 /// The values [`BlockKind::Image`]'s `align` may take.
 pub const IMAGE_ALIGNMENTS: [&str; 5] = ["left", "right", "center", "wide", "full"];
@@ -295,6 +295,12 @@ pub enum BlockKind {
         /// unchanged.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         align: Option<String>,
+        /// How large its text is: the name of a font size the theme declares
+        /// (`[[font_sizes]]`), which its CSS draws. `None`: the theme's own size. A
+        /// name the active theme lacks is kept and shows at that size. It follows
+        /// [`is_font_size_name`].
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        font_size: Option<String>,
     },
     Heading {
         level: u8,
@@ -302,6 +308,9 @@ pub enum BlockKind {
         /// As a paragraph's `align`.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         align: Option<String>,
+        /// As a paragraph's `font_size`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        font_size: Option<String>,
     },
     /// A picture from the media library, shown as a `<figure>`. Everything past
     /// `media` / `alt` is optional and serde-defaulted, so a tree written before
@@ -510,6 +519,8 @@ pub struct InlineRun {
 
 #[cfg(test)]
 mod button_tests;
+#[cfg(test)]
+mod font_size_tests;
 #[cfg(test)]
 mod layout_tests;
 #[cfg(test)]

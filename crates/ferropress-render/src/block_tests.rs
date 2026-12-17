@@ -120,6 +120,7 @@ fn a_gallery_is_a_figure_of_figures_with_its_columns() {
                 BlockKind::Paragraph {
                     runs: vec![run("stray", &[], None)],
                     align: None,
+                    font_size: None,
                 },
                 vec![],
             ),
@@ -174,7 +175,8 @@ fn a_line_break_is_br_after_escaping_in_every_prose_block() {
             block(
                 BlockKind::Paragraph {
                     runs: runs(),
-                    align: None
+                    align: None,
+                    font_size: None
                 },
                 vec![]
             ),
@@ -182,7 +184,8 @@ fn a_line_break_is_br_after_escaping_in_every_prose_block() {
                 BlockKind::Heading {
                     level: 2,
                     runs: runs(),
-                    align: None
+                    align: None,
+                    font_size: None
                 },
                 vec![]
             ),
@@ -253,12 +256,47 @@ fn a_look_alike_host_stays_a_link() {
 }
 
 #[test]
+fn a_paragraphs_or_headings_font_size_is_a_class_beside_its_alignment() {
+    let p = |align: Option<&str>, size: &str| {
+        block(
+            BlockKind::Paragraph {
+                runs: vec![run("Hi", &[], None)],
+                align: align.map(str::to_owned),
+                font_size: Some(size.to_owned()),
+            },
+            vec![],
+        )
+    };
+    let h = block(
+        BlockKind::Heading {
+            level: 2,
+            runs: vec![run("Rooms", &[], None)],
+            align: None,
+            font_size: Some("x-large".to_owned()),
+        },
+        vec![],
+    );
+    assert_eq!(
+        html(vec![
+            p(None, "medium"),
+            p(Some("center"), "2xl"),
+            h,
+            // Not a size's name (refused on save): no class, no markup of its own.
+            p(None, "big\"><script>"),
+        ]),
+        "<p class=\"fp-size-medium\">Hi</p><p class=\"fp-text-center fp-size-2xl\">Hi</p>\
+         <h2 class=\"fp-size-x-large\">Rooms</h2><p>Hi</p>"
+    );
+}
+
+#[test]
 fn a_paragraphs_or_headings_alignment_is_a_text_class() {
     let p = |align: Option<&str>| {
         block(
             BlockKind::Paragraph {
                 runs: vec![run("Hi", &[], None)],
                 align: align.map(str::to_owned),
+                font_size: None,
             },
             vec![],
         )
@@ -268,6 +306,7 @@ fn a_paragraphs_or_headings_alignment_is_a_text_class() {
             level: 3,
             runs: vec![run("Cards", &[], None)],
             align: Some("center".to_owned()),
+            font_size: None,
         },
         vec![],
     );

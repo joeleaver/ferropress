@@ -31,7 +31,14 @@ fn block(kind: BlockKind, children: Vec<Block>) -> Block {
 }
 
 fn para(runs: Vec<InlineRun>) -> Block {
-    block(BlockKind::Paragraph { runs, align: None }, Vec::new())
+    block(
+        BlockKind::Paragraph {
+            runs,
+            align: None,
+            font_size: None,
+        },
+        Vec::new(),
+    )
 }
 
 fn p(text: &str) -> Block {
@@ -76,6 +83,7 @@ fn prose_round_trips() {
                 level: 2,
                 runs: vec![t("A "), run("title", &["italic"], None)],
                 align: None,
+                font_size: None,
             },
             Vec::new(),
         ),
@@ -271,6 +279,7 @@ fn what_markdown_leaves_out_is_named_by_block() {
                 level: 9,
                 runs: vec![t("deep")],
                 align: None,
+                font_size: None,
             },
             Vec::new(),
         ),
@@ -284,6 +293,7 @@ fn what_markdown_leaves_out_is_named_by_block() {
             BlockKind::Paragraph {
                 runs: vec![t("parent")],
                 align: None,
+                font_size: None,
             },
             vec![p("child")],
         ),

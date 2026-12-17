@@ -59,7 +59,11 @@ use super::Converted;
 ///   flattened it (`layout_flattened`, see [`MEDIA_TEXT_FLATTENED`]); and a layout keeps
 ///   the wide or full width its block had, where version 9 dropped it without a word (see
 ///   [`LAYOUT_WIDTH_DROPPED`]).
-pub const CONVERTER_VERSION: u64 = 10;
+/// - **11**: a paragraph's or heading's font size (the `fontSize` attribute, the
+///   `has-<name>-font-size` class) is kept when the active theme declares a size of that
+///   name, where version 10 dropped every size without a word (see [`FONT_SIZE_LOST`]).
+///   A size that can't be kept is reported, as `font_size_dropped`.
+pub const CONVERTER_VERSION: u64 = 11;
 
 /// What a converter before version 9 lost when it dropped a text link's new window. It
 /// never reported it; [`earlier_codes`] assumes it for a body this converter keeps such a
@@ -102,6 +106,11 @@ pub const BUTTON_FLATTENED: &str = "button_flattened";
 /// converter keeps an alignment in, so a re-run converts that entry again.
 pub const TEXT_ALIGN_DROPPED: &str = "text_align_dropped";
 
+/// What a converter before version 11 lost when it dropped a paragraph's or heading's font
+/// size. It never reported it; [`earlier_codes`] assumes it for a body this converter
+/// keeps a size in, so a re-run converts that entry again.
+pub const FONT_SIZE_LOST: &str = "font_size_lost";
+
 /// The codes a converter before version 2 reported a form's pieces under, which this
 /// one reports as `form_found`: the same loss, named differently.
 pub const FORM_CODES_BEFORE_2: [&str; 5] = [
@@ -132,6 +141,8 @@ pub struct Summary {
     pub holds_media_text: bool,
     /// A layout wider than the text.
     pub holds_layout_width: bool,
+    /// A paragraph or heading with a font size.
+    pub holds_font_size: bool,
 }
 
 impl Summary {
@@ -158,6 +169,18 @@ impl Summary {
             holds_layout_width: holds(&converted.tree.blocks, &|k| {
                 matches!(k, BlockKind::Layout { width: Some(_), .. })
             }),
+            holds_font_size: holds(&converted.tree.blocks, &|k| {
+                matches!(
+                    k,
+                    BlockKind::Paragraph {
+                        font_size: Some(_),
+                        ..
+                    } | BlockKind::Heading {
+                        font_size: Some(_),
+                        ..
+                    }
+                )
+            }),
         }
     }
 }
@@ -166,9 +189,9 @@ impl Summary {
 /// `now`, as far as is known from what each version changed, together with the losses
 /// it never reported (a re-run reads those as reported, beside a record's own codes:
 /// [`BUTTON_FLATTENED`], [`TEXT_ALIGN_DROPPED`], [`STYLE_LOST`], [`DIVI_FLATTENED`],
-/// [`LINK_WINDOW_DROPPED`], [`MEDIA_TEXT_FLATTENED`], [`LAYOUT_WIDTH_DROPPED`]). `stored`
-/// is the tree that conversion wrote, when it is still as written (the record's stamp
-/// matches): it tells a version-0 record made by 0.9.0 (already holding layouts) from one
+/// [`LINK_WINDOW_DROPPED`], [`MEDIA_TEXT_FLATTENED`], [`LAYOUT_WIDTH_DROPPED`],
+/// [`FONT_SIZE_LOST`]). `stored` is the tree that conversion wrote, when it is still as
+/// written (the record's stamp matches): it tells a version-0 record made by 0.9.0 (already holding layouts) from one
 /// made by an older converter. `None` predicts the most an older converter can have lost.
 pub fn earlier_codes(
     version: u64,
@@ -200,6 +223,9 @@ pub fn earlier_codes(
     }
     if version < 10 && now.holds_layout_width {
         codes.insert(LAYOUT_WIDTH_DROPPED);
+    }
+    if version < 11 && now.holds_font_size {
+        codes.insert(FONT_SIZE_LOST);
     }
     codes
 }

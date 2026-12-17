@@ -122,6 +122,7 @@ impl Converter<'_, '_> {
                     new_window: false,
                 }],
                 align: None,
+                font_size: None,
             }));
         };
         let align = align.and_then(|a| BUTTON_ALIGNMENTS.iter().find(|k| **k == a));
@@ -271,6 +272,14 @@ impl Converter<'_, '_> {
             self.block_children(*el, f);
             return;
         };
+        // A button has no size: the block's, or the one on its markup.
+        match look {
+            Some(b) => self.block_size_lost(b),
+            None => {
+                self.element_size_lost(el);
+                self.element_size_lost(link);
+            }
+        }
         let own = ["left", "center", "right"]
             .into_iter()
             .find(|a| has(el, &format!("align{a}")));

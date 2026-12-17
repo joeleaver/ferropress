@@ -16,7 +16,7 @@ use serde_json::Value;
 use super::figures::{ImageHint, ImageOutcome};
 use super::galleries::columns_from_classes;
 use super::gutenberg::{GBlock, Inner};
-use super::html::{Flow, Mode};
+use super::html::{Flow, Look, Mode};
 use super::inline::Style;
 use super::parse::Parsed;
 use super::{Converter, block_with, embeds, text_align};
@@ -48,6 +48,21 @@ const HTML_BLOCKS: [&str; 17] = [
 /// [`is_row`]; a column outside a columns block has no layout to sit in.)
 const CONTAINERS: [&str; 4] = ["core/group", "core/column", "core/cover", "core/row"];
 
+/// Blocks that may carry a font size for the text of the blocks in them, and that the
+/// converter reads from their attributes: the size has nowhere to sit, and is reported.
+/// (A block converted from its HTML reports it from there.)
+const SIZELESS: [&str; 9] = [
+    "core/group",
+    "core/row",
+    "core/column",
+    "core/columns",
+    "core/cover",
+    "core/media-text",
+    "core/buttons",
+    "core/gallery",
+    "core/image",
+];
+
 impl Converter<'_, '_> {
     /// Map one block (and what it holds) onto `out`.
     pub(crate) fn map_block(&mut self, b: &GBlock, out: &mut Vec<Block>) {
@@ -55,6 +70,9 @@ impl Converter<'_, '_> {
         if let Some(plugin) = crate::forms::block_plugin(name) {
             // The form and its field blocks: one finding, nothing imported.
             return self.form_block(b, &plugin);
+        }
+        if SIZELESS.contains(&name) {
+            self.block_size_lost(b);
         }
         match name {
             // Divi wraps its builder's shortcodes in a placeholder block when the block
@@ -71,7 +89,11 @@ impl Converter<'_, '_> {
                 self.html_into(&b.html(), out);
             }
             "core/paragraph" | "core/heading" => {
-                self.html_into_aligned(&b.html(), text_align::of_block(b), out)
+                let look = Look {
+                    align: text_align::of_block(b),
+                    size: self.block_size(b),
+                };
+                self.html_into_looking(&b.html(), look, out)
             }
             n if HTML_BLOCKS.contains(&n) => self.html_into(&b.html(), out),
             "core/image" => out.extend(self.image_block(b)),
@@ -144,14 +166,13 @@ impl Converter<'_, '_> {
 
     /// A block-editor HTML fragment.
     pub(super) fn html_into(&mut self, html: &str, out: &mut Vec<Block>) {
-        self.html_into_aligned(html, None, out);
+        self.html_into_looking(html, Look::default(), out);
     }
 
-    /// [`Self::html_into`], its text under `align` (from the block's attributes)
-    /// where its markup says nothing else.
-    fn html_into_aligned(&mut self, html: &str, align: Option<&'static str>, out: &mut Vec<Block>) {
+    /// [`Self::html_into`], its text under `look` (from the block's attributes).
+    fn html_into_looking(&mut self, html: &str, look: Look, out: &mut Vec<Block>) {
         let (html, codes) = self.expand_shortcodes(html);
-        out.extend(self.html_blocks_aligned(&html, Mode::Html, &codes, align));
+        out.extend(self.html_blocks_looking(&html, Mode::Html, &codes, look));
     }
 
     /// A container's pieces in order: its own HTML (a cover's background image) and its
@@ -414,7 +435,11 @@ impl Converter<'_, '_> {
             self.inline_children(*doc.root_element(), &Style::default(), &mut f);
             let runs = f.runs.take();
             if !runs.is_empty() {
-                items.push(super::block(BlockKind::Paragraph { runs, align: None }));
+                items.push(super::block(BlockKind::Paragraph {
+                    runs,
+                    align: None,
+                    font_size: None,
+                }));
             }
         }
         if items.is_empty() {

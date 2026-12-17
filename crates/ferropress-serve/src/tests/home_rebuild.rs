@@ -218,6 +218,7 @@ async fn home_rebuild_reflects_edited_static_front_after_eviction() {
                 new_window: false,
             }],
             align: None,
+            font_size: None,
         },
         children: Vec::new(),
         style: None,

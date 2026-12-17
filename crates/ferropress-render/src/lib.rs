@@ -175,7 +175,11 @@ mod tests {
     }
 
     fn para(runs: Vec<InlineRun>) -> BlockTree {
-        BlockTree::from_blocks(vec![block(BlockKind::Paragraph { runs, align: None })])
+        BlockTree::from_blocks(vec![block(BlockKind::Paragraph {
+            runs,
+            align: None,
+            font_size: None,
+        })])
     }
 
     fn block(kind: BlockKind) -> Block {
@@ -192,6 +196,7 @@ mod tests {
         let tree = BlockTree::from_blocks(vec![block(BlockKind::Paragraph {
             runs: vec![run("hello <b> & 'world'")],
             align: None,
+            font_size: None,
         })]);
         let html = render(&tree, RenderMode::Publish);
         // The angle brackets and ampersand must be escaped; the <p> wrapper is
@@ -208,6 +213,7 @@ mod tests {
             level: 9, // out of range; renderer clamps into 1..=6
             runs: vec![run("Title")],
             align: None,
+            font_size: None,
         })]);
         let html = render(&tree, RenderMode::Publish);
         assert!(html.as_str().contains("<h6>Title</h6>"));
@@ -220,6 +226,7 @@ mod tests {
             kind: BlockKind::Paragraph {
                 runs: vec![run(t)],
                 align: None,
+                font_size: None,
             },
             children: Vec::new(),
             style: None,

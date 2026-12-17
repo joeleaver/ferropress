@@ -29,7 +29,8 @@ impl Converter<'_, '_> {
 
     fn list_items(&mut self, el: ElementRef, f: &Flow) -> Option<ferropress_core::Block> {
         let ordered = el.value().name() == "ol";
-        // The alignment its items' text inherits: the list's own, else the flow's.
+        // The alignment its items' text inherits: the list's own, else the flow's. (Its
+        // own font size is the flow's already.)
         let list_align = text_align::of_element(el).or(f.align);
         let mut items = Vec::new();
         for child in el.children() {
@@ -42,13 +43,18 @@ impl Converter<'_, '_> {
                     // (which is how the editor nests lists).
                     let mut item = f.nested();
                     item.align = text_align::of_element(child_el).or(list_align);
+                    item.size = self.size_within(child_el, f.size.as_deref());
                     for node in child.children() {
                         let nested = ElementRef::wrap(node)
                             .filter(|e| matches!(e.value().name(), "ul" | "ol"));
                         match nested {
                             Some(nested) => {
                                 self.flush(&mut item);
+                                // The nested list's own size, for its items only.
+                                let size = self.size_within(nested, item.size.as_deref());
+                                let outer = std::mem::replace(&mut item.size, size);
                                 let list = self.list(nested, &item);
+                                item.size = outer;
                                 item.out.extend(list);
                             }
                             None => self.inline_node(node, &Style::default(), &mut item),
@@ -60,6 +66,7 @@ impl Converter<'_, '_> {
                 "ul" | "ol" => {
                     let mut within = f.nested();
                     within.align = list_align;
+                    within.size = self.size_within(child_el, f.size.as_deref());
                     items.extend(self.list(child_el, &within));
                 }
                 _ => {}

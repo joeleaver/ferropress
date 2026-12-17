@@ -10,6 +10,7 @@ mod buttons;
 mod divi;
 mod embeds;
 mod external;
+mod font_size;
 mod forms;
 mod layout;
 mod links;

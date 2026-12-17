@@ -161,6 +161,7 @@ mod tests {
                         new_window: false,
                     }],
                     align: None,
+                    font_size: None,
                 },
                 Vec::new(),
             )

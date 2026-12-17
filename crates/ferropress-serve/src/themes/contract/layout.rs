@@ -52,6 +52,7 @@ pub(super) fn probe_body() -> String {
                     new_window: false,
                 }],
                 align: None,
+                font_size: None,
             },
             Vec::new(),
         )

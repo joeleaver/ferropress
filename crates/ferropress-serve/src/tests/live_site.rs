@@ -251,6 +251,7 @@ pub(super) fn paragraph(text: &str) -> Value {
                 new_window: false,
             }],
             align: None,
+            font_size: None,
         },
         children: Vec::new(),
         style: None,

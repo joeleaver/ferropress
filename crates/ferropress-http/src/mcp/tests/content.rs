@@ -62,6 +62,7 @@ async fn a_body_markdown_cannot_hold_is_flagged_and_editable_as_a_tree() {
                 new_window: false,
             }],
             align: None,
+            font_size: None,
         },
         children: Vec::new(),
         style: None,

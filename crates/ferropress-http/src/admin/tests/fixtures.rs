@@ -14,6 +14,7 @@ pub(crate) fn one_paragraph(text: &str) -> serde_json::Value {
                 new_window: false,
             }],
             align: None,
+            font_size: None,
         },
         children: Vec::new(),
         style: None,
