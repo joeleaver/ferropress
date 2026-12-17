@@ -765,15 +765,19 @@ the same name ([Font sizes](themes.md#font-sizes)). Only the name is stored; the
 - The name is read from the block's `fontSize` attribute, or from the `has-<name>-font-size`
   class. Case and hyphens don't count, since WordPress writes `2xl` as `has-2-xl-font-size`.
 - A size on a list, or on a container (a `<div>`) in classic markup, is taken by the paragraphs and
-  list items in it, as a browser would. A heading takes only a size set on itself.
+  list items in it, as a browser would. So is one on the parts of a definition list, a
+  `<summary>`, or a table as a whole, which become paragraphs. A heading takes only a size set on
+  itself.
 - **A name the theme doesn't declare** is dropped and reported (`font_size_dropped`). To keep it,
-  declare the size in the theme and run the import again: an entry whose report now has less in
-  it is converted again.
+  declare the size in the theme and run the import again. A plain re-run converts an entry again
+  when its last conversion reported `font_size_dropped` and this one reports none (the theme now
+  declares every size it needs). One that still drops some size, such as a custom one, is
+  converted again only with `--reconvert`.
 - **A custom size** (`22px`, typed in the block editor or inline in classic markup) is dropped and
   reported too. It is not matched to the nearest declared size: a theme declares names, and
   their lengths are in its CSS ([why](design/font-sizes.md)).
-- **A size on anything else** (a quote, a button, a group or column block, a few words in a
-  paragraph) is reported the same way, since only a paragraph or a heading has one.
+- **A size on anything else** (a quote or its citation, a button, a picture's caption, a table's
+  cell, a group or column block, a few words in a paragraph) is reported the same way, since only a paragraph or a heading has one.
 
 Each size is reported once per body for each reason, with where it was first found.
 

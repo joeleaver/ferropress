@@ -93,7 +93,11 @@ impl Converter<'_, '_> {
                     align: text_align::of_block(b),
                     size: self.block_size(b),
                 };
-                self.html_into_looking(&b.html(), look, out)
+                let (size, at) = (look.size.clone().flatten(), out.len());
+                self.html_into_looking(&b.html(), look, out);
+                if let Some(size) = size {
+                    self.block_size_worn(b, &size, &out[at..]);
+                }
             }
             n if HTML_BLOCKS.contains(&n) => self.html_into(&b.html(), out),
             "core/image" => out.extend(self.image_block(b)),
@@ -116,6 +120,7 @@ impl Converter<'_, '_> {
                     None => self.unsupported(b, "it holds no media source"),
                 }
                 self.caption_after(&doc, &mut f);
+                self.sizes_left(&doc, Some(b));
                 out.extend(f.out);
             }
             "core/more" => self.issue(Issue::new(
@@ -295,6 +300,7 @@ impl Converter<'_, '_> {
             }
         };
         out.extend(after);
+        self.sizes_left(&doc, Some(b));
         out
     }
 
@@ -330,6 +336,7 @@ impl Converter<'_, '_> {
                     self.look_not_kept(b, "gallery");
                 }
             }
+            self.sizes_left(&doc, Some(b));
             out.extend(f.out);
             return;
         }
@@ -362,6 +369,7 @@ impl Converter<'_, '_> {
                 self.caption_paragraph(cap, &mut f);
             }
         }
+        self.sizes_left(&doc, Some(b));
         out.extend(f.out);
     }
 
@@ -397,6 +405,7 @@ impl Converter<'_, '_> {
             None => self.unsupported(b, "it has no URL"),
         }
         self.caption_after(&doc, &mut f);
+        self.sizes_left(&doc, Some(b));
         out.extend(f.out);
     }
 
@@ -433,6 +442,7 @@ impl Converter<'_, '_> {
                 }
             };
             self.inline_children(*doc.root_element(), &Style::default(), &mut f);
+            self.sizes_left(&doc, None);
             let runs = f.runs.take();
             if !runs.is_empty() {
                 items.push(super::block(BlockKind::Paragraph {

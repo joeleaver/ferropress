@@ -155,6 +155,17 @@ fn a_size_on_anything_else_is_reported() {
         "<!-- wp:code {\"fontSize\":\"large\"} --><pre class=\"wp-block-code has-large-font-size\"><code>let x;</code></pre><!-- /wp:code -->",
         "<p>Some <span class=\"has-large-font-size\">larger</span> words</p>",
         "<p>Some <span style=\"color:red;font-size:30px\">larger</span> words</p>",
+        "<blockquote><p>Said</p><cite style=\"font-size:14px\">Someone</cite></blockquote>",
+        "<div class=\"has-large-font-size\"><blockquote>Said</blockquote></div>",
+        "<ul><li class=\"has-large-font-size\"><h3>A heading</h3></li></ul>",
+        "<ul><li>One <em class=\"has-large-font-size\">larger</em></li></ul>",
+        "<table><tr><td class=\"has-large-font-size\">A cell</td><td>B</td></tr></table>",
+        "<figure><img src=\"https://old.example/a.png\"><figcaption class=\"has-small-font-size\">A caption</figcaption></figure>",
+        "<!-- wp:image --><figure class=\"wp-block-image\"><img src=\"https://old.example/a.png\"/><figcaption>A <span style=\"font-size:9px\">caption</span></figcaption></figure><!-- /wp:image -->",
+        "[caption width=\"9\"]<img src=\"https://old.example/a.png\"> A <span style=\"font-size:9px\">caption</span>[/caption]",
+        "<div class=\"wp-block-buttons has-large-font-size\"><div class=\"wp-block-button\"><a class=\"wp-block-button__link\" href=\"/go\">Go</a></div></div>",
+        "<div class=\"wp-block-button\"><a class=\"wp-block-button__link\" href=\"/go\"><span style=\"font-size:20px\">Go</span></a></div>",
+        "<!-- wp:button --><div class=\"wp-block-button\"><a class=\"wp-block-button__link\" href=\"/go\"><span style=\"font-size:20px\">Go</span></a></div><!-- /wp:button -->",
     ] {
         let out = convert_sized(body);
         assert_eq!(dropped(&out).len(), 1, "{body}: {:?}", out.issues);
@@ -167,9 +178,73 @@ fn a_size_on_anything_else_is_reported() {
 }
 
 #[test]
+fn a_size_on_a_few_words_never_splits_the_text_around_them() {
+    for size in ["style=\"font-size:14px\"", "class=\"has-large-font-size\""] {
+        for tag in ["span", "strong", "a"] {
+            let words = format!("Intro <{tag} {size}>word</{tag}> outro");
+            for body in [words.clone(), format!("<div>{words}</div>")] {
+                let out = convert_sized(&body);
+                assert_eq!(
+                    sized(&out.tree.blocks),
+                    pairs(&[("Intro word outro", None)]),
+                    "{body}"
+                );
+                assert_eq!(dropped(&out).len(), 1, "{body}: {:?}", out.issues);
+            }
+        }
+    }
+}
+
+#[test]
+fn text_that_becomes_paragraphs_keeps_the_size_it_had() {
+    let out = convert_sized(
+        "<dl><dt class=\"has-large-font-size\">Term</dt><dd class=\"has-small-font-size\">Meaning</dd></dl>\
+         <details><summary class=\"has-medium-font-size\">More</summary><p>Hidden</p></details>\
+         <table class=\"has-small-font-size\"><caption class=\"has-large-font-size\">Title</caption><tr><td>A</td><td>B</td></tr></table>",
+    );
+    assert_eq!(
+        sized(&out.tree.blocks),
+        pairs(&[
+            ("Term", Some("large")),
+            ("Meaning", Some("small")),
+            ("More", Some("medium")),
+            ("Hidden", None),
+            ("Title", Some("large")),
+            ("A | B", Some("small")),
+        ])
+    );
+    assert!(dropped(&out).is_empty(), "{:?}", dropped(&out));
+}
+
+#[test]
+fn a_size_around_text_with_its_own_or_repeated_inside_it_is_no_loss() {
+    let out = convert_sized(
+        "<div class=\"has-large-font-size\"><p class=\"has-small-font-size\">Own</p></div>\
+         <p class=\"has-large-font-size\">Same <span class=\"has-large-font-size\">again</span></p>",
+    );
+    assert_eq!(
+        sized(&out.tree.blocks),
+        pairs(&[("Own", Some("small")), ("Same again", Some("large"))])
+    );
+    assert!(out.issues.is_empty(), "{:#?}", out.issues);
+}
+
+#[test]
+fn a_size_on_text_of_which_a_quote_took_some_is_reported() {
+    let out = convert_sized(
+        "<div class=\"has-large-font-size\"><p>Kept</p><blockquote>Said</blockquote></div>",
+    );
+    assert_eq!(sized(&out.tree.blocks), pairs(&[("Kept", Some("large"))]));
+    assert_eq!(dropped(&out).len(), 1, "{:?}", out.issues);
+}
+
+#[test]
 fn a_size_on_nothing_shown_is_no_loss() {
     let out = convert_sized(
-        "<!-- wp:paragraph --><p class=\"has-huge-font-size\"></p><!-- /wp:paragraph -->\
+        "<!-- wp:paragraph {\"fontSize\":\"huge\"} --><p class=\"has-huge-font-size\"></p><!-- /wp:paragraph -->\
+         <!-- wp:paragraph {\"style\":{\"typography\":{\"fontSize\":\"22px\"}}} --><p style=\"font-size:22px\"></p><!-- /wp:paragraph -->\
+         <!-- wp:buttons {\"fontSize\":\"huge\"} --><div class=\"wp-block-buttons has-huge-font-size\"></div><!-- /wp:buttons -->\
+         <!-- wp:paragraph --><p class=\"has-huge-font-size\"></p><!-- /wp:paragraph -->\
          <!-- wp:paragraph --><p style=\"font-size:inherit\">Text</p><!-- /wp:paragraph -->",
     );
     assert!(out.issues.is_empty(), "{:#?}", out.issues);

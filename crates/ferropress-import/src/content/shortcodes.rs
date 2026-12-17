@@ -459,6 +459,7 @@ impl Converter<'_, '_> {
         };
         let outcome = self.image(img, hint);
         f.out.extend(outcome.into_blocks());
+        self.sizes_left(&doc, None);
     }
 
     /// `[gallery ids="1,2,3" columns="3" link="file"]`, or with no ids the images

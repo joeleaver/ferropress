@@ -43,7 +43,7 @@ impl Converter<'_, '_> {
                     // (which is how the editor nests lists).
                     let mut item = f.nested();
                     item.align = text_align::of_element(child_el).or(list_align);
-                    item.size = self.size_within(child_el, f.size.as_deref());
+                    let item_size = self.size_in(child, &mut item);
                     for node in child.children() {
                         let nested = ElementRef::wrap(node)
                             .filter(|e| matches!(e.value().name(), "ul" | "ol"));
@@ -51,23 +51,26 @@ impl Converter<'_, '_> {
                             Some(nested) => {
                                 self.flush(&mut item);
                                 // The nested list's own size, for its items only.
-                                let size = self.size_within(nested, item.size.as_deref());
-                                let outer = std::mem::replace(&mut item.size, size);
+                                let size = self.size_in(node, &mut item);
                                 let list = self.list(nested, &item);
-                                item.size = outer;
                                 item.out.extend(list);
+                                self.size_out(size, &mut item);
                             }
                             None => self.inline_node(node, &Style::default(), &mut item),
                         }
                     }
                     self.flush(&mut item);
+                    self.size_out(item_size, &mut item);
                     items.extend(item.out);
                 }
                 "ul" | "ol" => {
                     let mut within = f.nested();
                     within.align = list_align;
-                    within.size = self.size_within(child_el, f.size.as_deref());
-                    items.extend(self.list(child_el, &within));
+                    let size = self.size_in(child, &mut within);
+                    let list = self.list(child_el, &within);
+                    within.out.extend(list);
+                    self.size_out(size, &mut within);
+                    items.extend(within.out);
                 }
                 _ => {}
             }
@@ -124,6 +127,7 @@ impl Converter<'_, '_> {
 
     pub(crate) fn definition_list(&mut self, el: ElementRef, f: &mut Flow) {
         for child in el.child_elements() {
+            let size = self.size_in(*child, f);
             match child.value().name() {
                 "dt" => {
                     self.inline_children(*child, &Style::default().with_mark("bold"), f);
@@ -134,6 +138,7 @@ impl Converter<'_, '_> {
                     self.flush(f);
                 }
             }
+            self.size_out(size, f);
         }
         self.issue(Issue::new(
             Level::Note,
@@ -146,8 +151,10 @@ impl Converter<'_, '_> {
         for child in el.children() {
             match ElementRef::wrap(child) {
                 Some(c) if c.value().name() == "summary" => {
+                    let size = self.size_in(child, f);
                     self.inline_children(child, &Style::default().with_mark("bold"), f);
                     self.flush(f);
+                    self.size_out(size, f);
                 }
                 _ => self.block_node(child, f),
             }

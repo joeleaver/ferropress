@@ -106,7 +106,7 @@ pub(super) const DROPPED: [&str; 18] = [
 
 /// Elements that are blocks of their own wherever they appear: inside a paragraph
 /// they split it.
-pub(super) const BREAKOUT: [&str; 21] = [
+const BREAKOUT: [&str; 21] = [
     "img",
     "iframe",
     "video",
@@ -181,6 +181,7 @@ impl Converter<'_, '_> {
         flow.size = look.size.flatten();
         self.block_children(*doc.root_element(), &mut flow);
         self.flush(&mut flow);
+        self.sizes_left(&doc, None);
         flow.out
     }
 
@@ -383,7 +384,6 @@ impl Converter<'_, '_> {
                 self.flat_text(node, style, f);
                 return;
             }
-            self.inline_size(node);
             self.inline_element(node, style, f);
             self.leave();
         } else {
@@ -638,7 +638,7 @@ impl Converter<'_, '_> {
 }
 
 /// Whether an element is inline (its text flows in the surrounding block).
-fn is_inline(name: &str) -> bool {
+pub(super) fn is_inline(name: &str) -> bool {
     matches!(
         name,
         "a" | "abbr"

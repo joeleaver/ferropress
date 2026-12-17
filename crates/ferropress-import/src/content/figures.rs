@@ -295,7 +295,7 @@ impl Converter<'_, '_> {
                 cap.out.push(block(BlockKind::Paragraph {
                     runs: std::mem::take(&mut runs),
                     align: None,
-                    font_size: None,
+                    font_size: f.size.clone(),
                 }));
             }
             after.extend(cap.out);
@@ -380,15 +380,17 @@ impl Converter<'_, '_> {
     /// A caption on its own: a paragraph (and whatever block content it held).
     pub(crate) fn caption_paragraph(&mut self, cap: ElementRef, f: &mut Flow) {
         let mut after = Vec::new();
+        let size = self.size_in(*cap, f);
         let runs = self.caption_runs(cap, f, &mut after);
         if !runs.is_empty() {
             f.out.push(block(BlockKind::Paragraph {
                 runs,
                 align: None,
-                font_size: None,
+                font_size: f.size.clone(),
             }));
         }
         f.out.extend(after);
+        self.size_out(size, f);
     }
 
     /// An embed block for a URL. A Kindle Instant Preview card is the `kindle` embed

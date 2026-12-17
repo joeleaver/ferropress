@@ -39,7 +39,9 @@ the block. It does not pick the nearest declared size, for three reasons:
 
 A `fontSize` whose name the theme doesn't declare is reported the same way rather than stored:
 it was the old theme's name, and keeping names the new one lacks would fill the editor with
-sizes that do nothing. Declaring the name and running the import again keeps it.
+sizes that do nothing. Declaring the name and running the import again
+keeps it (with `--reconvert`, if the entry still drops another size: a re-run compares the
+codes an entry reported, not each size).
 
 ## Importing
 

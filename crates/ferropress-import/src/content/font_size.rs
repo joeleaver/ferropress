@@ -5,20 +5,26 @@
 //! `has-<slug>-font-size` class on what it saved. A size of the same name in the active
 //! theme ([`super::Styles::font_size`]) is kept; its text wears it, and so do the paragraphs a
 //! sized element holds, as CSS inherits it (a heading has a size of its own, so it takes
-//! only one set on itself). Anything else is reported (`font_size_dropped`), once per
+//! only one set on itself). An inline element (a `<span>`) has no block to wear its size. Anything else is reported (`font_size_dropped`), once per
 //! body for each size and reason: a size the theme doesn't declare, a custom one
 //! (`style.typography.fontSize`, an inline `font-size`), which is never matched to the
 //! nearest declared size, and a size on something that holds none (a quote, a button, a
 //! group, a few words in a paragraph).
+//!
+//! The walk asks for the sizes it can keep ([`Converter::size_in`]); once a document is
+//! walked, [`Converter::sizes_left`] reports every one nobody asked for, wherever it is.
 
-use ego_tree::NodeRef;
+use std::collections::{BTreeSet, HashSet};
+
+use ego_tree::{NodeId, NodeRef};
 use ferropress_core::{Block, BlockKind};
-use scraper::{CaseSensitivity, ElementRef, Node};
+use scraper::{CaseSensitivity, ElementRef, Html, Node};
 use serde_json::Value;
 
 use super::Converter;
 use super::gutenberg::GBlock;
-use super::html::{BREAKOUT, DROPPED, Flow};
+use super::html::{DROPPED, Flow, is_inline};
+use super::parse::plain_text;
 use crate::report::{FONT_SIZE_DROPPED, Issue, Level};
 
 /// A size as WordPress wrote it.
@@ -97,6 +103,23 @@ impl Written {
                 .then(|| Self::value(value))
         })?
     }
+
+    /// Whether `other` is this size, as a block's attribute and its saved class write
+    /// one theme size differently.
+    fn same(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Written::Named(a), Written::Named(b)) => plain(a) == plain(b),
+            _ => self == other,
+        }
+    }
+}
+
+/// A size's name without its case and hyphens.
+fn plain(name: &str) -> String {
+    name.chars()
+        .filter(|c| !matches!(c, '-' | '_' | ' '))
+        .map(|c| c.to_ascii_lowercase())
+        .collect()
 }
 
 /// The one of `names` (the sizes a theme declares) that WordPress's size `slug` is:
@@ -106,17 +129,27 @@ pub fn matching_size<'n>(
     names: impl Iterator<Item = &'n str> + Clone,
     slug: &str,
 ) -> Option<&'n str> {
-    let plain = |s: &str| {
-        s.chars()
-            .filter(|c| !matches!(c, '-' | '_' | ' '))
-            .map(|c| c.to_ascii_lowercase())
-            .collect::<String>()
-    };
     let wanted = plain(slug);
     names
         .clone()
         .find(|n| *n == slug)
         .or_else(|| names.clone().find(|n| plain(n) == wanted))
+}
+
+/// The font sizes a conversion has dealt with.
+#[derive(Default)]
+pub(crate) struct Sizes {
+    /// The reports made so far, each message once per body.
+    reported: BTreeSet<String>,
+    /// The sized elements asked for their size, by the document they are in
+    /// ([`document`]), until [`Converter::sizes_left`] is done with it.
+    asked: HashSet<(usize, NodeId)>,
+}
+
+/// Which parsed document `node` is in, among those being walked: its tree's address,
+/// which stays put while the walk borrows it.
+fn document(node: NodeRef<Node>) -> usize {
+    std::ptr::from_ref(node.tree()) as usize
 }
 
 /// A sized element the walk is inside ([`Converter::size_in`]).
@@ -126,6 +159,7 @@ pub(crate) struct Scope {
     /// The theme's size the element set, how WordPress wrote it, and how many blocks
     /// the flow held before it.
     set: Option<(String, Written, usize)>,
+    /// The element's start tag, for a report.
     opener: String,
 }
 
@@ -139,8 +173,22 @@ fn opener(el: ElementRef) -> String {
     tag
 }
 
+/// An element whose own text is never shown: dropped, or what media falls back to.
+fn hides_text(name: &str) -> bool {
+    DROPPED.contains(&name) || ["iframe", "video", "audio", "object", "embed"].contains(&name)
+}
+
+/// Whether `el` holds text the page shows.
 fn has_text(el: ElementRef) -> bool {
-    el.text().any(|t| !t.trim().is_empty())
+    let mut left = vec![*el];
+    while let Some(node) = left.pop() {
+        match node.value() {
+            Node::Text(t) if !t.trim().is_empty() => return true,
+            Node::Element(e) if hides_text(e.name()) => {}
+            _ => left.extend(node.children()),
+        }
+    }
+    false
 }
 
 fn is_button(el: ElementRef) -> bool {
@@ -151,15 +199,46 @@ fn is_button(el: ElementRef) -> bool {
     has("wp-block-button") || has("wp-block-buttons")
 }
 
-/// Whether a paragraph or heading in `blocks`, at any depth, has the size `name`.
-fn worn(blocks: &[Block], name: &str) -> bool {
-    blocks.iter().any(|b| {
-        matches!(
-            &b.kind,
-            BlockKind::Paragraph { font_size: Some(s), .. }
-                | BlockKind::Heading { font_size: Some(s), .. } if s == name
-        ) || worn(&b.children, name)
-    })
+/// What the blocks made of some text under a size are.
+#[derive(Default)]
+struct Became {
+    /// A paragraph (which wears the size, or one set on it), or a heading that wears it.
+    sized: bool,
+    /// A heading that does not: it takes no size from around it.
+    heading: bool,
+    /// Text that has no size: a quote, code, a button, a picture's caption.
+    sizeless: bool,
+}
+
+impl Became {
+    fn of(blocks: &[Block], name: &str) -> Self {
+        let mut became = Self::default();
+        became.add(blocks, name);
+        became
+    }
+
+    fn add(&mut self, blocks: &[Block], name: &str) {
+        for b in blocks {
+            match &b.kind {
+                BlockKind::Paragraph { .. } => self.sized = true,
+                BlockKind::Heading { font_size, .. } if font_size.as_deref() == Some(name) => {
+                    self.sized = true;
+                }
+                BlockKind::Heading { .. } => self.heading = true,
+                BlockKind::Quote { .. } | BlockKind::Code { .. } | BlockKind::Button { .. } => {
+                    self.sizeless = true;
+                }
+                BlockKind::Image { caption, .. } if !caption.is_empty() => self.sizeless = true,
+                _ => {}
+            }
+            self.add(&b.children, name);
+        }
+    }
+
+    /// Whether some of the text has the size nowhere.
+    fn lost_some(&self) -> bool {
+        self.sizeless || (self.heading && !self.sized)
+    }
 }
 
 impl Converter<'_, '_> {
@@ -170,7 +249,7 @@ impl Converter<'_, '_> {
             Written::Custom(css) => css.clone(),
         };
         let message = format!("the font size {size} was not kept: {why}");
-        if self.sizes_reported.insert(message.clone()) {
+        if self.sizes.reported.insert(message.clone()) {
             self.issue(Issue::new(Level::Note, FONT_SIZE_DROPPED, message).with_detail(detail));
         }
     }
@@ -190,17 +269,42 @@ impl Converter<'_, '_> {
         None
     }
 
+    /// Report `size`, kept as `name`, if some of the text it was set on, now `blocks`,
+    /// did not come to wear it.
+    fn size_worn(&mut self, name: &str, size: &Written, blocks: &[Block], detail: &str) {
+        if Became::of(blocks, name).lost_some() {
+            self.size_lost(
+                size,
+                "only a paragraph takes a size from around it, and some of this text became \
+                 something else",
+                detail,
+            );
+        }
+    }
+
     /// The size a paragraph or heading block's attributes give its text: `None` when
     /// they say nothing (its saved markup may), `Some(None)` when they name a size that
-    /// was not kept (and reported).
+    /// was not kept (and reported, if the block has any text).
     pub(crate) fn block_size(&mut self, b: &GBlock) -> Option<Option<String>> {
         let size = Written::of_block(b)?;
-        Some(self.keep_size(&size, b.opener()))
+        Some(if plain_text(&b.html()).is_empty() {
+            None
+        } else {
+            self.keep_size(&size, b.opener())
+        })
+    }
+
+    /// Report the size `b`'s attributes gave its text, kept as `name`, if some of what
+    /// the block became (`blocks`) does not wear it.
+    pub(crate) fn block_size_worn(&mut self, b: &GBlock, name: &str, blocks: &[Block]) {
+        if let Some(size) = Written::of_block(b) {
+            self.size_worn(name, &size, blocks, b.opener());
+        }
     }
 
     /// Report the size of a block that became nothing a size can sit on.
     pub(crate) fn block_size_lost(&mut self, b: &GBlock) {
-        if let Some(size) = Written::of_block(b) {
+        if let Some(size) = Written::of_block(b).filter(|_| !plain_text(&b.html()).is_empty()) {
             let what = b.name.trim_start_matches("core/");
             let why =
                 format!("only a paragraph or a heading has a size, and it was set on a {what}");
@@ -208,38 +312,48 @@ impl Converter<'_, '_> {
         }
     }
 
-    /// Report the size of an element that became nothing a size can sit on (a button,
-    /// some words of a paragraph, a line of a quote).
+    /// `doc` is walked: report each size set in it that nothing asked for (on a few words
+    /// of a paragraph, a citation, a caption, a table's cell, a button). Not one that only
+    /// repeats the size around it, or the size in the attributes of `block`, the block the
+    /// document was saved by: that one is dealt with already.
     #[inline(never)]
-    pub(crate) fn element_size_lost(&mut self, el: ElementRef) {
-        if let Some(size) = Written::of_element(el).filter(|_| has_text(el)) {
+    pub(crate) fn sizes_left(&mut self, doc: &Html, block: Option<&GBlock>) {
+        let here = document(doc.tree.root());
+        let block = block.and_then(Written::of_block);
+        let mut left = Vec::new();
+        for el in doc.root_element().descendent_elements() {
+            let Some(size) = Written::of_element(el) else {
+                continue;
+            };
+            if self.sizes.asked.contains(&(here, el.id())) || !has_text(el) {
+                continue;
+            }
+            let mut around = el.ancestors().filter_map(ElementRef::wrap);
+            if around.clone().any(|a| hides_text(a.value().name())) {
+                continue;
+            }
+            let outer = around
+                .find_map(Written::of_element)
+                .or_else(|| block.clone());
+            if !outer.is_some_and(|o| o.same(&size)) {
+                left.push((size, opener(el)));
+            }
+        }
+        self.sizes.asked.retain(|(doc, _)| *doc != here);
+        for (size, opener) in left {
             self.size_lost(
                 &size,
                 "only a whole paragraph or heading has a size, and it was set on something else",
-                &opener(el),
+                &opener,
             );
         }
     }
 
-    /// Report the font size an element in running text sets. One that breaks out of the
-    /// text is asked at block level instead ([`Self::size_in`]).
-    #[inline(never)]
-    pub(super) fn inline_size(&mut self, node: NodeRef<Node>) {
-        if let Some(el) = ElementRef::wrap(node)
-            && !BREAKOUT.contains(&el.value().name())
-            && !DROPPED.contains(&el.value().name())
-        {
-            self.element_size_lost(el);
-        }
-    }
-
-    /// The size `el` sets for its text, if it is one the theme declares; else the one
-    /// it sits under, `outer` (none, when it set one that was not kept).
-    pub(crate) fn size_within(&mut self, el: ElementRef, outer: Option<&str>) -> Option<String> {
-        match Written::of_element(el).filter(|_| has_text(el)) {
-            Some(size) => self.keep_size(&size, &opener(el)),
-            None => outer.map(str::to_owned),
-        }
+    /// The size `el` sets for its text. Once asked, it is the asker's to keep or report.
+    fn ask_size(&mut self, el: ElementRef) -> Option<Written> {
+        let size = Written::of_element(el).filter(|_| has_text(el))?;
+        self.sizes.asked.insert((document(*el), el.id()));
+        Some(size)
     }
 
     /// Entering `node` at block level: if it sets a size, or is a heading (which takes
@@ -253,13 +367,14 @@ impl Converter<'_, '_> {
         let heading = matches!(name, "h1" | "h2" | "h3" | "h4" | "h5" | "h6");
         if f.size_settled && (heading || name == "p") {
             // The block's attribute has said it.
+            self.ask_size(el);
             return None;
         }
-        if is_button(el) {
-            // Reported where the button is made.
+        if is_inline(name) || is_button(el) || hides_text(name) {
+            // No block of its own to wear a size: left for `sizes_left`.
             return None;
         }
-        let Some(size) = Written::of_element(el).filter(|_| has_text(el)) else {
+        let Some(size) = self.ask_size(el) else {
             if !heading || f.size.is_none() {
                 return None;
             }
@@ -282,20 +397,15 @@ impl Converter<'_, '_> {
     }
 
     /// Leaving the element [`Self::size_in`] entered: its text ends with it, the flow
-    /// takes back the size it had, and a size no block came to wear is reported.
+    /// takes back the size it had, and a size some of its text does not wear is reported.
     #[inline(never)]
     pub(crate) fn size_out(&mut self, scope: Option<Box<Scope>>, f: &mut Flow) {
         let Some(scope) = scope else { return };
         self.flush(f);
         f.size = scope.outer;
-        if let Some((name, size, at)) = scope.set
-            && !worn(f.out.get(at..).unwrap_or_default(), &name)
-        {
-            self.size_lost(
-                &size,
-                "only a paragraph or a heading has a size, and its text became neither",
-                &scope.opener,
-            );
+        if let Some((name, size, at)) = scope.set {
+            let blocks = f.out.get(at..).unwrap_or_default();
+            self.size_worn(&name, &size, blocks, &scope.opener);
         }
     }
 }

@@ -195,8 +195,8 @@ pub(crate) struct Converter<'c, 'a> {
     lost_links: links::LostAttributes,
     /// Whether a media-and-text block became a layout.
     pub(crate) media_text: bool,
-    /// The font sizes reported lost so far, each message once per body.
-    pub(crate) sizes_reported: std::collections::BTreeSet<String>,
+    /// The font sizes kept and reported so far.
+    sizes: font_size::Sizes,
 }
 
 impl<'c, 'a> Converter<'c, 'a> {
@@ -216,7 +216,7 @@ impl<'c, 'a> Converter<'c, 'a> {
             divi: divi::State::default(),
             lost_links: links::LostAttributes::default(),
             media_text: false,
-            sizes_reported: Default::default(),
+            sizes: font_size::Sizes::default(),
         }
     }
 
