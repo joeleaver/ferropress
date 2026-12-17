@@ -61,8 +61,36 @@ pub fn current_slug() -> String {
         .unwrap_or_default()
 }
 
-/// `GET /api/comments?slug=…` → the approved comments for `slug`.
-pub async fn fetch_comments(slug: &str) -> Result<Vec<CommentDto>, String> {
+/// The response header of `GET /api/comments` that says whether the entry takes new
+/// comments (`true` / `false`); mirrors `ferropress_http::island::comments::COMMENTS_OPEN_HEADER`.
+const COMMENTS_OPEN_HEADER: &str = "fp-comments-open";
+
+/// A page's comment thread as `GET /api/comments` gives it.
+pub struct Thread {
+    /// Its approved comments.
+    pub comments: Vec<CommentDto>,
+    /// Whether it takes new comments. A response without the header (a server from before
+    /// comments could be closed) reads as open.
+    pub open: bool,
+}
+
+/// Whether a [`COMMENTS_OPEN_HEADER`] value leaves the thread open: anything but `false`.
+fn open_from_header(value: Option<&str>) -> bool {
+    value.map(str::trim) != Some("false")
+}
+
+/// Why a comment wasn't posted.
+#[derive(Debug, PartialEq)]
+pub enum PostError {
+    /// The entry's comments are closed (a 403): its author closed them after the page loaded.
+    Closed,
+    /// Anything else: the network, the server, or a refused input.
+    Failed(String),
+}
+
+/// `GET /api/comments?slug=…` → the approved comments for `slug`, and whether it takes new
+/// ones.
+pub async fn fetch_comments(slug: &str) -> Result<Thread, String> {
     let resp = gloo_net::http::Request::get("/api/comments")
         .query([("slug", slug)])
         .send()
@@ -71,23 +99,29 @@ pub async fn fetch_comments(slug: &str) -> Result<Vec<CommentDto>, String> {
     if !resp.ok() {
         return Err(format!("comments request failed: {}", resp.status()));
     }
-    resp.json::<Vec<CommentDto>>()
+    let open = open_from_header(resp.headers().get(COMMENTS_OPEN_HEADER).as_deref());
+    let comments = resp
+        .json::<Vec<CommentDto>>()
         .await
-        .map_err(|e| e.to_string())
+        .map_err(|e| e.to_string())?;
+    Ok(Thread { comments, open })
 }
 
 /// `POST /api/comments` — submit a new (pending) comment.
-pub async fn post_comment(body: &NewComment<'_>) -> Result<(), String> {
+pub async fn post_comment(body: &NewComment<'_>) -> Result<(), PostError> {
     let resp = gloo_net::http::Request::post("/api/comments")
         .json(body)
-        .map_err(|e| e.to_string())?
+        .map_err(|e| PostError::Failed(e.to_string()))?
         .send()
         .await
-        .map_err(|e| e.to_string())?;
-    if !resp.ok() {
-        return Err(format!("comment submit failed: {}", resp.status()));
+        .map_err(|e| PostError::Failed(e.to_string()))?;
+    match resp.status() {
+        _ if resp.ok() => Ok(()),
+        403 => Err(PostError::Closed),
+        status => Err(PostError::Failed(format!(
+            "comment submit failed: {status}"
+        ))),
     }
-    Ok(())
 }
 
 /// `GET /api/search?q=…` → matching published posts, best-ranked first.
@@ -113,4 +147,19 @@ pub fn fmt_date(created_at: &str) -> String {
         .next()
         .unwrap_or(created_at)
         .to_owned()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::open_from_header;
+
+    #[test]
+    fn only_a_false_header_closes_the_thread() {
+        assert!(!open_from_header(Some("false")));
+        assert!(open_from_header(Some("true")));
+        assert!(
+            open_from_header(None),
+            "a server from before the header: open"
+        );
+    }
 }

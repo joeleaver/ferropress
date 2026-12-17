@@ -483,5 +483,6 @@ async fn malformed_or_missing_content_type_post_is_uniform_json_400() {
 // store double (no ONNX).
 // ---------------------------------------------------------------------------
 
+mod closed_comments;
 mod comment_create;
 mod search_double;

@@ -44,6 +44,9 @@ pub enum ApiError {
     BadRequest(String),
     /// 404 — no published entity / resource behind the request.
     NotFound,
+    /// 403 — the request is well formed, but the content refuses it (a new comment on an
+    /// entry whose comments are closed). The message is author-written and client-safe.
+    Forbidden(String),
     /// 503 — a backend the request needs is temporarily unavailable (e.g. the
     /// embedding model has not loaded). The cause is logged; the client gets a
     /// generic body.
@@ -73,6 +76,7 @@ impl IntoResponse for ApiError {
         let (status, message) = match self {
             ApiError::BadRequest(msg) => (StatusCode::BAD_REQUEST, msg),
             ApiError::NotFound => (StatusCode::NOT_FOUND, "not found".to_owned()),
+            ApiError::Forbidden(msg) => (StatusCode::FORBIDDEN, msg),
             ApiError::Unavailable(cause) => {
                 // Log the cause; the body stays generic so internals never leak.
                 tracing::warn!(%cause, "island API backend unavailable");

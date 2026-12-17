@@ -103,6 +103,7 @@ pub const ISLAND_CSS: &str = r#"
 .fp-body { margin: 0; white-space: pre-wrap; }
 .fp-form { margin-top: 28px; padding-top: 24px; border-top: 1px solid var(--fp-border, color-mix(in srgb, currentColor 20%, transparent)); display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
 .fp-form-title { font-weight: 600; }
+.fp-closed { margin: 28px 0 0; padding-top: 16px; border-top: 1px solid var(--fp-border, color-mix(in srgb, currentColor 20%, transparent)); color: var(--fp-muted, color-mix(in srgb, currentColor 75%, transparent)); }
 .fp-row { display: grid; gap: 10px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); }
 .fp-field { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; }
 .fp-field label { font-size: 0.8rem; color: var(--fp-muted, color-mix(in srgb, currentColor 75%, transparent)); }
