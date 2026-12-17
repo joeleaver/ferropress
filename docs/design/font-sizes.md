@@ -55,8 +55,9 @@ so a kind of markup nobody thought of costs a report too many, not a size lost i
 
 ### A size only in an inner block's settings
 
-A block Ferropress has no mapping for is converted from all the HTML it saved, the blocks inside it
-included, so their attributes are not read. WordPress nearly always writes a size into that HTML too,
+Many blocks are converted from all the HTML they saved, the blocks inside them included, so the
+inner blocks' attributes are not read: those Ferropress has no mapping for, and also lists, quotes,
+details, tables, paragraphs, headings, pictures and Custom HTML. WordPress nearly always writes a size into that HTML too,
 as a class, and then it is kept or reported like any other. When it is only in an inner block's
 attributes, the importer **leaves the HTML as it is and reports the size**.
 

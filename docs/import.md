@@ -782,7 +782,8 @@ the same name ([Font sizes](themes.md#font-sizes)). Only the name is stored; the
 - A size on a group, column or other container block is not passed down to the blocks in it. It is
   reported when some text in it has no size of its own.
 - **A block inside one that is converted from its saved HTML** (any block Ferropress doesn't know,
-  and a list, quote, table or details block) is read as WordPress saved it. A size that HTML carries,
+  a list, quote, table or details block, a paragraph or heading, a picture, Custom HTML: all but
+  layouts, galleries and groups of buttons) is read as WordPress saved it. A size that HTML carries,
   as the class or an inline `font-size`, follows the rules above. A size only in the inner block's
   settings is reported, however deep the block is, if the block saved any text. It is also reported
   when the HTML has the size on some of that text but not all, or sets another size there, so now and

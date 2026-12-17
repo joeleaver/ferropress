@@ -218,3 +218,47 @@ fn a_size_inside_markup_too_deep_to_read_is_reported() {
         }
     }
 }
+
+#[test]
+fn every_block_read_whole_reports_the_sizes_inside_it() {
+    let fx = Fixture::new();
+    let image = "<figure><img class=\"wp-image-20\"><figcaption>~</figcaption></figure>";
+    let button = "<div class=\"wp-block-button\"><a class=\"wp-block-button__link\" href=\"/go\">~</a></div>";
+    for (name, saved) in [
+        ("html", "<p>~</p>"),
+        ("freeform", "<p>~</p>"),
+        ("shortcode", "~"),
+        ("heading", "<h2>~</h2>"),
+        ("list", "<ul><li>~</li></ul>"),
+        ("image", image),
+        (
+            "video",
+            "<figure><video src=\"https://old.example/a.mp4\"></video><figcaption>~</figcaption></figure>",
+        ),
+        (
+            "audio",
+            "<figure><audio src=\"https://old.example/a.mp3\"></audio><figcaption>~</figcaption></figure>",
+        ),
+        (
+            "embed",
+            "<figure><div class=\"wp-block-embed__wrapper\">https://youtu.be/abc</div><figcaption>~</figcaption></figure>",
+        ),
+        ("button", button),
+    ] {
+        let at = |attrs: &str| {
+            let inner = format!("<!-- wp:acme/in {attrs}-->W1<!-- /wp:acme/in -->");
+            let block = saved.replace('~', &inner);
+            let block = format!("<!-- wp:{name} -->{block}<!-- /wp:{name} -->");
+            // A button is converted by the group it is in.
+            let html = match name {
+                "button" => format!("<!-- wp:buttons --><div>{block}</div><!-- /wp:buttons -->"),
+                _ => block,
+            };
+            fx.convert_styled(&html, 1, &THEME)
+        };
+        let (plain, out) = (at(""), at("{\"fontSize\":\"large\"} "));
+        assert_eq!(page(&out), page(&plain), "{name}");
+        assert!(dropped(&plain).is_empty(), "{name}");
+        assert_eq!(dropped(&out).len(), 1, "{name}: {:?}", out.issues);
+    }
+}
