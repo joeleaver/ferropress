@@ -19,6 +19,7 @@ mod layout;
 mod links;
 mod media_text;
 mod nesting;
+mod picture;
 mod pixels;
 mod styles;
 mod text_align;
