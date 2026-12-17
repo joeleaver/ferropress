@@ -119,6 +119,7 @@ impl Converter<'_, '_> {
                     text: label,
                     marks: Vec::new(),
                     href: None,
+                    new_window: false,
                 }],
                 align: None,
             }));
@@ -275,7 +276,7 @@ impl Converter<'_, '_> {
             .find(|a| has(el, &format!("align{a}")));
         let label: String = link.text().collect();
         let href = link.value().attr("href");
-        let new_window = link.value().attr("target") == Some("_blank");
+        let new_window = self.opens_new_window(link);
         if let Some(b) = self.button(&label, href, new_window, align.or(own), look) {
             f.out.push(b);
         }

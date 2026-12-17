@@ -32,6 +32,7 @@ mod gutenberg;
 mod html;
 mod inline;
 mod layout;
+mod links;
 mod markup;
 mod parse;
 mod shortcodes;
@@ -185,6 +186,8 @@ pub(crate) struct Converter<'c, 'a> {
     pub(crate) builder_shortcodes: bool,
     /// What the body held of Divi content.
     pub(crate) divi: divi::State,
+    /// What the body's links lost of their `target` and `rel`.
+    lost_links: links::LostAttributes,
 }
 
 impl<'c, 'a> Converter<'c, 'a> {
@@ -202,11 +205,13 @@ impl<'c, 'a> Converter<'c, 'a> {
             form_shortcodes: true,
             builder_shortcodes: true,
             divi: divi::State::default(),
+            lost_links: links::LostAttributes::default(),
         }
     }
 
     fn finish(mut self, blocks: Vec<Block>) -> Converted {
         self.divi_report();
+        self.link_report();
         Converted {
             divi: self.divi.seen,
             tree: BlockTree::from_blocks(blocks),

@@ -254,6 +254,7 @@ impl Converter<'_, '_> {
                     text,
                     marks: Vec::new(),
                     href: Some(src.to_owned()),
+                    new_window: false,
                 }],
                 align: None,
             }));
@@ -342,8 +343,7 @@ impl Converter<'_, '_> {
                 .filter_map(ElementRef::wrap)
                 .take_while(|a| a.id() != fig.id())
                 .find(|a| a.value().name() == "a")
-                .and_then(|a| a.value().attr("href"))
-                .and_then(|h| self.link(h));
+                .and_then(|a| self.image_link(a));
             let mut after = Vec::new();
             let caption = caption_el
                 .map(|c| self.caption_runs(c, f, &mut after))
@@ -522,6 +522,7 @@ impl Converter<'_, '_> {
                     text,
                     marks: Vec::new(),
                     href: Some(href),
+                    new_window: false,
                 }],
                 align: None,
             }));
@@ -586,12 +587,12 @@ pub(crate) fn align_from_classes(el: ElementRef) -> Option<String> {
 }
 
 /// An image inside an `<a>` alone, or alone — for a `[caption]`'s content.
-pub(crate) fn find_image(root: ElementRef<'_>) -> Option<(ElementRef<'_>, Option<&str>)> {
+pub(crate) fn find_image(root: ElementRef<'_>) -> Option<(ElementRef<'_>, Option<ElementRef<'_>>)> {
     for el in root.descendent_elements() {
         match el.value().name() {
             "a" => {
                 if let Some(img) = sole_image(el) {
-                    return Some((img, el.value().attr("href")));
+                    return Some((img, Some(el)));
                 }
             }
             "img" => return Some((el, None)),

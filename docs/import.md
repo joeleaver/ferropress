@@ -173,7 +173,10 @@ counts as having reported `text_align_dropped`. Converter 7 gives a block the
 older dropped: an entry they made whose body now holds a style counts as having reported
 `style_lost`. Converter 8 reads a [Divi Builder](#divi-builder) body as its layout, where
 converter 7 and older removed each of the builder's shortcodes and kept only their text: an
-entry they made whose body is Divi content counts as having reported `divi_flattened`. For a version-0
+entry they made whose body is Divi content counts as having reported `divi_flattened`.
+Converter 9 keeps a text link's new window (`target="_blank"`), which converter 8 and older
+dropped: an entry they made whose body now holds such a link counts as having reported
+`link_window_dropped`. For a version-0
 record, which kept no codes, what it reported is worked out from what each version
 changed: a body that now holds a layout or a spacer was flattened
 (`layout_flattened`), unless its stored body already holds one (it was imported by
@@ -566,7 +569,9 @@ URL) and handles blocks with no HTML.
 - **Classic** content follows `wpautop`: a blank line ends a paragraph, a single
   newline is a line break (`\n` in a run). Shortcodes are expanded first.
 - **Inline**: `strong/b` → bold, `em/i/cite` → italic, `u/ins` → underline,
-  `s/del/strike` → strikethrough, `code/kbd` → code, `<br>` → line break, links kept.
+  `s/del/strike` → strikethrough, `code/kbd` → code, `<br>` → line break, links kept,
+  with `target="_blank"` as *Open in new tab* (any other `target`, and `rel` values, are
+  reported: `link_target_dropped`, `link_rel_dropped`).
   Links and images pointing at the old site are rewritten to the new paths and to
   `/media/<token>`.
 - **Blocks**: paragraph, heading, list (nested lists follow their item, as the
@@ -754,7 +759,8 @@ example inside `<code>`: escape it as `[[et_pb_section]]` to keep it text.
   Custom HTML block's is (`custom_html_converted`); scripts in it are removed
   (`element_dropped`).
 - **Blurb** (`et_pb_blurb`) → its image (none when it shows an icon), its title as a heading
-  (`header_level`, `h4` by default, linked to the blurb's `url`), then its text, aligned
+  (`header_level`, `h4` by default, linked to the blurb's `url`, in a new window with
+  `url_new_window`), then its text, aligned
   as a text module's.
 - **Contact form, email opt-in** (`et_pb_contact_form`, `et_pb_signup`) → a form, reported
   `form_found` as any form plugin's ([Forms](#forms)).
@@ -801,6 +807,9 @@ could not be imported).
 | `tracking_pixel_dropped` | Note | an image hosted elsewhere declared 1×1 or 0×0 by its `width` and `height` (an affiliate or analytics tracking pixel) → removed, with any link around only it; the text around it stays one paragraph; its source in the report |
 | `media_unresolved` | Warning | an upload or attachment that was not imported → a link to where it was |
 | `link_not_rewritten` | Note | a link to an old-site page that was not imported → left pointing at the old site |
+| `link_target_dropped` | Note | links whose `target` is neither `_blank` nor `_self` (a named window or frame), or an image's link that opened a new window (an image's link has no such setting) → the link kept, opening in the same window; reported once per body, with how many links, the values, and each link in the report |
+| `link_rel_dropped` | Note | links with a `rel` value other than `noopener` (`nofollow`, `noreferrer`, `sponsored`…; not WordPress's own `attachment wp-att-…`) → the link kept without it; reported once per body, as above. `noopener` itself is written on every link that opens a new window |
+| `link_window_dropped` | Note | never reported by this converter: what converter 8 and older did with a text link's new window (dropped it), named so a re-run converts those entries again ([Re-running after an upgrade](#re-running-after-an-upgrade)) |
 | `unsafe_link_dropped` | Warning | a `javascript:` (or other unsafe) link → its text kept, the link removed |
 | `element_dropped` | Warning | scripts, styles, form controls outside a `<form>`, `<svg>` and the like, an embed with no URL, a gallery with no imported image, a Divi button with no label or image with no picture → removed, the markup in the report |
 | `shortcode_dropped` | Warning | a plugin shortcode other than a form's (has `name=value` attributes, a closing tag or `/]`) → removed; an enclosing one keeps its content |

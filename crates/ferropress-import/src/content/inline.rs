@@ -13,6 +13,8 @@ pub(crate) const MARKS: [&str; 5] = ["bold", "italic", "underline", "strikethrou
 pub(crate) struct Style {
     marks: Vec<&'static str>,
     pub(crate) href: Option<String>,
+    /// Whether the link opens a new window.
+    new_window: bool,
 }
 
 impl Style {
@@ -27,9 +29,11 @@ impl Style {
         next
     }
 
-    pub(crate) fn with_href(&self, href: Option<String>) -> Style {
+    /// This style, linking to `href` (`None`: not a link), in a new window or not.
+    pub(crate) fn with_link(&self, href: Option<String>, new_window: bool) -> Style {
         Style {
             marks: self.marks.clone(),
+            new_window: new_window && href.is_some(),
             href,
         }
     }
@@ -144,6 +148,7 @@ impl Runs {
                 text,
                 marks: style.marks.iter().map(|m| (*m).to_owned()).collect(),
                 href: style.href,
+                new_window: style.new_window,
             })
             .collect()
     }
@@ -195,13 +200,16 @@ mod tests {
 
     #[test]
     fn same_style_merges_and_links_split() {
-        let a = Style::default().with_href(Some("/a".into()));
+        let a = Style::default().with_link(Some("/a".into()), false);
         let mut r = Runs::default();
         r.text(&a, "x");
         r.text(&a, "y");
+        r.text(&Style::default().with_link(Some("/a".into()), true), "w");
         r.text(&Style::default(), "z");
         let runs = r.take();
-        assert_eq!(texts(&runs), ["xy", "z"]);
+        assert_eq!(texts(&runs), ["xy", "w", "z"]);
         assert_eq!(runs[0].href.as_deref(), Some("/a"));
+        assert!(!runs[0].new_window);
+        assert!(runs[1].new_window);
     }
 }

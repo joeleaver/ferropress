@@ -158,6 +158,7 @@ mod tests {
                         text: t.to_owned(),
                         marks: Vec::new(),
                         href: None,
+                        new_window: false,
                     }],
                     align: None,
                 },

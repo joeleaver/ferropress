@@ -177,14 +177,52 @@ fn words(runs: &[InlineRun]) -> Vec<&str> {
 
 /// What about `want` the Markdown doesn't carry (`got` is what it read back as).
 fn describe(want: &Block, got: Option<&Block>) -> String {
-    let what = if !want.children.is_empty()
+    let what = if opens_window(&want.kind) {
+        // Named by itself when it is all that is lost, or else after what else is.
+        let window =
+            "the new-window setting of a link (Markdown links have none: the link is kept)";
+        let plain = without_windows(want);
+        if got.is_some_and(|g| same(&plain, g)) {
+            window.to_owned()
+        } else {
+            format!("{}, and {window}", lost(&plain, got))
+        }
+    } else {
+        lost(want, got)
+    };
+    format!("{what}; edit it through the block JSON")
+}
+
+/// Whether a link in the block's text opens a new window.
+fn opens_window(kind: &BlockKind) -> bool {
+    runs_of(kind).is_some_and(|runs| runs.iter().any(|r| r.new_window && r.href.is_some()))
+}
+
+/// `block` with every link in its text opening in the same window.
+fn without_windows(block: &Block) -> Block {
+    let mut block = block.clone();
+    if let BlockKind::Paragraph { runs, .. }
+    | BlockKind::Heading { runs, .. }
+    | BlockKind::Quote { runs } = &mut block.kind
+    {
+        for run in runs {
+            run.new_window = false;
+        }
+    }
+    block
+}
+
+/// What else than a link's new window [`describe`] names, without how to edit it.
+fn lost(want: &Block, got: Option<&Block>) -> String {
+    if !want.children.is_empty()
         && !matches!(
             want.kind,
             BlockKind::List { .. }
                 | BlockKind::Gallery { .. }
                 | BlockKind::Layout { .. }
                 | BlockKind::Cell { .. }
-        ) {
+        )
+    {
         format!(
             "{} block(s) under a {} (only lists hold blocks)",
             want.children.len(),
@@ -259,8 +297,7 @@ fn describe(want: &Block, got: Option<&Block>) -> String {
             }
             _ => "it reads back from Markdown as something else".to_owned(),
         }
-    };
-    format!("{what}; edit it through the block JSON")
+    }
 }
 
 /// What an image block has that a Markdown image can't say, by name.
@@ -384,11 +421,15 @@ fn same(a: &Block, b: &Block) -> bool {
         && a.children.iter().zip(&b.children).all(|(x, y)| same(x, y))
 }
 
+/// A run as what it shows: its text, its marks, and its link with whether that opens a
+/// new window.
+type NormalRun = (String, Vec<String>, Option<(String, bool)>);
+
 /// Runs as what they show: each line break a run of its own with no marks (a mark
 /// on a line break shows nothing), marks spelled one way and in one order, empty
 /// runs gone, and neighbours with the same marks and link joined.
-fn normal_runs(runs: &[InlineRun]) -> Vec<(String, Vec<String>, Option<String>)> {
-    let mut out: Vec<(String, Vec<String>, Option<String>)> = Vec::new();
+fn normal_runs(runs: &[InlineRun]) -> Vec<NormalRun> {
+    let mut out: Vec<NormalRun> = Vec::new();
     for run in runs {
         let mut marks: Vec<String> = run
             .marks
@@ -402,7 +443,12 @@ fn normal_runs(runs: &[InlineRun]) -> Vec<(String, Vec<String>, Option<String>)>
                 push_run(&mut out, "\n", Vec::new(), None);
             }
             if !piece.is_empty() {
-                push_run(&mut out, piece, marks.clone(), run.href.clone());
+                push_run(
+                    &mut out,
+                    piece,
+                    marks.clone(),
+                    run.href.clone().map(|href| (href, run.new_window)),
+                );
             }
         }
     }
@@ -410,17 +456,17 @@ fn normal_runs(runs: &[InlineRun]) -> Vec<(String, Vec<String>, Option<String>)>
 }
 
 fn push_run(
-    out: &mut Vec<(String, Vec<String>, Option<String>)>,
+    out: &mut Vec<NormalRun>,
     text: &str,
     marks: Vec<String>,
-    href: Option<String>,
+    link: Option<(String, bool)>,
 ) {
     if let Some(last) = out.last_mut()
         && last.1 == marks
-        && last.2 == href
+        && last.2 == link
     {
         last.0.push_str(text);
     } else {
-        out.push((text.to_owned(), marks, href));
+        out.push((text.to_owned(), marks, link));
     }
 }

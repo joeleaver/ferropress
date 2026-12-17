@@ -3,7 +3,8 @@
      card styles, written for these tests: an invented site at cards.example.org whose
      front page is a row of three cards (a centred heading, an image, a justified
      paragraph and a button each, on a white, padded, rounded, shadowed column), then a
-     group of two buttons; a classic post with inline text alignment and a lone button
+     group of two buttons; a classic post with inline text alignment, a link that
+     opens in a new window and a lone button
      from before buttons came in groups; and the picture the cards show. -->
 <rss version="2.0"
 	xmlns:excerpt="http://wordpress.org/export/1.2/excerpt/"
@@ -125,7 +126,7 @@
 		<dc:creator><![CDATA[ada]]></dc:creator>
 		<guid isPermaLink="false">https://cards.example.org/?p=202</guid>
 		<description></description>
-		<content:encoded><![CDATA[<p style="text-align: center;">A centred line from the classic editor.</p>
+		<content:encoded><![CDATA[<p style="text-align: center;">A centred line from the <a href="https://editor.example.com/classic" target="_blank" rel="noopener">classic editor</a>.</p>
 <p style="text-align:justify">A justified paragraph written before blocks, with its alignment as an inline style the way the classic editor saved it.</p>
 <div class="wp-block-button aligncenter"><a class="wp-block-button__link" href="https://cards.example.org/plan/">Plan a trip</a></div>]]></content:encoded>
 		<excerpt:encoded><![CDATA[]]></excerpt:encoded>

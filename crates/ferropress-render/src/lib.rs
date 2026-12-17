@@ -148,6 +148,7 @@ mod tests {
             text: text.to_owned(),
             marks: Vec::new(),
             href: None,
+            new_window: false,
         }
     }
 
@@ -156,7 +157,21 @@ mod tests {
             text: text.to_owned(),
             marks: Vec::new(),
             href: Some(href.to_owned()),
+            new_window: false,
         }
+    }
+
+    #[test]
+    fn a_link_opens_a_new_window_only_when_it_says_so() {
+        let mut runs = vec![linked("here", "/a"), linked("there", "/b"), run("nowhere")];
+        runs[1].new_window = true;
+        // Not a link: the flag says nothing.
+        runs[2].new_window = true;
+        assert_eq!(
+            render(&para(runs), RenderMode::Publish).as_str(),
+            "<p><a href=\"/a\">here</a>\
+             <a href=\"/b\" target=\"_blank\" rel=\"noopener\">there</a>nowhere</p>"
+        );
     }
 
     fn para(runs: Vec<InlineRun>) -> BlockTree {

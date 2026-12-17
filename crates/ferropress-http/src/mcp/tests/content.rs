@@ -59,6 +59,7 @@ async fn a_body_markdown_cannot_hold_is_flagged_and_editable_as_a_tree() {
                 text: "  indented".to_owned(),
                 marks: Vec::new(),
                 href: None,
+                new_window: false,
             }],
             align: None,
         },

@@ -25,7 +25,7 @@ pub(super) struct ContentInput {
     /// holding `{"provider", "url"}`, ```` ```fp:custom ```` holding
     /// `{"plugin", "name", "data"}`). An image's caption, alignment, link and width,
     /// a paragraph's or heading's alignment, galleries, layouts (blocks side by side in
-    /// cells), spacers and buttons are written through
+    /// cells), spacers, buttons and links that open a new window are written through
     /// `block_tree`. What a post can't hold is refused,
     /// never dropped: HTML, footnotes and unsafe links with their line; tables, task
     /// lists, and other formatting with the block they are in.
@@ -39,7 +39,8 @@ pub(super) struct ContentInput {
     /// each holding any blocks; a spacer is `{"type":"spacer","height":"3rem"}`; a button is
     /// `{"type":"button","label","href","align","new_window"}` (`align`: left, center or
     /// right; buttons side by side are a layout of cells, one button each); a paragraph or
-    /// heading takes `"align"`: left, center, right or justify. Sizes
+    /// heading takes `"align"`: left, center, right or justify; a run with an `"href"`
+    /// takes `"new_window":true` to open the link in a new window. Sizes
     /// are a number and a unit (`2fr`, `33.33%`, `240px`, `auto`), never free CSS.
     #[serde(default)]
     pub block_tree: Option<Value>,

@@ -146,6 +146,10 @@ What Markdown has no words for goes through `block_tree` (a read's `markdown_omi
   a `paragraph` or `heading` block (`{"type": "heading", "level": 3, "runs": […], "align":
   "center"}`). Left out, the theme decides. In Markdown the text reads as it is, without its
   alignment.
+- **A link that opens a new window**: `"new_window": true` beside the `href` of a run
+  (`{"text": "the map", "marks": [], "href": "https://example.com/map", "new_window": true}`), in a
+  paragraph, heading, quote or caption: the link gets `target="_blank"` and `rel="noopener"`. Left
+  out, it is `false`. In Markdown the link reads as it is, without the setting.
 - **A block style**: `"style": "card"` beside a block's `uid` and `kind`, on a `layout`, `cell`,
   `image`, `gallery` or `button` (no other kind takes one). It names a look the theme draws
   ([Block styles](themes.md#block-styles)): `list_block_styles` answers the active theme's, as

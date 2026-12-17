@@ -32,7 +32,8 @@
 //!
 //! Marks are limited to the set BOTH the editor AND the public renderer
 //! ([`ferropress_render` `render_runs`](ferropress-render)) understand — **bold,
-//! italic, underline, strike, code** + **link** (via `href`). Marks the editor has
+//! italic, underline, strike, code** + **link** (via `href`, and `new_window` as the
+//! mark's `target`). Marks the editor has
 //! but the renderer drops (subscript / superscript / highlight / text_color) are
 //! dropped here too, so the in-editor preview and the published page never disagree.
 //!
@@ -96,6 +97,8 @@ pub mod layout_edit;
 mod layout_edit_tests;
 #[cfg(test)]
 mod layout_tests;
+#[cfg(test)]
+mod link_window_tests;
 #[cfg(feature = "markdown")]
 pub mod markdown;
 mod plain_text;

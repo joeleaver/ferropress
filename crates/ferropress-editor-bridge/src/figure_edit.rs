@@ -50,6 +50,7 @@ pub fn recaption(runs: &[InlineRun], text: &str) -> Vec<InlineRun> {
             text: inserted.to_owned(),
             marks: style.map(|r| r.marks.clone()).unwrap_or_default(),
             href: style.and_then(|r| r.href.clone()),
+            new_window: style.is_some_and(|r| r.new_window),
         });
     }
     out.extend(slice(runs, old.len() - suffix, old.len()));
@@ -101,6 +102,7 @@ fn slice(runs: &[InlineRun], from: usize, to: usize) -> Vec<InlineRun> {
                 text: run.text[a - start..b - start].to_owned(),
                 marks: run.marks.clone(),
                 href: run.href.clone(),
+                new_window: run.new_window,
             });
         }
         start = end;
@@ -113,7 +115,11 @@ fn join(runs: Vec<InlineRun>) -> Vec<InlineRun> {
     let mut out: Vec<InlineRun> = Vec::new();
     for run in runs.into_iter().filter(|r| !r.text.is_empty()) {
         match out.last_mut() {
-            Some(last) if last.marks == run.marks && last.href == run.href => {
+            Some(last)
+                if last.marks == run.marks
+                    && last.href == run.href
+                    && last.new_window == run.new_window =>
+            {
                 last.text.push_str(&run.text);
             }
             _ => out.push(run),
@@ -131,6 +137,7 @@ mod tests {
             text: text.to_owned(),
             marks: marks.iter().map(|m| (*m).to_owned()).collect(),
             href: href.map(str::to_owned),
+            new_window: false,
         }
     }
 

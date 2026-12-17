@@ -19,6 +19,7 @@ fn quoted_tree() -> serde_json::Value {
         text: text.to_owned(),
         marks: marks.iter().map(|m| (*m).to_owned()).collect(),
         href: None,
+        new_window: false,
     };
     let block = |uid: &str, kind| Block {
         uid: uid.to_owned(),

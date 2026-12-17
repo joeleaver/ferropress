@@ -303,6 +303,7 @@ pub(crate) fn inline_node_to_run(node: &DocNode) -> Option<InlineRun> {
             text: "\n".to_owned(),
             marks: Vec::new(),
             href: None,
+            new_window: false,
         });
     }
     text_to_run(node)
@@ -317,6 +318,7 @@ pub(crate) fn text_to_run(node: &DocNode) -> Option<InlineRun> {
     }
     let mut marks = Vec::new();
     let mut href = None;
+    let mut new_window = false;
     for m in &node.marks {
         match m.mark_type.as_str() {
             "bold" => marks.push("bold".to_owned()),
@@ -324,13 +326,25 @@ pub(crate) fn text_to_run(node: &DocNode) -> Option<InlineRun> {
             "underline" => marks.push("underline".to_owned()),
             "strike" => marks.push("strike".to_owned()),
             "code" => marks.push("code".to_owned()),
-            "link" => href = href.or_else(|| mark_attr_str(m, "href")),
+            "link" if href.is_none() => {
+                href = mark_attr_str(m, "href");
+                // The editor keeps any `target` a pasted link had; only a new window is
+                // a setting of ours.
+                new_window = href.is_some()
+                    && mark_attr_str(m, "target")
+                        .is_some_and(|t| t.trim().eq_ignore_ascii_case("_blank"));
+            }
             // subscript / superscript / highlight / text_color: not in Ferropress's
             // rendered vocabulary — drop the mark, keep the text.
             _ => {}
         }
     }
-    Some(InlineRun { text, marks, href })
+    Some(InlineRun {
+        text,
+        marks,
+        href,
+        new_window,
+    })
 }
 
 pub(crate) fn code_text(content: &[DocNode]) -> String {

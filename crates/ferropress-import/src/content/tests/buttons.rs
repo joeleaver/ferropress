@@ -51,7 +51,9 @@ fn several_buttons_side_by_side_are_a_layout_of_auto_cells() {
 <!-- /wp:button --></div>
 <!-- /wp:buttons -->"#;
     let out = fx.convert_str(body, 1);
-    assert!(out.issues.is_empty(), "{:#?}", out.issues);
+    // The map's `noreferrer` has no place in a button, and nothing else is lost.
+    let codes: Vec<_> = out.issues.iter().map(|i| i.code).collect();
+    assert_eq!(codes, ["link_rel_dropped"], "{:#?}", out.issues);
     let row = &out.tree.blocks[0];
     assert_eq!(kinds(&out.tree.blocks), ["layout"]);
     let BlockKind::Layout {

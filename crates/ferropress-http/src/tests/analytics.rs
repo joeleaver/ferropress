@@ -17,6 +17,7 @@ async fn create_post(site: &LiveSite, cookie: &str, slug: &str) -> u64 {
                 text: "Measured words.".to_owned(),
                 marks: Vec::new(),
                 href: None,
+                new_window: false,
             }],
             align: None,
         },

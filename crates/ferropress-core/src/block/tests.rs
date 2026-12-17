@@ -5,6 +5,7 @@ fn run(text: &str) -> InlineRun {
         text: text.to_owned(),
         marks: Vec::new(),
         href: None,
+        new_window: false,
     }
 }
 /// A block with a uid of its own (validation refuses two blocks sharing one).
@@ -204,6 +205,19 @@ fn plaintext_reads_gallery_captions_and_line_breaks_and_skips_separators() {
 /// The shape a consumer's WordPress import already stores (0.5.0 kept the fields it
 /// didn't know verbatim): it must parse into the new fields as they are, with no
 /// re-seed, and write back byte-for-byte the same.
+#[test]
+fn a_run_written_before_links_could_open_a_new_window_is_unchanged() {
+    let old = serde_json::json!({ "text": "a", "marks": [], "href": "/a" });
+    let run: InlineRun = serde_json::from_value(old.clone()).unwrap();
+    assert!(!run.new_window);
+    assert_eq!(serde_json::to_value(&run).unwrap(), old);
+
+    let new = serde_json::json!({ "text": "a", "marks": [], "href": "/a", "new_window": true });
+    let run: InlineRun = serde_json::from_value(new.clone()).unwrap();
+    assert!(run.new_window);
+    assert_eq!(serde_json::to_value(&run).unwrap(), new);
+}
+
 #[test]
 fn a_tree_stored_in_the_import_shape_parses_and_round_trips() {
     let stored = serde_json::json!({

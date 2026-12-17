@@ -34,6 +34,7 @@ fn paragraph(text: String) -> Block {
                 text,
                 marks: Vec::new(),
                 href: None,
+                new_window: false,
             }],
             align: None,
         },
