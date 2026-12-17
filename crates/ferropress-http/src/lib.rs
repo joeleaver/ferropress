@@ -46,6 +46,7 @@ mod site_files;
 mod state;
 mod theme_assets;
 pub mod theme_preview;
+mod wordpress_links;
 
 pub use admin::AdminConfig;
 pub use admin::reconcile_media_usage;
@@ -223,6 +224,15 @@ pub(crate) async fn serve_page(State(state): State<AppState>, req: Request) -> R
     let Some(path) = decoded else {
         return error_pages::page_not_found(&state, &raw).await;
     };
+
+    // A WordPress ID link (`/?p=42`) on an imported site. Only a root request with a query is
+    // looked at, so a plain `/` costs nothing more.
+    if let Some(query) = req.uri().query()
+        && ferropress_serve::slug_from_path(&path).is_empty()
+        && let Some(response) = wordpress_links::respond(&state, query).await
+    {
+        return response;
+    }
 
     // A site file is answered first: its path was claimed when it was uploaded, so nothing
     // below holds it (`site_files`), and a lookup that misses is one `HashMap` probe.

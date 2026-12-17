@@ -1,0 +1,353 @@
+//! WordPress ID links end to end on a live site: an export applied through the importer, then
+//! `/?p=`, `/?page_id=`, `/?attachment_id=` and `/?cat=` as a visitor asks for them, with the
+//! table kept by the real regen loop.
+
+use ferropress_core::actor::Credential;
+use ferropress_core::import_records::CATEGORY_ID_KIND;
+use ferropress_core::role::Role;
+use ferropress_core::{IMPORT_RECORD_TYPE, MEDIA_TYPE, PAGE_TYPE, TERM_TYPE};
+use ferropress_import::wxr::{self, Export};
+
+use super::live_site::{LiveSite, boot_live_over};
+use super::redirect_admin::until_answers;
+use super::*;
+use crate::admin::AuthedUser;
+use crate::admin::tests::import_apply::SAMPLE;
+use crate::import::{self, MediaSource, Options, Outcome};
+
+const MOVED: StatusCode = StatusCode::MOVED_PERMANENTLY;
+
+/// Every file is a tiny PNG.
+struct Png;
+
+impl MediaSource for Png {
+    async fn fetch(&self, _file: &str, _url: &str, _limit: usize) -> Result<Vec<u8>, String> {
+        Ok(crate::admin::tests::media::tiny_png())
+    }
+}
+
+/// A live site with the default taxonomies, an administrator, and their session cookie.
+async fn live(dir: &Path) -> (LiveSite, AuthedUser, String) {
+    let store: Arc<dyn RhypeStore> =
+        Arc::new(EmbeddedStore::open_in_memory().expect("open in-memory store"));
+    ferropress_core::seed::provision_defaults(store.as_ref())
+        .await
+        .expect("provision the default taxonomies");
+    let site = boot_live_over(dir, store).await;
+    let cookie = site.admin_session("root").await;
+    let who = AuthedUser {
+        id: ObjectId(id_of(&site, USER_TYPE, "slug", "root").await),
+        role: Role::Administrator,
+        username: "root".to_owned(),
+        display_name: "Root".to_owned(),
+        credential: Credential::Cli,
+    };
+    (site, who, cookie)
+}
+
+async fn save_settings(site: &LiveSite, cookie: &str, values: serde_json::Value) {
+    let body = serde_json::json!({ "values": values });
+    let (code, body) = site.admin("PUT", "/admin/api/settings", cookie, body).await;
+    assert_eq!(code, StatusCode::OK, "settings: {body}");
+}
+
+async fn apply(site: &LiveSite, who: &AuthedUser, export: &Export) -> Outcome {
+    let importer = import::Importer::authorize(who).expect("an Administrator");
+    import::apply(&site.state, &importer, export, &Options::default(), &Png)
+        .await
+        .expect("the import runs")
+}
+
+fn sample() -> Export {
+    wxr::parse(SAMPLE).expect("the sample parses")
+}
+
+async fn id_of(site: &LiveSite, ty: &str, field: &str, value: &str) -> u64 {
+    let rows = site.store.scan(&TypeName::from(ty)).await.expect("scan");
+    rows.iter()
+        .find(|o| o.get(field) == Some(&Value::String(value.to_owned())))
+        .unwrap_or_else(|| panic!("a {ty} whose {field} is {value}"))
+        .id
+        .0
+}
+
+async fn set(site: &LiveSite, ty: &str, id: u64, field: &str, value: Value) {
+    let patch = HashMap::from([(field.to_owned(), value)]);
+    site.store
+        .update(&TypeName::from(ty), ObjectId(id), patch)
+        .await
+        .expect("update");
+}
+
+/// What the import made of `kind` `wp_id`: its `(type, id)`.
+async fn made(site: &LiveSite, source: &str, kind: &str, wp_id: &str) -> (String, u64) {
+    let records = ferropress_core::import_records::load_source(site.store.as_ref(), source)
+        .await
+        .expect("records");
+    let key = ferropress_core::import_records::record_key(source, kind, wp_id);
+    let r = records.get(&key).unwrap_or_else(|| panic!("{key}"));
+    (r.target_type.clone(), r.target_id)
+}
+
+async fn text(site: &LiveSite, ty: &str, id: u64, field: &str) -> String {
+    let obj = site
+        .store
+        .get(&TypeName::from(ty), ObjectId(id))
+        .await
+        .expect("get");
+    match obj.get(field) {
+        Some(Value::String(s)) => s.clone(),
+        other => panic!("{ty} {id}'s {field} is {other:?}"),
+    }
+}
+
+/// The `Cache-Control` a GET of `path` answers with.
+async fn cache_control(site: &LiveSite, path: &str) -> Option<String> {
+    let request = Request::builder().uri(path).body(Body::empty()).unwrap();
+    let response = router(site.state.clone()).oneshot(request).await.unwrap();
+    response
+        .headers()
+        .get(header::CACHE_CONTROL)
+        .map(|v| v.to_str().unwrap().to_owned())
+}
+
+#[tokio::test]
+async fn each_id_link_goes_to_the_items_current_url() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (site, who, cookie) = live(tmp.path()).await;
+    let (status, _, front) = site.visit("/?p=10").await;
+    assert_eq!(status, StatusCode::OK, "nothing imported: the front page");
+    assert_eq!(front, site.visit("/").await.2);
+
+    let source = apply(&site, &who, &sample()).await.source;
+    let (_, post) = made(&site, &source, "post", "10").await;
+    let (_, page) = made(&site, &source, "page", "11").await;
+    let (_, image) = made(&site, &source, "media", "20").await;
+    let post_url = format!("/{}", text(&site, POST_TYPE, post, "slug").await);
+    let page_url = format!("/{}", text(&site, PAGE_TYPE, page, "path").await);
+    let image_url = ferropress_core::media_url(&text(&site, MEDIA_TYPE, image, "uuid").await);
+    for (link, to) in [
+        ("/?p=10", post_url.as_str()),
+        ("/?page_id=11", &page_url),
+        ("/?attachment_id=20", &image_url),
+        ("/?cat=3", "/category/travel"),
+        ("/?cat=4", "/category/travel/trains"),
+        // WordPress finds any of the three through any of their parameters.
+        ("/?p=11", &page_url),
+        ("/?p=20", &image_url),
+        ("/?page_id=10", &post_url),
+    ] {
+        until_answers(&site, link, (MOVED, Some(to))).await;
+        assert_eq!(
+            cache_control(&site, link).await.as_deref(),
+            Some("no-store")
+        );
+    }
+    until_answers(
+        &site,
+        "/?utm_source=a%20b&p=10&post_type=post&utm_medium=x",
+        (
+            MOVED,
+            Some(&format!("{post_url}?utm_source=a%20b&utm_medium=x")),
+        ),
+    )
+    .await;
+
+    // A later change of URL is followed: a post's slug, a category's.
+    set(
+        &site,
+        POST_TYPE,
+        post,
+        "slug",
+        Value::String("renamed".into()),
+    )
+    .await;
+    until_answers(&site, "/?p=10", (MOVED, Some("/renamed"))).await;
+    let travel = id_of(&site, TERM_TYPE, "slug", "travel").await;
+    set(
+        &site,
+        TERM_TYPE,
+        travel,
+        "slug",
+        Value::String("trips".into()),
+    )
+    .await;
+    until_answers(&site, "/?cat=4", (MOVED, Some("/category/trips/trains"))).await;
+
+    // The page a site shows at its root is canonical there.
+    save_settings(
+        &site,
+        &cookie,
+        serde_json::json!({ "reading.show_on_front": "page", "reading.page_on_front": page }),
+    )
+    .await;
+    until_answers(
+        &site,
+        "/?page_id=11&utm_source=x",
+        (MOVED, Some("/?utm_source=x")),
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn an_id_that_leads_nowhere_public_is_one_and_the_same_404() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (site, who, _) = live(tmp.path()).await;
+    let source = apply(&site, &who, &sample()).await.source;
+    let (_, post) = made(&site, &source, "post", "10").await;
+    let (_, image) = made(&site, &source, "media", "20").await;
+    let (_, page) = made(&site, &source, "page", "11").await;
+    for link in ["/?p=10", "/?page_id=11", "/?attachment_id=20", "/?cat=4"] {
+        site.visit_until(link, "its redirect", |s, _| s == MOVED)
+            .await;
+    }
+
+    let unknown = site.visit("/?p=99999").await;
+    assert_eq!(unknown.0, StatusCode::NOT_FOUND);
+    assert_eq!(
+        cache_control(&site, "/?p=99999").await.as_deref(),
+        Some("no-store")
+    );
+
+    // Unpublished, scheduled, deleted since.
+    set(
+        &site,
+        POST_TYPE,
+        post,
+        "status",
+        Value::String("scheduled".into()),
+    )
+    .await;
+    // The post shows the image, which keeps it from being deleted.
+    let featured = Edge {
+        type_name: TypeName::from(POST_TYPE),
+        id: ObjectId(post),
+        field: "featured_media".to_owned(),
+    };
+    site.store
+        .unlink(&featured, ObjectId(image))
+        .await
+        .expect("unlink the image");
+    let usage = TypeName::from(ferropress_core::MEDIA_USAGE_TYPE);
+    for row in site.store.scan(&usage).await.expect("scan") {
+        site.store.delete(&usage, row.id).await.expect("delete");
+    }
+    site.store
+        .delete(&TypeName::from(MEDIA_TYPE), ObjectId(image))
+        .await
+        .expect("delete the image");
+    site.store
+        .delete(&TypeName::from(PAGE_TYPE), ObjectId(page))
+        .await
+        .expect("delete the page");
+    let trains = id_of(&site, TERM_TYPE, "slug", "trains").await;
+    site.store
+        .delete(&TypeName::from(TERM_TYPE), ObjectId(trains))
+        .await
+        .expect("delete the category");
+    let huge = format!("/?p={}", "9".repeat(40));
+    for link in [
+        "/?p=10",
+        "/?page_id=11",
+        "/?attachment_id=20",
+        "/?cat=4",
+        // Imported as a draft and as trash; never imported.
+        "/?p=50",
+        "/?p=52",
+        "/?cat=77",
+        huge.as_str(),
+    ] {
+        site.visit_until(link, "not found", |s, _| s == StatusCode::NOT_FOUND)
+            .await;
+        assert_eq!(site.visit(link).await, unknown, "{link}");
+    }
+
+    // What names no ID is the front page, as it always was.
+    let front = site.visit("/").await;
+    assert_eq!(front.0, StatusCode::OK);
+    assert_eq!(cache_control(&site, "/").await, None);
+    for link in ["/?p=abc", "/?p=", "/?p=0", "/?cat=3,4", "/?utm_source=x"] {
+        assert_eq!(site.visit(link).await, front, "{link}");
+        assert_eq!(cache_control(&site, link).await, None, "{link}");
+    }
+}
+
+/// A site imported before category IDs were recorded: what its records hold is enough for
+/// everything else on the first boot, and one more run of the import brings the categories.
+#[tokio::test]
+async fn a_site_imported_before_works_and_a_re_run_adds_its_categories() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (first, who, _) = live(tmp.path()).await;
+    apply(&first, &who, &sample()).await;
+    let ty = TypeName::from(IMPORT_RECORD_TYPE);
+    let is_category_id = |o: &ferropress_core::value::Object| {
+        o.get("kind") == Some(&Value::String(CATEGORY_ID_KIND.into()))
+    };
+    let before = first.store.scan(&ty).await.unwrap();
+    let mut dropped = 0;
+    for row in before.iter().filter(|o| is_category_id(o)) {
+        first.store.delete(&ty, row.id).await.unwrap();
+        dropped += 1;
+    }
+    assert_eq!(dropped, 2, "travel and trains");
+    // The table drops them too, live.
+    first
+        .visit_until("/?cat=3", "not found", |s, _| s == StatusCode::NOT_FOUND)
+        .await;
+
+    let store = Arc::clone(&first.store);
+    drop(first);
+    let site = boot_live_over(&tmp.path().join("again"), store).await;
+    for link in ["/?p=10", "/?page_id=11", "/?attachment_id=20"] {
+        assert_eq!(site.visit(link).await.0, MOVED, "{link}");
+    }
+    assert_eq!(site.visit("/?cat=3").await.0, StatusCode::NOT_FOUND);
+
+    let again = apply(&site, &who, &sample()).await;
+    assert!(
+        again.tally.values().all(|t| !t.wrote()),
+        "{}",
+        again.render_tally()
+    );
+    until_answers(&site, "/?cat=3", (MOVED, Some("/category/travel"))).await;
+    let after = site.store.scan(&ty).await.unwrap();
+    assert_eq!(after.len(), before.len(), "only the category IDs came back");
+}
+
+/// Two old sites hold a post 10. This site's own wins, then the one imported first; one whose
+/// item is not public leaves the link to the other.
+#[tokio::test]
+async fn two_sources_with_one_id() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (site, who, cookie) = live(tmp.path()).await;
+    let first = apply(&site, &who, &sample()).await.source;
+    let mut other = sample();
+    for url in [
+        &mut other.base_blog_url,
+        &mut other.base_site_url,
+        &mut other.link,
+    ] {
+        *url = "https://other.example".to_owned();
+    }
+    for item in &mut other.items {
+        item.slug = format!("{}-other", item.slug);
+    }
+    let second = apply(&site, &who, &other).await.source;
+    assert_eq!(second, "wp:other.example");
+    let (_, a) = made(&site, &first, "post", "10").await;
+    let (_, b) = made(&site, &second, "post", "10").await;
+    let url = async |id| format!("/{}", text(&site, POST_TYPE, id, "slug").await);
+    let (a_url, b_url) = (url(a).await, url(b).await);
+    assert_ne!(a_url, b_url);
+
+    until_answers(&site, "/?p=10", (MOVED, Some(&a_url))).await;
+    save_settings(
+        &site,
+        &cookie,
+        serde_json::json!({ "site.url": "https://other.example" }),
+    )
+    .await;
+    until_answers(&site, "/?p=10", (MOVED, Some(&b_url))).await;
+    set(&site, POST_TYPE, b, "status", Value::String("draft".into())).await;
+    until_answers(&site, "/?p=10", (MOVED, Some(&a_url))).await;
+}

@@ -48,8 +48,8 @@ use ferropress_secrets_env::EnvSecretStore;
 use ferropress_serve::themes::live::LiveThemes;
 use ferropress_serve::themes::stored::StoredThemes;
 use ferropress_serve::{
-    AuthorsHandle, Clock, ContentIndexHandle, HookBridge, MediaAliasHandle, MenuHandle,
-    RedirectHandle, ScheduledPublisher, ServeEngine, SettingsHandle, SiteFileHandle,
+    AuthorsHandle, Clock, ContentIndexHandle, HookBridge, ImportedLinksHandle, MediaAliasHandle,
+    MenuHandle, RedirectHandle, ScheduledPublisher, ServeEngine, SettingsHandle, SiteFileHandle,
     TaxonomyHandle, ThemeHandle, ThemeRegistry, WidgetHandle, backfill_page_paths,
     load_author_directory, load_content_index, load_menus, load_site_settings, load_taxonomies,
     load_widget_board,
@@ -176,6 +176,9 @@ async fn run_server(cfg: ServerConfig) -> Result<()> {
     // The live site-file table, shared the same way and loaded by `start_regen`, which then
     // reloads it on each `SiteFile` change on its own feed beside the regen loop.
     let site_files = SiteFileHandle::default();
+    // What the site's imports made of each WordPress ID (`/?p=42`), shared the same way and
+    // loaded by `start_regen`; the regen loop applies each `ImportRecord` change to it.
+    let imported_links = ImportedLinksHandle::default();
 
     // Seed the live nav-menu set + content index from the store ONCE at boot. Both handles are
     // shared with the HTTP read path (`AppState`) and the regen loop (`ServeEngine`): the loop
@@ -294,6 +297,7 @@ async fn run_server(cfg: ServerConfig) -> Result<()> {
         .with_redirects(redirects.clone())
         .with_media_aliases(media_aliases.clone())
         .with_site_files(site_files.clone())
+        .with_imported_links(imported_links.clone())
         .with_theme(theme.clone())
         .with_menus(menus.clone())
         .with_content_index(content_index.clone())
@@ -311,6 +315,7 @@ async fn run_server(cfg: ServerConfig) -> Result<()> {
         .with_redirects(redirects.clone())
         .with_media_aliases(media_aliases.clone())
         .with_site_files(site_files.clone())
+        .with_imported_links(imported_links.clone())
         .with_menus(menus.clone())
         .with_content_index(content_index.clone())
         .with_taxonomies(taxonomies.clone())
