@@ -358,8 +358,10 @@ pub(super) const EDITOR_CSS: &str = r#"
 
 /* ── Narrower windows ─────────────────────────────────────────────── */
 @media (max-width: 1100px) {
+  /* stretch, not the wide layout's start: a fixed box aligned to start shrinks to its
+     content, so it runs off the screen and never scrolls. */
   .panelx {
-    position: fixed; top: 0; right: 0; bottom: 0; z-index: 40; height: auto;
+    position: fixed; top: 0; right: 0; bottom: 0; z-index: 40; height: auto; align-self: stretch;
     box-shadow: var(--shadow-lg);
   }
 }

@@ -195,7 +195,7 @@
 .danger { color: var(--minium); }
 
 @media (max-width: 1100px) {
-  .panelx { position: fixed; right: 0; top: 0; bottom: 0; height: auto; z-index: 6; box-shadow: -20px 0 40px -20px rgba(0,0,0,.45); }
+  .panelx { position: fixed; right: 0; top: 0; bottom: 0; height: auto; align-self: stretch; z-index: 6; box-shadow: -20px 0 40px -20px rgba(0,0,0,.45); }
 }
 @media (max-width: 900px) {
   .ed .bar { padding: .6rem 1rem; }
