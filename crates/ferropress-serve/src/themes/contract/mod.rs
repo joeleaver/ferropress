@@ -21,7 +21,8 @@
 //!   stylesheets use the layout hooks (`.fp-layout`, `.fp-cell`, the size properties and
 //!   `data-stack`), so an author's columns show as columns;
 //! - every block style the theme declares (`[block_styles]`) has a rule naming its class
-//!   (`.fp-style-<name>`) in the theme's CSS, so a style the editor offers draws something.
+//!   (`.fp-style-<name>`) in the theme's CSS, so a style the editor offers draws something;
+//! - every font size the theme declares (`[[font_sizes]]`) has one naming `.fp-size-<name>`.
 //!
 //! Three callers share them: the external-theme tests (`cargo test -p ferropress-serve --lib
 //! external_theme`, which `xtask theme-contract-check` runs against a theme author's own
@@ -42,10 +43,12 @@ use serde::Serialize;
 
 use super::{ThemeRegistry, ThemeSources, register_engine};
 use crate::block_styles::BlockStyleOption;
+use crate::font_sizes::FontSizeOption;
 
 mod asset_refs;
 mod block_styles;
 mod checks;
+mod font_sizes;
 mod layout;
 pub(crate) mod probes;
 #[cfg(test)]
@@ -81,11 +84,14 @@ pub enum Check {
     /// Every declared block style has a rule naming `.fp-style-<name>` in the theme's CSS.
     /// A theme that declares none passes.
     BlockStyles,
+    /// Every declared font size has a rule naming `.fp-size-<name>` in the theme's CSS. A
+    /// theme that declares none passes.
+    FontSizes,
 }
 
 impl Check {
     /// Every check, in the order [`check`] runs them.
-    pub const ALL: [Check; 10] = [
+    pub const ALL: [Check; 11] = [
         Check::AssetUrlsResolve,
         Check::WidgetAreasRender,
         Check::PagerHooks,
@@ -96,6 +102,7 @@ impl Check {
         Check::ListingBodyUnescaped,
         Check::LayoutBlocks,
         Check::BlockStyles,
+        Check::FontSizes,
     ];
 
     /// The check's stable name, as it is serialized (`"pager-hooks"`, …).
@@ -111,6 +118,7 @@ impl Check {
             Check::ListingBodyUnescaped => "listing-body-unescaped",
             Check::LayoutBlocks => "layout-blocks",
             Check::BlockStyles => "block-styles",
+            Check::FontSizes => "font-sizes",
         }
     }
 }
@@ -290,6 +298,8 @@ pub struct ThemeUnderCheck {
     pub page_templates: Vec<(String, String)>,
     /// The block styles the theme declares (`[block_styles]`).
     pub block_styles: Vec<BlockStyleOption>,
+    /// The font sizes the theme declares (`[[font_sizes]]`).
+    pub font_sizes: Vec<FontSizeOption>,
     /// The theme's template sources, `(template name, source)`, for the static scans.
     pub templates: Vec<(String, String)>,
     /// Every asset path the theme ships (relative to its `assets/`).
@@ -354,6 +364,7 @@ impl ThemeUnderCheck {
             widget_areas: sources.widget_areas.clone(),
             page_templates: sources.declared_page_templates(),
             block_styles: sources.block_styles.clone(),
+            font_sizes: sources.font_sizes.clone(),
             templates: sources.template_sources(),
             asset_paths: sources.assets.paths().map(str::to_owned).collect(),
             stylesheets: sources
@@ -403,5 +414,6 @@ fn run(theme: &ThemeUnderCheck, check: Check) -> Vec<Finding> {
         Check::ListingBodyUnescaped => checks::listing_body_unescaped(theme),
         Check::LayoutBlocks => layout::layout_blocks(theme),
         Check::BlockStyles => block_styles::block_styles(theme),
+        Check::FontSizes => font_sizes::font_sizes(theme),
     }
 }

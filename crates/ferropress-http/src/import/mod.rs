@@ -178,12 +178,20 @@ pub fn source_key(export: &Export) -> String {
     }
 }
 
-/// The active theme's block styles, as the converter asks about them.
-pub(crate) struct ThemeStyles(pub Vec<ferropress_serve::block_styles::BlockStyleOption>);
+/// The active theme's block styles and font sizes, as the converter asks about them.
+pub(crate) struct ThemeStyles {
+    pub styles: Vec<ferropress_serve::block_styles::BlockStyleOption>,
+    pub sizes: Vec<ferropress_serve::font_sizes::FontSizeOption>,
+}
 
 impl ferropress_import::content::Styles for ThemeStyles {
     fn declares(&self, name: &str, kind: &str) -> bool {
-        ferropress_serve::block_styles::declared_for(&self.0, name, kind).is_some()
+        ferropress_serve::block_styles::declared_for(&self.styles, name, kind).is_some()
+    }
+
+    fn font_size(&self, slug: &str) -> Option<String> {
+        let names = self.sizes.iter().map(|s| s.name.as_str());
+        ferropress_import::content::matching_size(names, slug).map(str::to_owned)
     }
 }
 
@@ -296,7 +304,10 @@ pub async fn apply<M: MediaSource>(
             .map(|i| (i.id, i.content.clone()))
             .collect(),
         attachments,
-        styles: ThemeStyles(state.theme.block_styles()),
+        styles: ThemeStyles {
+            styles: state.theme.block_styles(),
+            sizes: state.theme.font_sizes(),
+        },
         authors: HashMap::new(),
         deleted_authors: HashSet::new(),
         terms: HashMap::new(),

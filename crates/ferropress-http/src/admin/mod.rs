@@ -41,6 +41,7 @@ pub(crate) mod authorship;
 pub mod block_styles;
 pub mod comments;
 mod content_ops;
+pub mod font_sizes;
 pub mod import;
 pub mod media;
 mod media_holders;

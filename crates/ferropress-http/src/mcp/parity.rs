@@ -148,6 +148,7 @@ pub const ADMIN_PARITY: &[Entry] = &[
         "/admin/api/block-styles",
         Tools(&["list_block_styles"]),
     ),
+    e("GET", "/admin/api/font-sizes", Tools(&["list_font_sizes"])),
     e("GET", "/admin/api/menus", Tools(&["list_menus"])),
     e("POST", "/admin/api/menus", Tools(&["create_menu"])),
     e(

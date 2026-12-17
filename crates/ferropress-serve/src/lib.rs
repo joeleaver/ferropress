@@ -44,6 +44,7 @@ pub mod datefmt;
 mod evict;
 pub mod feed;
 mod feed_follower;
+pub mod font_sizes;
 pub mod forms;
 mod health;
 pub mod hierarchy;

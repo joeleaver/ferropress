@@ -4,7 +4,8 @@
 
 use super::*;
 
-/// Write an on-disk theme `styled` declaring `card` (cells, layouts) and `outline` (buttons).
+/// Write an on-disk theme `styled` declaring `card` (cells, layouts) and `outline`
+/// (buttons), and the font sizes `medium` and `x-large`.
 fn write_styled(themes: &Path) {
     let d = themes.join("styled");
     std::fs::create_dir_all(d.join("assets")).unwrap();
@@ -12,12 +13,15 @@ fn write_styled(themes: &Path) {
         d.join("theme.toml"),
         "id = \"styled\"\n\
          [block_styles.card]\nlabel = \"Card\"\nblocks = [\"layout\", \"cell\"]\n\
-         [block_styles.outline]\nlabel = \"Outline\"\nblocks = [\"button\"]\n",
+         [block_styles.outline]\nlabel = \"Outline\"\nblocks = [\"button\"]\n\
+         [[font_sizes]]\nname = \"medium\"\nlabel = \"Medium\"\n\
+         [[font_sizes]]\nname = \"x-large\"\nlabel = \"Extra large\"\n",
     )
     .unwrap();
     std::fs::write(
         d.join("assets/site.css"),
-        ".fp-style-card{border:1px solid}.fp-style-outline .fp-button{outline:2px solid}",
+        ".fp-style-card{border:1px solid}.fp-style-outline .fp-button{outline:2px solid}\
+         .fp-size-medium{font-size:1.2rem}.fp-size-x-large{font-size:2rem}",
     )
     .unwrap();
     std::fs::write(

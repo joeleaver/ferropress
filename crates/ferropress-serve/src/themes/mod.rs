@@ -52,6 +52,7 @@ use self::files::{MANIFEST, ThemeFiles};
 use self::listing::ListingOptions;
 use self::settings::{THEME_SETTINGS_GLOBAL, ThemeSettings};
 use crate::block_styles::{self, BlockStyleOption};
+use crate::font_sizes::{self, FontSizeOption};
 use crate::page_templates::{self, PageTemplateOption};
 use crate::templates::{
     BASE_SRC, BASE_TEMPLATE, HOME_SRC, HOME_TEMPLATE, NOT_FOUND_SRC, NOT_FOUND_TEMPLATE,
@@ -87,6 +88,8 @@ struct ThemeSources {
     page_templates: Vec<PageTemplateSource>,
     /// The block styles the theme declares (`[block_styles]`), in name order.
     block_styles: Vec<BlockStyleOption>,
+    /// The font sizes the theme declares (`[[font_sizes]]`), in the order written.
+    font_sizes: Vec<FontSizeOption>,
     /// The OPTIONAL not-found template (`404.html`). `None` when a disk theme ships none; the
     /// 404 path then serves core's minimal fallback page instead of erroring.
     not_found: Option<String>,
@@ -197,6 +200,9 @@ struct ThemeManifest {
     /// The block styles the theme declares, as `[block_styles.<name>]` tables (see
     /// [`crate::block_styles`]). Absent → none.
     block_styles: Option<BTreeMap<String, block_styles::RawBlockStyle>>,
+    /// The font sizes the theme declares, as `[[font_sizes]]` tables (see
+    /// [`crate::font_sizes`]). Absent → none.
+    font_sizes: Option<Vec<font_sizes::RawFontSize>>,
     /// How the theme's listings present their rows, as a `[listing]` table (see [`listing`]).
     /// Absent → the defaults.
     listing: Option<listing::RawListing>,
@@ -216,6 +222,7 @@ fn builtin_sources() -> ThemeSources {
         page_templates: Vec::new(),
         // The built-in's stylesheet draws no block styles.
         block_styles: Vec::new(),
+        font_sizes: Vec::new(),
         not_found: Some(NOT_FOUND_SRC.to_owned()),
         // The built-in renders a masthead (`primary`) + a colophon footer (`footer`).
         locations: vec![
@@ -495,6 +502,12 @@ impl ThemeRegistry {
     /// [`locations`](Self::locations).
     pub fn block_styles(&self, id: &str) -> Vec<BlockStyleOption> {
         self.resolve(id).1.block_styles.clone()
+    }
+
+    /// The font sizes the theme `id` declares, resolved like
+    /// [`locations`](Self::locations).
+    pub fn font_sizes(&self, id: &str) -> Vec<FontSizeOption> {
+        self.resolve(id).1.font_sizes.clone()
     }
 
     /// The sources for `id`, falling back to the always-seeded built-in default for an

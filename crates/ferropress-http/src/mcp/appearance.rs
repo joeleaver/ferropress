@@ -4,7 +4,8 @@
 //! theme the site uses is a site setting (`appearance.theme`), covered by
 //! `get_settings`/`update_settings`. `list_block_styles` lists the styles the active theme
 //! declares (`[block_styles]`), as the editor's Style menu does
-//! ([`crate::admin::block_styles`]).
+//! ([`crate::admin::block_styles`]), and `list_font_sizes` its font sizes
+//! (`[[font_sizes]]`), as the Size menu does ([`crate::admin::font_sizes`]).
 
 use axum::http::request::Parts;
 use rmcp::handler::server::wrapper::Parameters;
@@ -14,8 +15,8 @@ use rmcp::{ErrorData, handler::server::tool::Extension, tool, tool_router};
 use serde::Deserialize;
 use serde_json::json;
 
-use crate::admin::block_styles;
 use crate::admin::theme_settings::service;
+use crate::admin::{block_styles, font_sizes};
 
 use super::FerropressMcp;
 use super::reply::{caller, reply};
@@ -61,6 +62,18 @@ impl FerropressMcp {
     ) -> Result<CallToolResult, ErrorData> {
         let who = caller(&parts)?;
         reply(block_styles::list(&self.state, &who).map(|styles| json!({ "styles": styles })))
+    }
+
+    #[tool(
+        description = "List the font sizes the active theme declares, in its order: each size's `name` and `label`. A paragraph or heading takes one by name as the `font_size` field of its kind in block-tree JSON (`{\"uid\": …, \"kind\": {\"type\": \"paragraph\", \"runs\": […], \"font_size\": \"large\"}}`) and renders with the class `fp-size-<name>`, which the theme's CSS draws; leave it out for the theme's own size. A size the theme doesn't declare is kept but changes nothing under this theme. Markdown has no sizes: markdown_omits names any it would lose.",
+        annotations(read_only_hint = true)
+    )]
+    async fn list_font_sizes(
+        &self,
+        Extension(parts): Extension<Parts>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let who = caller(&parts)?;
+        reply(font_sizes::list(&self.state, &who).map(|sizes| json!({ "sizes": sizes })))
     }
 
     #[tool(

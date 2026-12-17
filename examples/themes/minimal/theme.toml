@@ -20,6 +20,24 @@ blocks = ["cell", "layout"]
 label = "Outline"
 blocks = ["button"]
 
+# Font sizes an author picks for a paragraph or heading in the editor's Size menu, in this
+# order. How large each is, `.fp-size-<name>`, is in assets/css/site.css.
+[[font_sizes]]
+name = "small"
+label = "Small"
+
+[[font_sizes]]
+name = "medium"
+label = "Medium"
+
+[[font_sizes]]
+name = "large"
+label = "Large"
+
+[[font_sizes]]
+name = "x-large"
+label = "Extra large"
+
 # The theme's own options, edited under Admin → Appearance. Templates read each one as
 # `theme_settings.<key>`.
 [settings.home_full_posts]
