@@ -176,11 +176,10 @@ converter 7 and older removed each of the builder's shortcodes and kept only the
 entry they made whose body is Divi content counts as having reported `divi_flattened`.
 Converter 9 keeps a text link's new window (`target="_blank"`), which converter 8 and older
 dropped: an entry they made whose body now holds such a link counts as having reported
-`link_window_dropped`.
-Converter 10 makes a [layout](#columns-rows-and-spacers) of a media-and-text block and keeps a
-layout's wide or full width, where converter 9 and older flattened the one and dropped the
-other: an entry they made whose body holds one counts as having reported
-`media_text_flattened` or `layout_width_dropped`. For a version-0
+`link_window_dropped`. Converter 10 makes a [layout](#columns-rows-and-spacers) of a
+media-and-text block and keeps a layout's wide or full width, where converter 9 and older
+flattened the one and dropped the other: an entry they made whose body holds one counts as
+having reported `media_text_flattened` or `layout_width_dropped`. For a version-0
 record, which kept no codes, what it reported is worked out from what each version
 changed: a body that now holds a layout or a spacer was flattened
 (`layout_flattened`), unless its stored body already holds one (it was imported by
@@ -809,7 +808,7 @@ could not be imported).
 | `block_unsupported` | Warning | a dynamic block (latest posts, archives, a query loop…) or a reusable block missing from the export → nothing; or the featured image a media-and-text block showed, its text kept; its opening comment is in the report |
 | `layout_flattened` | Note | a group that isn't a row, a cover, a row of buttons a layout can't hold, a column outside a columns block, columns, a media-and-text block or a row a layout can't hold (more than 12, nested more than 4 deep), a horizontal spacer outside a row, a definition list, `<details>`, a [Divi](#divi-builder) row a layout can't hold → the content in order, without the layout |
 | `layout_setting_dropped` | Note | a column width, block size, gap or spacer height outside the size grammar (`calc()`, a theme spacing preset) → that setting dropped (the cell takes an equal share, the theme's gap is used; a spacer is removed), the layout kept. A [media-and-text](#columns-rows-and-spacers) block's unusable media width (half the row is used), its picture's crop and its link's new window, and that its right-hand picture stacks after the text |
-| `media_text_flattened`, `layout_width_dropped` | Note | never reported by this converter: what converter 8 and older did with a media-and-text block (its content in order) and with a layout's wide or full width (dropped it), named so a re-run converts those entries again ([Re-running after an upgrade](#re-running-after-an-upgrade)) |
+| `media_text_flattened`, `layout_width_dropped` | Note | never reported by this converter: what converter 9 and older did with a media-and-text block (its content in order) and with a layout's wide or full width (dropped it), named so a re-run converts those entries again ([Re-running after an upgrade](#re-running-after-an-upgrade)) |
 | `button_unlinked` | Warning | a button with no usable link (none, or an unsafe one) → its label as a paragraph |
 | `style_dropped` | Note | a button's own colours, gradient, border or width → dropped, the button kept and drawn by the theme; a block's style or boxed look that maps to no style the active theme declares ([Block styles](#block-styles)) → dropped, the block kept |
 | `style_lost` | Note | never reported by this converter: what converter 6 and older did with a look the active theme now has a style for (dropped it), named so a re-run converts those entries again ([Re-running after an upgrade](#re-running-after-an-upgrade)) |

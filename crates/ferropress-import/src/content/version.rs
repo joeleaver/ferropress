@@ -168,9 +168,8 @@ impl Summary {
 /// [`BUTTON_FLATTENED`], [`TEXT_ALIGN_DROPPED`], [`STYLE_LOST`], [`DIVI_FLATTENED`],
 /// [`LINK_WINDOW_DROPPED`], [`MEDIA_TEXT_FLATTENED`], [`LAYOUT_WIDTH_DROPPED`]). `stored`
 /// is the tree that conversion wrote, when it is still as written (the record's stamp
-/// matches): it tells
-/// a version-0 record made by 0.9.0 (already holding layouts) from one made by an older
-/// converter. `None` predicts the most an older converter can have lost.
+/// matches): it tells a version-0 record made by 0.9.0 (already holding layouts) from one
+/// made by an older converter. `None` predicts the most an older converter can have lost.
 pub fn earlier_codes(
     version: u64,
     now: &Summary,

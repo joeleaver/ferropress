@@ -295,18 +295,18 @@ fn inside_columns_it_keeps_no_width_and_too_deep_it_flattens() {
 }
 
 #[test]
-fn a_converter_before_9_flattened_it_and_dropped_a_layouts_width() {
+fn a_converter_before_10_flattened_it_and_dropped_a_layouts_width() {
     let now = Summary::of(&folio(None, 301));
     let half = Summary::of(&folio(Some(&one("{}")), 301));
-    for version in 0..9 {
+    for version in 0..10 {
         let then = earlier_codes(version, &now, None);
         assert!(then.contains(MEDIA_TEXT_FLATTENED), "{version}");
         assert!(then.contains(LAYOUT_WIDTH_DROPPED), "{version}");
         assert!(!earlier_codes(version, &half, None).contains(LAYOUT_WIDTH_DROPPED));
     }
-    assert_eq!(earlier_codes(9, &now, None), now.codes);
+    assert_eq!(earlier_codes(10, &now, None), now.codes);
     let wide = "<!-- wp:columns {\"align\":\"wide\"} --><div class=\"wp-block-columns\"><!-- wp:column --><div class=\"wp-block-column\"><!-- wp:paragraph --><p>a</p><!-- /wp:paragraph --></div><!-- /wp:column --></div><!-- /wp:columns -->";
     let columns = Summary::of(&folio(Some(wide), 301));
-    let then = earlier_codes(8, &columns, None);
+    let then = earlier_codes(9, &columns, None);
     assert!(then.contains(LAYOUT_WIDTH_DROPPED) && !then.contains(MEDIA_TEXT_FLATTENED));
 }

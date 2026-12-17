@@ -58,7 +58,7 @@ async fn the_front_pages_media_and_text_blocks_are_layouts_and_a_re_run_writes_n
 }
 
 #[tokio::test]
-async fn a_page_converter_8_flattened_them_in_is_converted_again() {
+async fn a_page_converter_9_flattened_them_in_is_converted_again() {
     let dir = tempfile::tempdir().unwrap();
     let (store, state, who) = site(dir.path()).await;
     apply(&state, &who, &export(), &Options::default()).await;
@@ -69,7 +69,7 @@ async fn a_page_converter_8_flattened_them_in_is_converted_again() {
         .remove(&key)
         .expect("the record");
     let mut patch = FieldMap::new();
-    patch.insert("converter".to_owned(), Value::U64(8));
+    patch.insert("converter".to_owned(), Value::U64(9));
     patch.insert(
         "lossy_codes".to_owned(),
         Value::String("layout_flattened".to_owned()),
