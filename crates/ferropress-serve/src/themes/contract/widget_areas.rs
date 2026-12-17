@@ -27,6 +27,13 @@ use crate::themes::samples::SECTIONED_BODY;
 const PROBE_TITLE: &str = "Contract-Probe-Widget-Title-w4r7z2";
 const PROBE_HOOK: &str = r#"data-fp-widget="contract-probe-w4r7z2""#;
 
+/// Where an area no page shows is reported: the manifest that declares it. The templates tried
+/// depend on what else the theme ships (its page templates, `404.html`, `form.html`), so they
+/// are named in the message only; were they the finding's `template`, the gate would take an
+/// area the live theme already fails for a new failure whenever a draft added a page template,
+/// and refuse the draft for it.
+const AREA_FINDING_FILE: &str = "theme.toml";
+
 /// One page that can show a widget area: the template, what the finding calls it, and the
 /// probe context core's render of it gets (before the probe widget is placed).
 struct Shape {
@@ -95,12 +102,6 @@ pub(super) fn widget_areas_render(theme: &ThemeUnderCheck) -> Vec<Finding> {
     let mut f = Findings::new(theme, Check::WidgetAreasRender);
     let shapes = shapes(theme);
     let tried: Vec<&str> = shapes.iter().map(|s| s.label.as_str()).collect();
-    let mut templates_tried: Vec<&str> = Vec::new();
-    for shape in &shapes {
-        if !templates_tried.contains(&shape.template.as_str()) {
-            templates_tried.push(&shape.template);
-        }
-    }
     for (area, _) in &theme.widget_areas {
         let subject = format!("area {area}");
         let widgets = json!({ area.as_str(): [{
@@ -125,7 +126,7 @@ pub(super) fn widget_areas_render(theme: &ThemeUnderCheck) -> Vec<Finding> {
             .any(|html| html.contains(PROBE_TITLE) && html.contains(PROBE_HOOK))
         {
             f.push(
-                &templates_tried.join(", "),
+                AREA_FINDING_FILE,
                 &subject,
                 format!(
                     "the declared `{area}` widget area must render its widgets' title and \
@@ -226,10 +227,7 @@ mod tests {
         let findings = failing(&theme, Check::WidgetAreasRender);
         assert_eq!(findings.len(), 1, "{findings:#?}");
         assert_eq!(findings[0].subject, "area nowhere");
-        assert_eq!(
-            findings[0].template,
-            "single.html, home.html, page-wide.html, page-landing.html, 404.html, form.html"
-        );
+        assert_eq!(findings[0].template, "theme.toml");
         assert!(
             findings[0].message.ends_with(
                 "tried single.html, home.html, home.html (archive), page-wide.html, \
@@ -252,7 +250,11 @@ mod tests {
         let findings = failing(&theme, Check::WidgetAreasRender);
         assert_eq!(findings.len(), 1, "{findings:#?}");
         assert_eq!(findings[0].subject, "area promo");
-        assert!(!findings[0].template.contains("page-landing.html"));
+        assert!(
+            !findings[0].message.contains("page-landing.html"),
+            "{}",
+            findings[0].message
+        );
     }
 
     #[test]

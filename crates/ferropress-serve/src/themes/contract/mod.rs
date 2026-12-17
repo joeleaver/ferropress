@@ -144,7 +144,8 @@ impl fmt::Display for Check {
 pub struct Finding {
     /// The check broken.
     pub check: Check,
-    /// The template the finding is about (`"home.html"`, …).
+    /// The file the finding is about: a template (`"home.html"`, …), or `theme.toml` for a
+    /// declared widget area no page shows.
     pub template: String,
     /// What, within the check, failed: a page shape (`"page 1"`, `"archive"`), a widget area
     /// (`"area sidebar"`) or an asset reference (`"asset css/site.css"`). Stable across runs
