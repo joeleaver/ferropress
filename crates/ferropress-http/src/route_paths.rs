@@ -15,11 +15,13 @@
 
 use std::borrow::Cow;
 
-use axum::routing::{MethodRouter, get};
+use axum::routing::{MethodRouter, get, post};
 use ferropress_core::MEDIA_URL_PREFIX;
+use ferropress_core::forms::FORM_ENDPOINT_PREFIX;
 
 use crate::AppState;
 use crate::error_pages::is_api_path;
+use crate::forms::{SENT_SUFFIX, TICKET_SUFFIX};
 
 /// The admin app's one canonical URL (the shell; `/admin/` redirects to it). The whole
 /// `/admin` namespace is reserved: the admin API lives under `/admin/api`.
@@ -65,11 +67,17 @@ pub(crate) enum PublicRoute {
     SitemapPart,
     /// The forms enhancer script (`/_fp/forms.js`), which every page with a form loads.
     FormsScript,
+    /// Where a form posts (`/_fp/forms/{uuid}`).
+    FormSubmit,
+    /// The page a browser lands on after a stored post.
+    FormSent,
+    /// The enhancer's time-to-submit ticket.
+    FormTicket,
 }
 
 impl PublicRoute {
     /// Every public route, in registration order.
-    pub(crate) const ALL: [PublicRoute; 11] = [
+    pub(crate) const ALL: [PublicRoute; 14] = [
         PublicRoute::Healthz,
         PublicRoute::Readyz,
         PublicRoute::Search,
@@ -81,10 +89,13 @@ impl PublicRoute {
         PublicRoute::Sitemap,
         PublicRoute::SitemapPart,
         PublicRoute::FormsScript,
+        PublicRoute::FormSubmit,
+        PublicRoute::FormSent,
+        PublicRoute::FormTicket,
     ];
 
-    /// The axum path pattern. A pattern has at most one `{param}`, and only as its tail,
-    /// matching one non-empty path segment (what [`Self::claims`] relies on).
+    /// The axum path pattern. A pattern has at most one `{param}`, matching one non-empty
+    /// path segment or the rest of one (what [`Self::claims`] relies on).
     pub(crate) fn pattern(self) -> Cow<'static, str> {
         Cow::Borrowed(match self {
             PublicRoute::Healthz => "/healthz",
@@ -98,6 +109,15 @@ impl PublicRoute {
             PublicRoute::Sitemap => "/sitemap.xml",
             PublicRoute::SitemapPart => "/sitemap-{file}",
             PublicRoute::FormsScript => ferropress_core::forms::FORMS_SCRIPT_PATH,
+            PublicRoute::FormSubmit => {
+                return Cow::Owned(format!("{FORM_ENDPOINT_PREFIX}{{uuid}}"));
+            }
+            PublicRoute::FormSent => {
+                return Cow::Owned(format!("{FORM_ENDPOINT_PREFIX}{{uuid}}{SENT_SUFFIX}"));
+            }
+            PublicRoute::FormTicket => {
+                return Cow::Owned(format!("{FORM_ENDPOINT_PREFIX}{{uuid}}{TICKET_SUFFIX}"));
+            }
         })
     }
 
@@ -117,18 +137,24 @@ impl PublicRoute {
             PublicRoute::Sitemap => get(crate::seo::sitemap),
             PublicRoute::SitemapPart => get(crate::seo::sitemap_part),
             PublicRoute::FormsScript => get(crate::forms_script::forms_script),
+            PublicRoute::FormSubmit => post(crate::forms::submit),
+            PublicRoute::FormSent => get(crate::forms::sent_page),
+            PublicRoute::FormTicket => get(crate::forms::ticket),
         }
     }
 
-    /// Whether this route answers `path` (an exact pattern, or a pattern's prefix followed
-    /// by one non-empty segment for its tail `{param}`).
+    /// Whether this route answers `path` (an exact pattern, or a pattern with one non-empty
+    /// segment where its `{param}` is).
     fn claims(self, path: &str) -> bool {
         let pattern = self.pattern();
         match pattern.split_once('{') {
             None => path == pattern,
-            Some((prefix, _)) => path
-                .strip_prefix(prefix)
-                .is_some_and(|rest| !rest.is_empty() && !rest.contains('/')),
+            Some((prefix, rest)) => {
+                let suffix = rest.split_once('}').map_or("", |(_, suffix)| suffix);
+                path.strip_prefix(prefix)
+                    .and_then(|rest| rest.strip_suffix(suffix))
+                    .is_some_and(|param| !param.is_empty() && !param.contains('/'))
+            }
         }
     }
 }
@@ -213,6 +239,11 @@ mod tests {
         assert!(!PublicRoute::SitemapPart.claims("/sitemap-1/x"));
         assert!(PublicRoute::Media.claims("/media/abc"));
         assert!(!PublicRoute::Media.claims("/media/"));
+        assert!(PublicRoute::FormSubmit.claims("/_fp/forms/x"));
+        assert!(!PublicRoute::FormSubmit.claims("/_fp/forms/x/sent"));
+        assert!(PublicRoute::FormSent.claims("/_fp/forms/x/sent"));
+        assert!(!PublicRoute::FormSent.claims("/_fp/forms//sent"));
+        assert!(!PublicRoute::FormSent.claims("/_fp/forms/x/ticket"));
         assert!(PublicRoute::Healthz.claims("/healthz"));
         assert!(!PublicRoute::Healthz.claims("/healthz/x"));
         assert!(PublicRoute::Readyz.claims("/readyz"));

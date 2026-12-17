@@ -86,7 +86,13 @@ pub(crate) fn is_page_method(method: &Method) -> bool {
 /// still sets the `Allow` header listing the methods the route does serve; this handler only
 /// supplies the body, in the namespace's format.
 pub(crate) async fn method_not_allowed(State(state): State<AppState>, req: Request) -> Response {
-    method_not_allowed_body(&state, req.uri().path())
+    let path = req.uri().path();
+    let response = method_not_allowed_body(&state, path);
+    if path.starts_with(ferropress_core::forms::FORM_ENDPOINT_PREFIX) {
+        // Nothing a form's address answers is ever kept, this included.
+        return crate::forms::no_store(response);
+    }
+    response
 }
 
 fn method_not_allowed_body(state: &AppState, path: &str) -> Response {

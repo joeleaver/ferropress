@@ -305,6 +305,7 @@ mod comment_moderation;
 mod date_archives;
 mod error_pages;
 mod feeds;
+mod forms;
 mod health_probes;
 pub(crate) mod live_site;
 mod media_aliases;

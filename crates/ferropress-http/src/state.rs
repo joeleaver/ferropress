@@ -220,6 +220,9 @@ pub struct AppState {
     /// WordPress exports uploaded in the admin or over MCP, and the imports running on
     /// them ([`crate::import::jobs`]).
     pub imports: crate::import::jobs::ImportJobs,
+    /// What the public form endpoint keeps between requests: its rate limiter, the proxies
+    /// it believes and the delivery worker it wakes ([`crate::FormIntake`]).
+    pub forms: crate::FormIntake,
 }
 
 impl AppState {
@@ -263,6 +266,7 @@ impl AppState {
             publisher: None,
             theme_previews: crate::theme_preview::ThemePreviews::default(),
             imports: crate::import::jobs::ImportJobs::default(),
+            forms: crate::FormIntake::default(),
         }
     }
 
@@ -403,6 +407,13 @@ impl AppState {
     /// policy). Without this, `/admin*` is not routed at all.
     pub fn with_admin(mut self, admin: AdminConfig) -> Self {
         self.admin = Some(admin);
+        self
+    }
+
+    /// Take form posts through `forms` (the operator's trusted proxies and the running
+    /// delivery worker's waker).
+    pub fn with_form_intake(mut self, forms: crate::FormIntake) -> Self {
+        self.forms = forms;
         self
     }
 
