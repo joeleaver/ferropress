@@ -46,6 +46,7 @@ use crate::authors::{AuthorDirectory, load_author_directory};
 use crate::cache::RegenRunning;
 use crate::content_index::{ContentIndex, load_content_index};
 use crate::health::{ESCALATE_AFTER, Stall, Stalls};
+use crate::imported_links::{ImportedLinks, load_imported_links};
 use crate::media_alias_feed;
 use crate::media_aliases::load_media_aliases;
 use crate::menus::{MenuSet, load_menus};
@@ -106,6 +107,7 @@ struct Snapshot {
     menus: Option<MenuSet>,
     content_index: Option<ContentIndex>,
     taxonomies: Option<TaxonomySet>,
+    imported_links: Option<ImportedLinks>,
     widgets: Option<WidgetBoard>,
 }
 
@@ -279,6 +281,10 @@ impl ServeEngine {
                 Some(_) => Some(load_taxonomies(&self.store).await?),
                 None => None,
             },
+            imported_links: match self.imported_links {
+                Some(_) => Some(load_imported_links(&self.store).await?),
+                None => None,
+            },
             widgets: match self.widgets {
                 Some(_) => Some(load_widget_board(&self.store).await?),
                 None => None,
@@ -307,6 +313,9 @@ impl ServeEngine {
             handle.set(next);
         }
         if let (Some(handle), Some(next)) = (&self.taxonomies, snapshot.taxonomies) {
+            handle.set(next);
+        }
+        if let (Some(handle), Some(next)) = (&self.imported_links, snapshot.imported_links) {
             handle.set(next);
         }
         if let (Some(handle), Some(next)) = (&self.widgets, snapshot.widgets) {

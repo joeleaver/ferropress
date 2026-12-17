@@ -343,6 +343,15 @@ impl ServeEngine {
             return Ok(());
         }
 
+        // An `ImportRecord` change updates what the read path answers WordPress ID links from
+        // ([`crate::imported_links`]); no cached page holds any of it.
+        if ty == IMPORT_RECORD_TYPE {
+            if let Some(links) = &self.imported_links {
+                links.apply_change(&self.store, change).await?;
+            }
+            return Ok(());
+        }
+
         // A `Menu`/`MenuItem`/`MenuLocation` change FULL-reloads the live menu set the read
         // path frames navigation from — and EVICTS NOTHING. Menus are live chrome (composed at
         // request time from this set + the content index, never baked into a page envelope), so

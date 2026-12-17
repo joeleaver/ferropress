@@ -92,6 +92,22 @@ impl ContentIndex {
         entry.map(|entry| entry.href.clone())
     }
 
+    /// The path the published `type_name` object `id` is canonical at: `/` for the static
+    /// front page (`front_page_id`, the setting), else its [`href_of`](Self::href_of).
+    pub fn canonical_href(
+        &self,
+        type_name: &str,
+        id: u64,
+        front_page_id: Option<u64>,
+    ) -> Option<String> {
+        let href = self.href_of(type_name, id)?;
+        if type_name == PAGE_TYPE && front_page_id == Some(id) {
+            Some("/".to_owned())
+        } else {
+            Some(href)
+        }
+    }
+
     /// How many published posts have a publish instant for which `in_period` holds — what a
     /// date archive's page count is decided from, with no store read.
     pub fn count_posts_published(&self, in_period: impl Fn(i64) -> bool) -> usize {

@@ -16,6 +16,10 @@
 //! recorded) and the codes that conversion reported (`lossy_codes`), so a re-run after an
 //! upgrade can tell a body a newer converter carries over better.
 //!
+//! A term's record is keyed by its slug (`…:term:category:news`), so a category the export
+//! gives an ID has a second record, of kind [`CATEGORY_ID_KIND`], keyed by that ID and naming
+//! the same term: what a `/?cat=3` link is answered from. It has no fingerprint or stamp.
+//!
 //! An **adopted** record names an object that existed before the import and was matched
 //! rather than created (a user found by email); an import never changes one.
 //!
@@ -30,6 +34,9 @@ use crate::error::Result;
 use crate::query::{Compare, FilterSpec};
 use crate::store::RhypeStore;
 use crate::value::{FieldMap, Object, ObjectId, TypeName, Value};
+
+/// The kind of the record that says which term a WordPress category ID became.
+pub const CATEGORY_ID_KIND: &str = "category_id";
 
 /// One record, as stored.
 #[derive(Debug, Clone, PartialEq, Eq)]

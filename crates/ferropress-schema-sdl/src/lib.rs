@@ -129,6 +129,13 @@
 //! under `site-files/`. The embedded store's open-time reconcile adds it; a remote server
 //! needs it added before this build connects.
 //!
+//! `Media` gains three back-relations in the release after 0.12.0, the same additive way:
+//! `used_in: [MediaUsage] @inverse(MediaUsage.media)`,
+//! `featured_by_posts: [Post] @inverse(Post.featured_media)` and
+//! `featured_by_pages: [Page] @inverse(Page.featured_media)`, which tell what uses an image
+//! without a scan. They are virtual, so no row changes, and the links they read back were
+//! always indexed both ways. A remote server needs them added before this build connects.
+//!
 //! Embedding model/dim: `all-MiniLM-L6-v2` @ 384 dims. This is a DEPLOY-TIME
 //! decision baked into every `@index(hnsw)` at first open and effectively
 //! immutable (changing it is a re-index migration): change it before the first
@@ -210,6 +217,9 @@ type Media {
 
     uploaded_by: User @on_delete(remove)
     aliases: [MediaAlias] @inverse(MediaAlias.media)
+    used_in: [MediaUsage] @inverse(MediaUsage.media)
+    featured_by_posts: [Post] @inverse(Post.featured_media)
+    featured_by_pages: [Page] @inverse(Page.featured_media)
 }
 
 type MediaAlias {

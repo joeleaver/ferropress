@@ -4,11 +4,15 @@
 //! media's delete after it, and the open adds the `MediaUsage` type.
 
 use ferropress_core::error::CoreError;
+use ferropress_core::query::Edge;
 use ferropress_core::store::RhypeStore;
 use ferropress_core::value::{ObjectId, TypeName};
 use ferropress_core::{MEDIA_TYPE, MEDIA_USAGE_TYPE};
 use ferropress_store_embedded::EmbeddedStore;
 use rhypedb_engine::database::{Database, OpenOptions};
+
+/// The back-relations of `Media` that name what uses an item.
+const MEDIA_USERS: [&str; 3] = ["used_in", "featured_by_posts", "featured_by_pages"];
 
 /// The schema as the release before the media delete guard had it.
 fn previous_sdl() -> String {
@@ -16,6 +20,11 @@ fn previous_sdl() -> String {
         "featured_media: Media @on_delete(deny)",
         "featured_media: Media @on_delete(remove)",
     );
+    // Nor had it what reads the links to a media item backwards.
+    let sdl: String = sdl
+        .split_inclusive('\n')
+        .filter(|line| !MEDIA_USERS.iter().any(|f| line.trim().starts_with(f)))
+        .collect();
     let start = sdl
         .find("type MediaUsage {")
         .expect("MediaUsage in the SDL");
@@ -42,6 +51,14 @@ async fn a_link_made_before_the_upgrade_denies_the_delete_after_it() {
         .scan(&TypeName::from(MEDIA_USAGE_TYPE))
         .await
         .expect("the open added MediaUsage");
+    // The back-relation the open added reads the link made before it.
+    let featured_by = Edge {
+        type_name: TypeName::from(MEDIA_TYPE),
+        id: ObjectId(media),
+        field: "featured_by_posts".to_owned(),
+    };
+    let posts = store.get_links(&featured_by).await.expect("back-relation");
+    assert_eq!(posts.iter().map(|(id, _)| id.0).collect::<Vec<_>>(), [post]);
     match store
         .delete(&TypeName::from(MEDIA_TYPE), ObjectId(media))
         .await

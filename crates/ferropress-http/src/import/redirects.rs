@@ -1,7 +1,8 @@
 //! Old URLs (`docs/import.md`, *Old URLs*): a 301 from each imported post's and page's
 //! old permalink path to its new one, from each `_wp_old_slug` path, and from each
 //! attachment page to its image. Upload URLs are the media items' aliases (made in the
-//! media step); `?p=` links are rewritten in the content.
+//! media step). ID links (`/?p=123`) are rewritten in the content, and answered from the
+//! import records (`crate::wordpress_links`).
 
 use std::collections::{BTreeMap, HashMap};
 
@@ -103,7 +104,7 @@ fn collect(run: &mut Run<'_>) -> BTreeMap<String, Wanted> {
 }
 
 /// The path of an item's old permalink on the old site, `None` for a permalink that
-/// is only a query (`/?p=123`, `/?page_id=7`), which no redirect can match. Runs of
+/// is only a query (`/?p=123`, `/?page_id=7`), which `crate::wordpress_links` answers. Runs of
 /// `/` are one, as WordPress reads them (`//greek/x` is `/greek/x`).
 fn old_path(run: &Run<'_>, item: &Item) -> Option<String> {
     let local = run.urls.site().local(&item.link)?;

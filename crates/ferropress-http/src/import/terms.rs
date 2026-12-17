@@ -5,6 +5,7 @@
 use std::collections::{BTreeMap, HashMap};
 
 use ferropress_core::TERM_TYPE;
+use ferropress_core::import_records::CATEGORY_ID_KIND;
 use ferropress_import::content::plain_text;
 use ferropress_import::report::{Level, Subject};
 
@@ -46,9 +47,33 @@ pub(super) async fn run(run: &mut Run<'_>) -> Result<(), AdminError> {
                 return Ok(());
             }
             import_one(run, source, &mut existing).await?;
+            record_category_id(run, source).await?;
         }
     }
     Ok(())
+}
+
+/// Record which term a category's WordPress ID became, whatever this run did about the term
+/// itself: the term's own record is keyed by its slug, and `/?cat=<id>` links need the ID.
+async fn record_category_id(run: &mut Run<'_>, source: &Source) -> Result<(), AdminError> {
+    let (Some(wp_id), "category") = (source.wp_id, source.taxonomy) else {
+        return Ok(());
+    };
+    let Some(&term) = run.terms.get(&(source.taxonomy, source.slug.clone())) else {
+        return Ok(());
+    };
+    run.ledger
+        .save(
+            run.state,
+            CATEGORY_ID_KIND,
+            &wp_id.to_string(),
+            TERM_TYPE,
+            term,
+            "",
+            "",
+            false,
+        )
+        .await
 }
 
 async fn import_one(

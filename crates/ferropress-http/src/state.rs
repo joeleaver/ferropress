@@ -12,9 +12,9 @@ use ferropress_render::{CustomBlockRenderer, NoCustomBlocks};
 use ferropress_render_form::{NoPlugins, PluginCatalog};
 use ferropress_serve::themes::stored::LocalThemesHandle;
 use ferropress_serve::{
-    AuthorsHandle, ChromeSnapshot, Clock, ContentIndexHandle, Features, MediaAliasHandle,
-    MenuHandle, PrerenderCache, RedirectHandle, ScheduledPublisher, SettingsHandle, SiteFileHandle,
-    TaxonomyHandle, ThemeHandle, WidgetHandle,
+    AuthorsHandle, ChromeSnapshot, Clock, ContentIndexHandle, Features, ImportedLinksHandle,
+    MediaAliasHandle, MenuHandle, PrerenderCache, RedirectHandle, ScheduledPublisher,
+    SettingsHandle, SiteFileHandle, TaxonomyHandle, ThemeHandle, WidgetHandle,
 };
 
 use crate::admin::AdminConfig;
@@ -85,6 +85,11 @@ pub struct AppState {
     /// `ServeEngine` regen loop, which keeps it current. Empty until the composition root
     /// seeds it via [`with_site_files`](Self::with_site_files).
     pub site_files: SiteFileHandle,
+    /// What the site's imports made of each WordPress ID, which the page fallback answers
+    /// `/?p=42` from ([`crate::wordpress_links`]). The SAME handle is given to the
+    /// `ServeEngine` regen loop, which keeps it current. Empty (no ID link is answered) until
+    /// the composition root seeds it via [`with_imported_links`](Self::with_imported_links).
+    pub imported_links: ImportedLinksHandle,
     /// The live nav-menu set the public read path frames every page's navigation from. The
     /// SAME handle is given to the `ServeEngine` regen loop, which full-reloads it on a
     /// `Menu`/`MenuItem`/`MenuLocation` change — so a menu edit re-frames the nav with no page
@@ -237,6 +242,7 @@ impl AppState {
             redirects: RedirectHandle::default(),
             media_aliases: MediaAliasHandle::default(),
             site_files: SiteFileHandle::default(),
+            imported_links: ImportedLinksHandle::default(),
             menus: MenuHandle::default(),
             content_index: ContentIndexHandle::default(),
             taxonomies: TaxonomyHandle::default(),
@@ -305,6 +311,13 @@ impl AppState {
     /// handle the `ServeEngine` regen loop keeps current.
     pub fn with_site_files(mut self, site_files: SiteFileHandle) -> Self {
         self.site_files = site_files;
+        self
+    }
+
+    /// Share the live [`ImportedLinksHandle`] the page fallback answers WordPress ID links
+    /// from: the same handle the `ServeEngine` regen loop keeps current.
+    pub fn with_imported_links(mut self, links: ImportedLinksHandle) -> Self {
+        self.imported_links = links;
         self
     }
 

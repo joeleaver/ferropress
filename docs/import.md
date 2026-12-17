@@ -95,7 +95,7 @@ data and a stamp of the Ferropress object as the import left it:
 type ImportRecord {
     key: String @unique       # wp:example.com:post:42
     source: String @indexed   # wp:example.com
-    kind: String              # author, term, media, post, page, comment, menu, redirect
+    kind: String              # author, term, category_id, media, post, page, comment, menu, redirect
     target_type: String       # the Ferropress type written (User, Term, Media, Post, …)
     target_id: u64
     fingerprint: String       # SHA-256 of the source fields the object is made from
@@ -223,13 +223,52 @@ folder the old site served from its own hosts, so links from elsewhere keep work
 (Uploads served from another host, as a WordPress.com site's are from
 `<site>.files.wordpress.com`, get no aliases: requests for them never reach the new
 site.) An old permalink's runs of `/` are read as one, as WordPress reads them.
-`?p=123` links cannot be redirected (a query string is not a path), so they are
-rewritten wherever they appear in imported content. A redirect whose old path is
+`/?p=123` links are rewritten wherever they appear in imported content, and answered when
+they come from elsewhere (*ID links* below). A redirect whose old path is
 taken by content or by a redirect the import did not make is not created
 (`redirect_refused`); nor is an alias set that clashes with one
 (`aliases_refused`, the image is imported without them). A media item takes at most
 200 aliases (the media service's limit); past that the rest are reported
 (`aliases_truncated`).
+
+### ID links
+
+WordPress also answers links that name an item by its ID. On a site with a WordPress
+import, a request for `/` with one of these parameters gets a 301:
+
+| Link | Goes to |
+|---|---|
+| `/?p=<id>`, `/?page_id=<id>`, `/?attachment_id=<id>` | the post's or page's URL, or the image's own (as its old attachment page does); as in WordPress, any of the three finds any of them |
+| `/?cat=<id>` | the category's archive |
+
+The target is looked up in the import records when the link is asked for, so it is the
+item's URL as it is now, after any later slug change. No redirect rows are made.
+
+- **Sites imported before this existed** (0.12.0 and older) need nothing for `p`, `page_id`
+  and `attachment_id`: their records hold the IDs. Categories were recorded by slug only, so
+  `/?cat=` answers 404 until the import is run again with the same export, which records
+  their IDs along with whatever else a re-run does (*Idempotency*).
+- **An ID that leads nowhere public** (never imported, or a draft, scheduled, private,
+  trashed or deleted now) is the site's ordinary 404, the same for all of them, so it doesn't
+  say which. WordPress answers 404 too.
+- **An image** is public here when a published post or page uses it, as its featured image or
+  in its content. Any other is the same 404: one that only unpublished content uses, that
+  published content only links to, that only a setting (the site logo), a widget or a form
+  shows, or that nothing uses. IDs can be counted through, and an image's URL is otherwise
+  known only to whoever was given it.
+- **Several imports** can hold the same ID. The source whose address is the site's own (the
+  *Site address* setting; `www.example.org` and `example.org` are two addresses) comes
+  first, then the one imported first; an item that is not public leaves the link to the
+  next.
+- **Other parameters** (`utm_source` and the like) are carried to the target; the ID
+  parameters and `post_type` are not. With several ID parameters, the first of `p`,
+  `page_id`, `attachment_id`, `cat` decides; one given twice counts by its last value.
+- A value that is not a whole number above 0 (`?p=abc`, `?cat=3,4`) names no ID: the
+  parameter is ignored, and the front page is served as without it. A number too large to be
+  an ID is a 404.
+- The 301 and the 404 carry `Cache-Control: no-store`. `/` itself is served as before. A CDN
+  in front must keep the query string in its cache key for `/`: one that ignores it answers
+  `/?p=1` with the front page it has stored, without asking Ferropress.
 
 ## Applying an export
 

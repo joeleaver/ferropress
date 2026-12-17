@@ -27,8 +27,9 @@ use ferropress_core::query::{Change, ChangeKind, FeedEvent, SubscribeFilter};
 use ferropress_core::store::RhypeStore;
 use ferropress_core::value::{Object, TypeName, Value};
 use ferropress_core::{
-    BlockTree, COMMENT_TYPE, MEDIA_ALIAS_TYPE, MENU_ITEM_TYPE, MENU_LOCATION_TYPE, MENU_TYPE,
-    PAGE_TYPE, POST_TYPE, REDIRECT_TYPE, SITE_FILE_TYPE, TAXONOMY_TYPE, TERM_TYPE, USER_TYPE,
+    BlockTree, COMMENT_TYPE, IMPORT_RECORD_TYPE, MEDIA_ALIAS_TYPE, MENU_ITEM_TYPE,
+    MENU_LOCATION_TYPE, MENU_TYPE, PAGE_TYPE, POST_TYPE, REDIRECT_TYPE, SITE_FILE_TYPE,
+    TAXONOMY_TYPE, TERM_TYPE, USER_TYPE,
 };
 use ferropress_render::CustomBlockRenderer;
 
@@ -47,6 +48,7 @@ pub mod forms;
 mod health;
 pub mod hierarchy;
 pub mod hook_bridge;
+pub mod imported_links;
 mod media_alias_feed;
 pub mod media_aliases;
 pub mod menus;
@@ -88,6 +90,7 @@ pub use feed::{
 pub use health::RegenHealth;
 pub use hierarchy::{BackfillReport, backfill_page_paths, join_page_path};
 pub use hook_bridge::{HookBridge, HookFeed};
+pub use imported_links::{ImportedLinks, ImportedLinksHandle, ImportedTarget, load_imported_links};
 pub use media_aliases::{MediaAliasHandle, MediaAliasMap, load_media_aliases};
 pub use menus::{MAX_NAV_DEPTH, MenuHandle, MenuItemCtx, MenuNode, MenuSet, load_menus};
 pub use redirects::{RedirectHandle, RedirectMap, RedirectTarget, load_redirects};
@@ -333,6 +336,11 @@ pub struct ServeEngine {
     /// change ([`site_files`]). `None` (tests, a boot without site files wired) skips it.
     /// Same handle the HTTP read path holds.
     site_files: Option<SiteFileHandle>,
+    /// The live table of what the site's imports made of each WordPress ID, which the HTTP read
+    /// path answers `/?p=42` from ([`imported_links`]). When present, the regen loop applies
+    /// each `ImportRecord` change to it. `None` (tests) skips it; no ID link is answered. Same
+    /// handle the HTTP read path holds.
+    imported_links: Option<ImportedLinksHandle>,
     /// The live public theme the read path frames pages with. When present, an
     /// `appearance.theme` change on the feed rebuilds + swaps it (see
     /// [`apply_change`](Self::apply_change)) — so switching theme takes effect with no
@@ -393,6 +401,7 @@ impl ServeEngine {
             redirects: None,
             media_aliases: None,
             site_files: None,
+            imported_links: None,
             theme: None,
             menus: None,
             content_index: None,
@@ -450,6 +459,14 @@ impl ServeEngine {
     /// path holds, so a file uploaded on any instance is served on every one.
     pub fn with_site_files(mut self, site_files: SiteFileHandle) -> Self {
         self.site_files = Some(site_files);
+        self
+    }
+
+    /// Wire the live [`ImportedLinksHandle`] so the regen loop keeps it current off each
+    /// `ImportRecord` change. Pass the SAME handle the HTTP read path holds, so an item's old
+    /// ID link works as soon as it is imported.
+    pub fn with_imported_links(mut self, links: ImportedLinksHandle) -> Self {
+        self.imported_links = Some(links);
         self
     }
 
