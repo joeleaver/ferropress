@@ -272,6 +272,96 @@ async fn an_id_that_leads_nowhere_public_is_one_and_the_same_404() {
     }
 }
 
+/// IDs can be counted through, so an image's answers only while something published uses it.
+#[tokio::test]
+async fn an_image_only_unpublished_content_uses_is_not_given_away() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (site, who, _) = live(tmp.path()).await;
+    let source = apply(&site, &who, &sample()).await.source;
+    let (_, image) = made(&site, &source, "media", "20").await;
+    let image_url = ferropress_core::media_url(&text(&site, MEDIA_TYPE, image, "uuid").await);
+    let shown = (MOVED, Some(image_url.as_str()));
+    until_answers(&site, "/?attachment_id=20", shown).await;
+    let unknown = site.visit("/?p=99999").await;
+
+    // Everything that uses it, by each way there is.
+    let links = async |field: &str| {
+        let edge = Edge {
+            type_name: TypeName::from(MEDIA_TYPE),
+            id: ObjectId(image),
+            field: field.to_owned(),
+        };
+        let rows = site.store.get_links(&edge).await.expect("links");
+        rows.into_iter().map(|(id, _)| id).collect::<Vec<_>>()
+    };
+    let usage = TypeName::from(ferropress_core::MEDIA_USAGE_TYPE);
+    let sets = links("used_in").await;
+    let mut users = Vec::new();
+    for (ty, featured, holder) in [
+        (POST_TYPE, "featured_by_posts", "post"),
+        (PAGE_TYPE, "featured_by_pages", "page"),
+    ] {
+        let featuring = links(featured).await;
+        let holding = site.store.get_links_many(&usage, &sets, holder).await;
+        let holding = holding.expect("holders").into_iter().flatten();
+        users.extend(featuring.into_iter().chain(holding).map(|id| (ty, id.0)));
+    }
+    users.sort_unstable();
+    users.dedup();
+    assert!(!users.is_empty());
+
+    let status = |s: &str| Value::String(s.into());
+    for hidden in ["private", "draft", "scheduled", "trash"] {
+        for &(ty, id) in &users {
+            set(&site, ty, id, "status", status(hidden)).await;
+        }
+        for link in ["/?attachment_id=20", "/?p=20", "/?page_id=20"] {
+            site.visit_until(link, "not found", |s, _| s == StatusCode::NOT_FOUND)
+                .await;
+            assert_eq!(site.visit(link).await, unknown, "{hidden}: {link}");
+        }
+        // Any one of them published is enough.
+        for &(ty, id) in &users {
+            set(&site, ty, id, "status", status("published")).await;
+            until_answers(&site, "/?attachment_id=20", shown).await;
+            set(&site, ty, id, "status", status(hidden)).await;
+            site.visit_until("/?attachment_id=20", "not found", |s, _| {
+                s == StatusCode::NOT_FOUND
+            })
+            .await;
+        }
+    }
+
+    // Each way of using it counts alone: a post's body, a post's featured image, a page's.
+    let (_, post) = made(&site, &source, "post", "10").await;
+    let (_, page) = made(&site, &source, "page", "11").await;
+    for (ty, id) in [(POST_TYPE, post), (PAGE_TYPE, page)] {
+        set(&site, ty, id, "status", status("published")).await;
+    }
+    until_answers(&site, "/?attachment_id=20", shown).await;
+    let featured = |ty: &str, id: u64| Edge {
+        type_name: TypeName::from(ty),
+        id: ObjectId(id),
+        field: "featured_media".to_owned(),
+    };
+    let image = ObjectId(image);
+    let by_post = featured(POST_TYPE, post);
+    site.store.unlink(&by_post, image).await.expect("unlink");
+    assert_eq!(site.visit("/?attachment_id=20").await.0, MOVED);
+    for set in sets {
+        site.store.delete(&usage, set).await.expect("delete");
+    }
+    assert_eq!(site.visit("/?attachment_id=20").await, unknown);
+    for (ty, id) in [(POST_TYPE, post), (PAGE_TYPE, page)] {
+        let edge = featured(ty, id);
+        let none = Default::default();
+        site.store.link(&edge, image, none).await.expect("link");
+        assert_eq!(site.visit("/?attachment_id=20").await.0, MOVED, "{ty}");
+        site.store.unlink(&edge, image).await.expect("unlink");
+        assert_eq!(site.visit("/?attachment_id=20").await, unknown, "{ty}");
+    }
+}
+
 /// A site imported before category IDs were recorded: what its records hold is enough for
 /// everything else on the first boot, and one more run of the import brings the categories.
 #[tokio::test]

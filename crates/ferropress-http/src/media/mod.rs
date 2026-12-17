@@ -27,21 +27,19 @@
 //!
 //! ## Access model (conscious MVP decision — a documented limitation, not an oversight)
 //!
-//! A media original is **public and addressable by its (sequential) object id**, with
+//! A media original is **public to whoever has its URL**, which names it by `uuid`, with
 //! NO per-post visibility gate: the `Media` entity carries no status, and this handler
 //! never consults the block tree of any post that embeds it. This is the same
 //! capability-URL model mainstream CMSes use (WordPress serves `/wp-content/uploads/…`
 //! with no per-post access control), and it is what keeps the pipeline clean: the
-//! id-in-URL is what lets the serve-layer rewrite and the editor bridge stay DB-free
+//! token-in-URL is what lets the serve-layer rewrite and the editor bridge stay DB-free
 //! (no id→URL manifest, no store lookup per rendered image).
 //!
-//! Two accepted consequences: (1) an image uploaded into a still-unpublished DRAFT is
-//! fetchable by anyone who knows/guesses its URL the instant upload returns; and
-//! (2) because ids are small and sequential, `/media/1,2,3,…` is **enumerable**.
-//! Hardening (unguessable blob-derived / signed URLs, or serving only media reachable
-//! from PUBLISHED content) is a deliberate follow-up: it unravels the DB-free design
-//! above, so it is a separate slice rather than something bolted on here. Do not embed
-//! a genuine secret in an image and rely on the draft being private.
+//! The accepted consequence: an image uploaded into a still-unpublished DRAFT is fetchable
+//! by anyone who has its URL the instant upload returns. The `uuid` can't be guessed or
+//! counted through, so nothing public may hand out the URL of an image only unpublished
+//! content uses (`crate::wordpress_links` checks this). Do not embed a genuine secret in an
+//! image and rely on the draft being private.
 
 use axum::extract::{Path, State};
 use axum::http::{StatusCode, header};

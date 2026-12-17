@@ -5,11 +5,13 @@
 //! Only a request for the site root whose query names a WordPress ID is looked at, and only
 //! on a site that holds a WordPress import; every other request goes on as if this module
 //! were not here. The lookup reads the in-memory tables the regen loop keeps
-//! ([`ferropress_serve::ImportedLinks`], the content index, the taxonomy set), plus one read
-//! by id for an attachment.
+//! ([`ferropress_serve::ImportedLinks`], the content index, the taxonomy set), plus, for an
+//! attachment, reads by id of the image and of what uses it.
 //!
 //! An ID that leads nowhere public is the site's ordinary 404, the same for one that never
-//! existed and for a draft's, so the answer says nothing about which it was.
+//! existed and for a draft's, so the answer says nothing about which it was. An image is
+//! public here when a published post or page uses it: its own URL is unguessable
+//! ([`crate::media`]), and counting through IDs must not hand out a private post's images.
 
 use std::borrow::Cow;
 
@@ -17,10 +19,13 @@ use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use percent_encoding::percent_decode_str;
 
-use ferropress_core::error::CoreError;
+use ferropress_core::error::{CoreError, Result};
+use ferropress_core::query::Edge;
 use ferropress_core::value::{ObjectId, TypeName, Value};
-use ferropress_core::{MEDIA_TYPE, PAGE_TYPE, POST_TYPE, encode_path, is_media_token, media_url};
-use ferropress_serve::ImportedTarget;
+use ferropress_core::{
+    MEDIA_TYPE, MEDIA_USAGE_TYPE, PAGE_TYPE, POST_TYPE, encode_path, is_media_token, media_url,
+};
+use ferropress_serve::{ContentIndex, ImportedTarget};
 
 use crate::{AppState, error_pages};
 
@@ -49,13 +54,17 @@ pub(crate) async fn respond(state: &AppState, query: &str) -> Option<Response> {
         return None;
     }
     let mut response = match target_url(state, &link).await {
-        Some(mut to) => {
+        Ok(Some(mut to)) => {
             if !link.rest.is_empty() {
                 to = format!("{to}?{}", link.rest);
             }
             (StatusCode::MOVED_PERMANENTLY, [(header::LOCATION, to)]).into_response()
         }
-        None => error_pages::page_not_found(state, "/").await,
+        Ok(None) => error_pages::page_not_found(state, "/").await,
+        Err(e) => {
+            tracing::error!(id = link.id, error = %e, "resolving a WordPress ID link failed");
+            error_pages::page_server_error(state)
+        }
     };
     // Never stored: the target's URL can change, and a cache that leaves the query out of its
     // key would otherwise hand this answer to a visitor asking for the front page.
@@ -66,8 +75,10 @@ pub(crate) async fn respond(state: &AppState, query: &str) -> Option<Response> {
 }
 
 /// The current public URL of what the link names, `None` when nothing it names is public.
-async fn target_url(state: &AppState, link: &IdLink) -> Option<String> {
-    let id = link.id?;
+async fn target_url(state: &AppState, link: &IdLink) -> Result<Option<String>> {
+    let Some(id) = link.id else {
+        return Ok(None);
+    };
     let settings = state.settings.current();
     let candidates = if link.category {
         state.imported_links.category(id, &settings.url)
@@ -81,31 +92,80 @@ async fn target_url(state: &AppState, link: &IdLink) -> Option<String> {
             ImportedTarget::Post(id) => index.canonical_href(POST_TYPE, id, front),
             ImportedTarget::Page(id) => index.canonical_href(PAGE_TYPE, id, front),
             ImportedTarget::Term(id) => state.taxonomies.current().archive_href(id),
-            ImportedTarget::Media(id) => media_item_url(state, id).await,
+            ImportedTarget::Media(id) => public_media_url(state, &index, id).await?,
         };
         if let Some(url) = url {
-            return Some(encode_path(&url));
+            return Ok(Some(encode_path(&url)));
         }
     }
-    None
+    Ok(None)
 }
 
-/// Where the import sends an attachment's old page: the media item's own URL. A store fault
-/// answers as a missing item does.
-async fn media_item_url(state: &AppState, id: u64) -> Option<String> {
-    let ty = TypeName::from(MEDIA_TYPE);
-    let item = match state.store.get(&ty, ObjectId(id)).await {
+/// The own URL of media item `id` (where the import sends an attachment's old page), when a
+/// published post or page uses it.
+async fn public_media_url(
+    state: &AppState,
+    index: &ContentIndex,
+    id: u64,
+) -> Result<Option<String>> {
+    let item = match state
+        .store
+        .get(&TypeName::from(MEDIA_TYPE), ObjectId(id))
+        .await
+    {
         Ok(item) => item,
-        Err(CoreError::NotFound { .. }) => return None,
-        Err(e) => {
-            tracing::warn!(media = id, error = %e, "reading a media item failed");
-            return None;
+        Err(CoreError::NotFound { .. }) => return Ok(None),
+        Err(e) => return Err(e),
+    };
+    let url = match item.get("uuid") {
+        Some(Value::String(token)) if is_media_token(token) => media_url(token),
+        _ => return Ok(None),
+    };
+    Ok(shown_publicly(state, index, id).await?.then_some(url))
+}
+
+/// Whether a published post or page uses media item `id`, as its featured image or in its
+/// own content (`ferropress_core::media_usage`). Reads only the links to this one item.
+async fn shown_publicly(state: &AppState, index: &ContentIndex, id: u64) -> Result<bool> {
+    let published = |type_name: &str, holder: &ObjectId| {
+        if type_name == PAGE_TYPE {
+            index.page(holder.0).is_some()
+        } else {
+            index.post(holder.0).is_some()
         }
     };
-    match item.get("uuid") {
-        Some(Value::String(token)) if is_media_token(token) => Some(media_url(token)),
-        _ => None,
+    for (type_name, field) in [
+        (POST_TYPE, "featured_by_posts"),
+        (PAGE_TYPE, "featured_by_pages"),
+    ] {
+        let holders = links_to(state, id, field).await?;
+        if holders.iter().any(|holder| published(type_name, holder)) {
+            return Ok(true);
+        }
     }
+    let sets = links_to(state, id, "used_in").await?;
+    if sets.is_empty() {
+        return Ok(false);
+    }
+    let usage = TypeName::from(MEDIA_USAGE_TYPE);
+    for (type_name, field) in [(POST_TYPE, "post"), (PAGE_TYPE, "page")] {
+        let holders = state.store.get_links_many(&usage, &sets, field).await?;
+        if holders.iter().flatten().any(|h| published(type_name, h)) {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+/// The rows a back-relation of media item `id` names.
+async fn links_to(state: &AppState, id: u64, field: &str) -> Result<Vec<ObjectId>> {
+    let edge = Edge {
+        type_name: TypeName::from(MEDIA_TYPE),
+        id: ObjectId(id),
+        field: field.to_owned(),
+    };
+    let links = state.store.get_links(&edge).await?;
+    Ok(links.into_iter().map(|(row, _)| row).collect())
 }
 
 /// Read a query for a WordPress ID. A value that is not a whole number above 0 names none,
