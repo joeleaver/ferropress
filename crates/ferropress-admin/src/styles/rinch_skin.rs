@@ -40,6 +40,8 @@ pub(super) const RINCH_SKIN_CSS: &str = r#"
 }
 .popform { display: flex; flex-direction: column; gap: .6rem; }
 .popform__heading { margin: 0; font-family: var(--ff-mono); font-size: .8rem; color: var(--steel); overflow-wrap: anywhere; }
+.popform__check { display: inline-flex; align-items: center; gap: .35rem; align-self: flex-start; font-size: .86rem; color: var(--ink-2); cursor: pointer; }
+.popform__check input { accent-color: var(--minium); margin: 0; }
 .popform__error { margin: 0; font-size: .82rem; color: var(--minium-deep); }
 .popform__actions { display: flex; align-items: center; gap: .4rem; }
 .popform__spacer { flex: 1; }

@@ -1,0 +1,9 @@
+/* The toolbar's link popover. Ported to src/styles/rinch_skin.rs; the field and buttons are
+   the kit's own. */
+.popover { width: 22rem; background: var(--paper-raise); border: 1px solid var(--rule); border-radius: var(--radius); box-shadow: var(--shadow); padding: .9rem; }
+.popform { display: flex; flex-direction: column; gap: .6rem; }
+.popform__check { display: inline-flex; align-items: center; gap: .35rem; align-self: flex-start; font-size: .86rem; color: var(--ink-2); cursor: pointer; }
+.popform__check input { accent-color: var(--minium); margin: 0; }
+.popform__error { margin: 0; font-size: .82rem; color: var(--minium-deep); }
+.popform__actions { display: flex; align-items: center; gap: .4rem; }
+.popform__spacer { flex: 1; }

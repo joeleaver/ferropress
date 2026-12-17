@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ferropress admin · link popover</title>
+<link rel="stylesheet" href="layout.css">
+<link rel="stylesheet" href="editor.css">
+<link rel="stylesheet" href="link.css">
+<style>body{background:var(--paper)} .sheet__col{max-width:42rem;margin:0 auto;display:grid;gap:1.4rem} p.doc{font:1.1rem/1.65 var(--ff-display);color:var(--ink-2);margin:0}
+.mock-switch{position:fixed;right:1rem;top:1rem;z-index:100}</style>
+</head>
+<body>
+<button class="btn mock-switch" onclick="const r=document.documentElement;r.dataset.theme=r.dataset.theme==='dark'?'light':'dark'">Light / dark</button>
+<main class="sheet"><div class="sheet__col">
+<p class="doc">A link already there, which opens in a new tab.</p>
+<div class="popover">
+  <div class="popform" role="dialog" aria-label="Edit link">
+    <div class="field"><label>Link URL</label><input class="input" type="text" placeholder="https://… or /a-page" value="https://example.com/maps"></div>
+    <label class="popform__check"><input type="checkbox" checked> Open in new tab</label>
+    <div class="popform__actions">
+      <button class="btn btn--quiet">Remove</button>
+      <span class="popform__spacer"></span>
+      <button class="btn btn--quiet">Cancel</button>
+      <button class="btn btn--primary">Apply</button>
+    </div>
+  </div>
+</div>
+<p class="doc">A new link whose address was refused.</p>
+<div class="popover">
+  <div class="popform" role="dialog" aria-label="Edit link">
+    <div class="field"><label>Link URL</label><input class="input" type="text" placeholder="https://… or /a-page" value="example.com"></div>
+    <label class="popform__check"><input type="checkbox"> Open in new tab</label>
+    <p class="popform__error" role="alert">A link must start with https://, http:// or mailto:, or be a page on this site such as /about.</p>
+    <div class="popform__actions">
+      <span class="popform__spacer"></span>
+      <button class="btn btn--quiet">Cancel</button>
+      <button class="btn btn--primary">Apply</button>
+    </div>
+  </div>
+</div>
+</div></main>
+</body>
+</html>
