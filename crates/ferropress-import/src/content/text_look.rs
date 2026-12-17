@@ -70,6 +70,18 @@ pub(crate) struct LostLooks {
     tags_len: usize,
 }
 
+impl LostLooks {
+    /// Note the start tag of a place, unless it is noted already. The detail is cut past
+    /// what a report shows, so collecting stops there: the check for a repeat stays short
+    /// however many places there are.
+    fn add_tag(&mut self, tag: String) {
+        if self.tags_len <= MAX_DETAIL_CHARS && !self.tags.contains(&tag) {
+            self.tags_len += tag.chars().count() + 1;
+            self.tags.push(tag);
+        }
+    }
+}
+
 #[derive(Debug, Default)]
 struct Lost {
     places: usize,
@@ -215,13 +227,7 @@ impl Converter<'_, '_> {
         let lost = &mut self.lost_looks.kinds[kind.index()];
         lost.places += 1;
         lost.values.insert(value);
-        // The detail is cut past what a report shows, so collecting stops there: the
-        // check for a repeat stays short however many places there are.
-        let looks = &mut self.lost_looks;
-        if looks.tags_len <= MAX_DETAIL_CHARS && !looks.tags.contains(&tag) {
-            looks.tags_len += tag.chars().count() + 1;
-            looks.tags.push(tag);
-        }
+        self.lost_looks.add_tag(tag);
     }
 
     /// Report what the body's text lost, in one note.
@@ -389,5 +395,27 @@ mod tests {
         assert_eq!(css_value("inherit"), None);
         assert_eq!(css_value("currentColor"), None);
         assert_eq!(css_value("initial"), Some(String::new()));
+    }
+
+    #[test]
+    fn start_tags_are_collected_once_each_and_only_while_the_detail_shows_them() {
+        let mut looks = LostLooks::default();
+        looks.add_tag("<p>".to_owned());
+        looks.add_tag("<p>".to_owned());
+        assert_eq!(looks.tags, ["<p>"]);
+        for i in 0..10_000 {
+            looks.add_tag(format!("<span class=\"c{i}\">"));
+        }
+        // Collecting stops at the first tag past the detail's length.
+        let shown: usize = looks.tags.iter().map(|t| t.chars().count() + 1).sum();
+        assert_eq!(shown, looks.tags_len);
+        assert!(looks.tags_len > MAX_DETAIL_CHARS, "{}", looks.tags_len);
+        let last = looks.tags.last().map_or(0, |t| t.chars().count() + 1);
+        assert!(
+            looks.tags_len - last <= MAX_DETAIL_CHARS,
+            "{}",
+            looks.tags_len
+        );
+        assert!(looks.tags.len() < 40, "{}", looks.tags.len());
     }
 }

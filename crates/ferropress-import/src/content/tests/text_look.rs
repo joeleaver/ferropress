@@ -215,6 +215,7 @@ fn many_places_under_one_long_value_are_counted_without_copying_it() {
         "{}",
         found[0].0
     );
-    // The detail stops collecting start tags once it is past what a report shows.
-    assert!(found[0].1.chars().count() <= 401);
+    // That the start tags stop being collected past what the detail shows is
+    // `text_look::tests`; here, the detail names the one place.
+    assert!(found[0].1.starts_with("<p style="), "{}", found[0].1);
 }
