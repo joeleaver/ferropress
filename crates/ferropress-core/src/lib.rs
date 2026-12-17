@@ -24,6 +24,7 @@ pub mod actor;
 pub mod api_tokens;
 pub mod block;
 pub mod bootstrap;
+pub mod email;
 pub mod embed;
 pub mod entity;
 pub mod error;

@@ -16,14 +16,19 @@
 //!   [`initial_deliveries`]): what the delivery worker in `ferropress-serve` runs after
 //!   a submission is stored;
 //! - what a rendered form posts and where ([`form_endpoint`], [`honeypot_name`], the
-//!   reserved `fp_*` keys), shared by the renderer and intake.
+//!   reserved `fp_*` keys), shared by the renderer and intake;
+//! - reading a post ([`PostedForm`]), checking it against the definition
+//!   ([`validate_submission`]), and the [`Signal`]s behind its [`Verdict`].
 //!
 //! The body's own rules, the size budget included, are [`BlockTree::validate_form_body`]'s.
 //! The writes (create, save, trash, restore, delete) are the form service's, in
 //! `ferropress-serve`; the index of where each form is embedded is [`crate::form_usage`].
 
 mod actions;
+mod posted;
 mod settings;
+mod signals;
+mod validate;
 mod wire;
 
 pub use actions::{
@@ -31,11 +36,14 @@ pub use actions::{
     WebhookConfig, delivery_key, initial_deliveries, parse_actions, webhook_secret_slot,
 };
 
+pub use posted::{PostedError, PostedForm};
 pub use settings::{
     Antispam, CLOSED_MESSAGE_DEFAULT, EntityLink, FORM_MESSAGE_MAX, FormSettings, LinkKind,
     MIN_SECONDS_DEFAULT, MIN_SECONDS_MAX, RETENTION_DAYS_DEFAULT, RETENTION_DAYS_RANGE,
     RateOverrides, Retention, SUCCESS_MESSAGE_DEFAULT,
 };
+pub use signals::{Signal, verdict_of};
+pub use validate::{CHECKBOX_TICKED, posted_values, validate_submission};
 pub use wire::{
     FORM_ENDPOINT_PREFIX, FORMS_SCRIPT_PATH, FROM_KEY, FROM_MAX, HONEYPOT_MAX_LEN, HONEYPOT_PREFIX,
     TICKET_KEY, VERSION_KEY, form_endpoint, honeypot_name, safe_from_path,

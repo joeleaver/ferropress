@@ -3,6 +3,8 @@
 //! import). One set of rules, so a comment that came in through one door can be shown
 //! and edited through the other. Messages are client-safe and name the field.
 
+use ferropress_core::email::looks_like_email;
+
 /// Defensive field-length caps.
 pub(crate) const MAX_BODY_LEN: usize = 10_000;
 pub(crate) const MAX_NAME_LEN: usize = 100;
@@ -91,29 +93,6 @@ fn has_control(s: &str) -> bool {
 /// must be a single unbroken token (email, URL).
 fn has_control_or_space(s: &str) -> bool {
     s.chars().any(|c| c.is_control() || c.is_whitespace())
-}
-
-/// Minimal email sanity check: exactly one `@`, a non-empty local part, a domain
-/// that contains a dot and is not dot-bounded, and NO control/whitespace anywhere
-/// (so a CR/LF can't smuggle into the stored PII). Deliberately permissive on the
-/// structural side — full RFC 5322 validation is neither possible with a simple
-/// check nor useful here; the goal is to reject obvious garbage and unsafe bytes,
-/// not to guarantee deliverability.
-pub(crate) fn looks_like_email(s: &str) -> bool {
-    if has_control_or_space(s) {
-        return false;
-    }
-    let mut parts = s.split('@');
-    match (parts.next(), parts.next(), parts.next()) {
-        (Some(local), Some(domain), None) => {
-            !local.is_empty()
-                && !domain.is_empty()
-                && domain.contains('.')
-                && !domain.starts_with('.')
-                && !domain.ends_with('.')
-        }
-        _ => false,
-    }
 }
 
 #[cfg(test)]
