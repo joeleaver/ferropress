@@ -13,6 +13,7 @@ mod external;
 mod forms;
 mod layout;
 mod links;
+mod media_text;
 mod nesting;
 mod pixels;
 mod styles;

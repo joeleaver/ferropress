@@ -21,6 +21,7 @@ fn layout_kind(b: &Block) -> Settings<'_> {
         align,
         wrap,
         stack,
+        ..
     } = &b.kind
     else {
         panic!("not a layout: {b:#?}")

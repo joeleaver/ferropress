@@ -251,12 +251,7 @@ mod tests {
     fn summary(codes: &[&'static str]) -> Summary {
         Summary {
             codes: codes.iter().copied().collect(),
-            holds_layout: false,
-            holds_button: false,
-            holds_text_align: false,
-            holds_style: false,
-            holds_divi: false,
-            holds_window_link: false,
+            ..Summary::default()
         }
     }
 

@@ -6,7 +6,7 @@
 //! blocks with no HTML at all (dynamic blocks, reusable-block references,
 //! footnotes), and the layout containers, whose pieces are walked one by one so
 //! the blocks inside keep their attributes (columns, rows and spacers become
-//! Ferropress layouts: [`super::layout`]; a group of buttons, buttons:
+//! Ferropress layouts: [`super::layout`]; a picture beside text too: [`super::media_text`]; a group of buttons, buttons:
 //! [`super::buttons`]).
 
 use ferropress_core::{Block, BlockKind};
@@ -46,13 +46,7 @@ const HTML_BLOCKS: [&str; 17] = [
 /// Layout blocks Ferropress has no layout for: their content is kept, their
 /// arrangement is not. (A group is a row when its layout is horizontal flex,
 /// [`is_row`]; a column outside a columns block has no layout to sit in.)
-const CONTAINERS: [&str; 5] = [
-    "core/group",
-    "core/column",
-    "core/cover",
-    "core/media-text",
-    "core/row",
-];
+const CONTAINERS: [&str; 4] = ["core/group", "core/column", "core/cover", "core/row"];
 
 impl Converter<'_, '_> {
     /// Map one block (and what it holds) onto `out`.
@@ -115,6 +109,7 @@ impl Converter<'_, '_> {
             "core/spacer" => out.extend(self.spacer_block(b)),
             "core/buttons" => self.buttons_block(b, out),
             "core/columns" => self.columns_block(b, out),
+            "core/media-text" => self.media_text_block(b, out),
             "core/group" | "core/row" if is_row(b) => self.row_block(b, out),
             "core/group" if self.styled_group(b, out) => {}
             "core/block" => {
@@ -159,8 +154,8 @@ impl Converter<'_, '_> {
         out.extend(self.html_blocks_aligned(&html, Mode::Html, &codes, align));
     }
 
-    /// A container's pieces in order: its own HTML (a cover's background image, a
-    /// media-and-text block's picture) and its inner blocks.
+    /// A container's pieces in order: its own HTML (a cover's background image) and its
+    /// inner blocks.
     pub(super) fn walk_pieces(&mut self, b: &GBlock, out: &mut Vec<Block>) {
         for piece in &b.inner {
             match piece {
@@ -204,7 +199,7 @@ impl Converter<'_, '_> {
     }
 
     /// Report a block that left nothing behind.
-    fn unsupported(&mut self, b: &GBlock, why: &str) {
+    pub(super) fn unsupported(&mut self, b: &GBlock, why: &str) {
         self.issue(
             Issue::new(
                 Level::Warning,
