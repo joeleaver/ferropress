@@ -171,6 +171,7 @@ fn a_figure_pasted_without_a_valid_block_is_refused() {
         kind: BlockKind::Paragraph {
             runs: Vec::new(),
             align: None,
+            font_size: None,
         },
         children: Vec::new(),
         style: None,

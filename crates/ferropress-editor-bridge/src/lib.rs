@@ -90,6 +90,8 @@ mod figure_store_tests;
 pub mod figures;
 #[cfg(test)]
 mod figures_tests;
+#[cfg(test)]
+mod font_size_tests;
 mod from_doc;
 mod input_rules;
 pub mod layout_edit;
@@ -135,6 +137,12 @@ const SENTINEL_FORM: &str = "fp:form";
 /// The editor's paragraph and heading attribute that holds a block's `align`
 /// (rinch's `setTextAlign*` commands set it).
 const TEXT_ALIGN_ATTR: &str = "text_align";
+
+/// The editor's paragraph and heading attribute that holds a block's `font_size`: an
+/// attribute of the app's own, which rinch keeps through edits (Enter gives both halves
+/// it), writes on the block in the canvas, and carries through copy and paste. Turning a
+/// paragraph into a heading, or a heading into another level, drops it.
+pub const FONT_SIZE_ATTR: &str = "data-fp-size";
 
 // ── Public API ───────────────────────────────────────────────────────────────────
 

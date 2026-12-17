@@ -106,6 +106,7 @@ mod pages;
 
 /// Theme-declared block styles: listed, and kept on a block through a save.
 pub(crate) mod block_styles;
+mod font_sizes;
 /// Theme-declared page templates: listed, validated, kept and flagged.
 pub(crate) mod page_templates;
 
@@ -218,6 +219,7 @@ mod import_divi;
 /// Images from other sites, fetched into the media library on request.
 mod import_external;
 /// Forms in an export: each reported as `form_found`, in dry and real runs.
+mod import_font_sizes;
 mod import_forms;
 /// The importer's guards: deleted authors, refused media hosts.
 mod import_hardening;

@@ -114,6 +114,11 @@
         <div class="tb" role="toolbar" aria-label="Formatting">
           <div class="tb__row">
             <button class="blocktype" type="button">Paragraph<svg><use href="#i-down"/></svg></button>
+            <!-- Size of the paragraphs and headings in the selection: "Default size", then the
+                 active theme's own sizes by label ("Small", "Medium", "Large"). A size the theme
+                 lacks reads "<name> (not in this theme)", in the warning colour. Left out when the
+                 theme declares none and the text has none; disabled in a quote or code block. -->
+            <button class="blocktype blocktype--size" type="button">Default size<svg><use href="#i-down"/></svg></button>
             <span class="tb__sep"></span>
             <button class="tool" type="button" title="Bold (Ctrl+B)" aria-pressed="false"><b>B</b></button>
             <button class="tool" type="button" title="Italic (Ctrl+I)"><i style="font-family:Georgia,serif">I</i></button>

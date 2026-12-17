@@ -197,6 +197,10 @@ impl Report {
 /// The code of a form the import found and did not bring over (`crate::forms`).
 pub const FORM_FOUND: &str = "form_found";
 
+/// The code of a font size the converter could not keep: the active theme names none like
+/// it, it is a custom size, or it sits on something with no size of its own.
+pub const FONT_SIZE_DROPPED: &str = "font_size_dropped";
+
 /// The code of an external 1×1 (or 0×0) image the converter removed: a tracking pixel.
 pub const TRACKING_PIXEL_DROPPED: &str = "tracking_pixel_dropped";
 

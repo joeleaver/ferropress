@@ -50,11 +50,13 @@ fn norm_block(b: &Block) -> Block {
         BlockKind::Paragraph { runs, .. } => BlockKind::Paragraph {
             runs: norm_runs(runs),
             align: None,
+            font_size: None,
         },
         BlockKind::Heading { level, runs, .. } => BlockKind::Heading {
             level: *level,
             runs: norm_runs(runs),
             align: None,
+            font_size: None,
         },
         BlockKind::Quote { runs } => BlockKind::Quote {
             runs: norm_runs(runs),
@@ -97,6 +99,7 @@ fn round_trips_prose_with_marks_and_link() {
                 level: 2,
                 runs: vec![run("The Sheet", &[], None)],
                 align: None,
+                font_size: None,
             },
             vec![],
         ),
@@ -111,6 +114,7 @@ fn round_trips_prose_with_marks_and_link() {
                     run("link", &[], Some("https://example.com")),
                 ],
                 align: None,
+                font_size: None,
             },
             vec![],
         ),
@@ -131,6 +135,7 @@ fn round_trips_bullet_and_ordered_lists() {
             BlockKind::Paragraph {
                 runs: vec![run(t, &[], None)],
                 align: None,
+                font_size: None,
             },
             vec![],
         )
@@ -222,11 +227,13 @@ fn bridge_output_is_schema_valid_for_every_kind() {
         BlockKind::Paragraph {
             runs: vec![run("p", &["bold", "italic", "code"], None)],
             align: None,
+            font_size: None,
         },
         BlockKind::Heading {
             level: 3,
             runs: vec![run("h", &[], None)],
             align: None,
+            font_size: None,
         },
         BlockKind::Quote {
             runs: vec![run("q", &[], None)],
@@ -264,6 +271,7 @@ fn unknown_marks_are_dropped_but_text_survives() {
         BlockKind::Paragraph {
             runs: vec![run("keep me", &["highlight", "bold"], None)],
             align: None,
+            font_size: None,
         },
         vec![],
     )]);
@@ -285,6 +293,7 @@ fn markup_in_text_is_preserved_verbatim_never_interpreted() {
         BlockKind::Paragraph {
             runs: vec![run(payload, &[], None)],
             align: None,
+            font_size: None,
         },
         vec![],
     )]);

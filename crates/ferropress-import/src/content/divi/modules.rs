@@ -22,7 +22,7 @@
 use ferropress_core::{Block, BlockKind, SizeUse};
 
 use super::super::figures::{ImageHint, find_image};
-use super::super::html::Mode;
+use super::super::html::{Look, Mode};
 use super::super::parse::Parsed;
 use super::super::shortcodes::Shortcode;
 use super::super::{Converter, block};
@@ -94,7 +94,7 @@ impl Converter<'_, '_> {
                     ],
                 );
                 // The label is text as Divi shows it: character references decoded.
-                let label = super::super::plain_text(m.attr("button_text").unwrap_or_default());
+                let label = self.text_of(m.attr("button_text").unwrap_or_default());
                 if label.is_empty() {
                     return self.divi_empty(m, "button with no label");
                 }
@@ -125,7 +125,8 @@ impl Converter<'_, '_> {
     /// A module's HTML, as classic content, its text under `align`.
     fn divi_text(&mut self, html: &str, align: Option<&'static str>, out: &mut Vec<Block>) {
         let (html, codes) = self.expand_shortcodes(html);
-        out.extend(self.html_blocks_aligned(&html, Mode::Autop, &codes, align));
+        let look = Look { align, size: None };
+        out.extend(self.html_blocks_looking(&html, Mode::Autop, &codes, look));
     }
 
     /// An image module: its `src`, `alt`, link and centring.

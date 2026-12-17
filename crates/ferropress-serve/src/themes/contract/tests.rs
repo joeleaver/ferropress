@@ -293,6 +293,7 @@ fn bare_theme_declaring(page_wide: &str, declared: &[(&str, &str)]) -> ThemeUnde
             .map(|(name, _)| ((*name).to_owned(), (*name).to_owned()))
             .collect(),
         block_styles: Vec::new(),
+        font_sizes: Vec::new(),
         templates: Vec::new(),
         asset_paths: BTreeSet::new(),
         stylesheets: Vec::new(),
@@ -601,4 +602,37 @@ fn a_theme_that_declares_no_block_styles_passes() {
     let theme = ThemeUnderCheck::from_registry(&ThemeRegistry::builtin(), DEFAULT_THEME)
         .expect("the built-in theme");
     assert!(check_only(&theme, &[Check::BlockStyles]).passed());
+}
+
+#[test]
+fn the_example_theme_draws_each_font_size_it_declares() {
+    let theme = minimal();
+    let names: Vec<&str> = theme.font_sizes.iter().map(|s| s.name.as_str()).collect();
+    assert_eq!(names, ["small", "medium", "large", "x-large"]);
+    let report = check_only(&theme, &[Check::FontSizes]);
+    assert!(report.passed(), "{report}");
+}
+
+#[test]
+fn a_declared_font_size_no_rule_names_fails_naming_it() {
+    // `.fp-size-larger` isn't the rule for `large`.
+    let theme = minimal_with("assets/css/site.css", ".fp-size-large ", ".fp-size-larger ");
+    let findings = failing(&theme, Check::FontSizes);
+    assert_eq!(findings.len(), 1, "{findings:?}");
+    assert_eq!(findings[0].subject, "large");
+    assert!(
+        findings[0]
+            .message
+            .contains("no stylesheet has a rule for .fp-size-large;"),
+        "{}",
+        findings[0].message
+    );
+}
+
+#[test]
+fn a_theme_that_declares_no_font_sizes_passes() {
+    let theme = ThemeUnderCheck::from_registry(&ThemeRegistry::builtin(), DEFAULT_THEME)
+        .expect("the built-in theme");
+    assert!(theme.font_sizes.is_empty());
+    assert!(check_only(&theme, &[Check::FontSizes]).passed());
 }

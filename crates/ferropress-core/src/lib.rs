@@ -64,7 +64,8 @@ pub use block::{
     FORM_KEYS_MAX, FieldControl, FormBodyBudget, GALLERY_COLUMNS_RANGE, IMAGE_ALIGNMENTS,
     IMAGE_WIDTH_RANGE, InlineRun, LAYOUT_ALIGN, LAYOUT_CELLS_RANGE, LAYOUT_DEPTH_MAX,
     LAYOUT_JUSTIFY, LAYOUT_STACK, LAYOUT_STACK_DEFAULT, LAYOUT_WIDTHS, STYLE_NAME_MAX,
-    STYLED_KINDS, SizeUse, TEXT_ALIGNMENTS, form_body_worst_case, is_style_name, takes_style,
+    STYLED_KINDS, SizeUse, TEXT_ALIGNMENTS, form_body_worst_case, is_font_size_name, is_style_name,
+    takes_style,
 };
 pub use entity::*;
 pub use error::{CoreError, Result};

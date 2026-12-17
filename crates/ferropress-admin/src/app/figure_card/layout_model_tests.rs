@@ -31,6 +31,7 @@ fn para(text: &str) -> Block {
         BlockKind::Paragraph {
             runs: Vec::new(),
             align: None,
+            font_size: None,
         },
         text,
     )
@@ -42,6 +43,7 @@ fn heading(text: &str) -> Block {
             level: 2,
             runs: Vec::new(),
             align: None,
+            font_size: None,
         },
         text,
     )

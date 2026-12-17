@@ -1,12 +1,12 @@
 //! Editor `DocNode` → BlockTree: each starter-kit node as zero or more Ferropress
 //! blocks, splitting inline images out and dropping what has no representation.
 
-use ferropress_core::TEXT_ALIGNMENTS;
 use ferropress_core::block::{Block, BlockKind, InlineRun};
+use ferropress_core::{TEXT_ALIGNMENTS, is_font_size_name};
 use rinch_editor_core::serialize::{DocMark, DocNode, JsonAttr};
 use uuid::Uuid;
 
-use super::{SENTINEL_CUSTOM, SENTINEL_EMBED, SENTINEL_FORM, TEXT_ALIGN_ATTR};
+use super::{FONT_SIZE_ATTR, SENTINEL_CUSTOM, SENTINEL_EMBED, SENTINEL_FORM, TEXT_ALIGN_ATTR};
 use crate::figures::Figures;
 
 // ── DocNode → BlockTree ────────────────────────────────────────────────────────────
@@ -28,20 +28,22 @@ use crate::figures::Figures;
 pub(crate) fn blocks_from_node(node: &DocNode, figures: Option<&Figures>) -> Vec<Block> {
     match node.node_type.as_str() {
         "paragraph" => {
-            let align = text_align(node);
+            let (align, font_size) = (text_align(node), font_size(node));
             split_inline_blocks(&node.content, move |runs| BlockKind::Paragraph {
                 runs,
                 align: align.clone(),
+                font_size: font_size.clone(),
             })
         }
 
         "heading" => {
             let level = attr_int(node, "level").unwrap_or(1).clamp(1, 6) as u8;
-            let align = text_align(node);
+            let (align, font_size) = (text_align(node), font_size(node));
             split_inline_blocks(&node.content, move |runs| BlockKind::Heading {
                 level,
                 runs,
                 align: align.clone(),
+                font_size: font_size.clone(),
             })
         }
 
@@ -196,6 +198,7 @@ pub(crate) fn list_block(ordered: bool, list: &DocNode, figures: Option<&Figures
                 BlockKind::Paragraph {
                     runs: Vec::new(),
                     align: None,
+                    font_size: None,
                 },
                 Vec::new(),
             ));
@@ -418,6 +421,15 @@ pub(crate) fn attr_str(node: &DocNode, key: &str) -> String {
 fn text_align(node: &DocNode) -> Option<String> {
     match node.attrs.get(TEXT_ALIGN_ATTR) {
         Some(JsonAttr::Str(a)) if TEXT_ALIGNMENTS.contains(&a.as_str()) => Some(a.clone()),
+        _ => None,
+    }
+}
+
+/// A paragraph's or heading's font size, when it is a size's name; anything else (pasted
+/// markup may hold anything) is the theme's own size.
+fn font_size(node: &DocNode) -> Option<String> {
+    match node.attrs.get(FONT_SIZE_ATTR) {
+        Some(JsonAttr::Str(s)) if is_font_size_name(s) => Some(s.clone()),
         _ => None,
     }
 }

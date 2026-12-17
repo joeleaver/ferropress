@@ -24,10 +24,9 @@ pub(super) struct ContentInput {
     /// paragraph), and embeds and plugin blocks as fenced JSON (```` ```fp:embed ````
     /// holding `{"provider", "url"}`, ```` ```fp:custom ```` holding
     /// `{"plugin", "name", "data"}`). An image's caption, alignment, link and width,
-    /// a paragraph's or heading's alignment, galleries, layouts (blocks side by side in
-    /// cells), spacers, buttons and links that open a new window are written through
-    /// `block_tree`. What a post can't hold is refused,
-    /// never dropped: HTML, footnotes and unsafe links with their line; tables, task
+    /// a paragraph's or heading's alignment and font size, galleries, layouts (blocks side
+    /// by side in cells), spacers, buttons and links that open a new window are written
+    /// through `block_tree`. What a post can't hold is refused, never dropped: HTML, footnotes and unsafe links with their line; tables, task
     /// lists, and other formatting with the block they are in.
     #[serde(default)]
     pub markdown: Option<String>,
@@ -40,7 +39,8 @@ pub(super) struct ContentInput {
     /// blocks; a spacer is `{"type":"spacer","height":"3rem"}`; a button is
     /// `{"type":"button","label","href","align","new_window"}` (`align`: left, center or
     /// right; buttons side by side are a layout of cells, one button each); a paragraph or
-    /// heading takes `"align"`: left, center, right or justify; a run with an `"href"`
+    /// heading takes `"align"`: left, center, right or justify, and `"font_size"`: a name
+    /// `list_font_sizes` lists; a run with an `"href"`
     /// takes `"new_window":true` to open the link in a new window. Sizes
     /// are a number and a unit (`2fr`, `33.33%`, `240px`, `auto`), never free CSS.
     #[serde(default)]

@@ -26,6 +26,7 @@ mod divi;
 mod embeds;
 mod figures;
 mod flat;
+mod font_size;
 mod forms;
 mod galleries;
 mod gutenberg;
@@ -53,6 +54,7 @@ use crate::report::Issue;
 use crate::urls::{LinkTarget, UrlIndex};
 
 pub use figures::MAX_EXTERNAL_URL;
+pub use font_size::matching_size;
 pub use gutenberg::{GBlock, Inner, parse as parse_blocks};
 pub use styles::{CARD, NoStyles, Signals, Styles, container_style};
 pub use version::CONVERTER_VERSION;
@@ -193,6 +195,8 @@ pub(crate) struct Converter<'c, 'a> {
     lost_links: links::LostAttributes,
     /// Whether a media-and-text block became a layout.
     pub(crate) media_text: bool,
+    /// Which text came to wear its font size.
+    sizes: font_size::worn::Sizes,
 }
 
 impl<'c, 'a> Converter<'c, 'a> {
@@ -212,6 +216,7 @@ impl<'c, 'a> Converter<'c, 'a> {
             divi: divi::State::default(),
             lost_links: links::LostAttributes::default(),
             media_text: false,
+            sizes: font_size::worn::Sizes::default(),
         }
     }
 

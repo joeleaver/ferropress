@@ -266,6 +266,8 @@ pub(crate) fn load_theme_detailed_within(
     let listing = ListingOptions::from_manifest(manifest.listing).map_err(manifest_error)?;
     let block_styles =
         crate::block_styles::from_manifest(manifest.block_styles).map_err(manifest_error)?;
+    let font_sizes =
+        crate::font_sizes::from_manifest(manifest.font_sizes).map_err(manifest_error)?;
     let mut take = |file: &'static str| -> Result<String, LoadError> {
         texts.remove(file).ok_or_else(|| {
             LoadError::new(
@@ -295,6 +297,7 @@ pub(crate) fn load_theme_detailed_within(
         page_wide,
         page_templates,
         block_styles,
+        font_sizes,
         not_found: texts.remove(NOT_FOUND_TEMPLATE),
         locations,
         widget_areas,

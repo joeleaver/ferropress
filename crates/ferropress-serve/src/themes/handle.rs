@@ -14,6 +14,7 @@ use super::assets::ThemeAsset;
 use super::live::{FailureLog, FallbackEngine, LiveStatus, ServedAsset, ServedTheme, Serving};
 use super::settings::ThemeSettings;
 use crate::block_styles::BlockStyleOption;
+use crate::font_sizes::FontSizeOption;
 use crate::page_templates::PageTemplateOption;
 
 /// The current live theme: the built [`ThemeEngine`] paired with the `appearance.theme` id it
@@ -40,6 +41,7 @@ struct ThemeState {
     /// The block styles the CURRENTLY RENDERED theme declares, kept in lockstep like
     /// `locations`, so the styles the editor offers are the ones its CSS draws.
     block_styles: Vec<BlockStyleOption>,
+    font_sizes: Vec<FontSizeOption>,
     /// The `theme_settings` values `engine` was built with (the rendered theme's options,
     /// resolved from the stored values), so a stored-value change rebuilds only when it
     /// changes what the rendered theme sees.
@@ -94,6 +96,7 @@ impl ThemeState {
             widget_areas: registry.widget_areas(id),
             page_templates: registry.page_templates(id),
             block_styles: registry.block_styles(id),
+            font_sizes: registry.font_sizes(id),
             values: rendered_values(registry, id, stored),
             fallback,
             revision,
@@ -586,5 +589,11 @@ impl ThemeHandle {
     /// the importer, the admin API and MCP.
     pub fn block_styles(&self) -> Vec<BlockStyleOption> {
         self.state.read().block_styles.clone()
+    }
+
+    /// The font sizes the currently-rendered theme declares, for the editor's Size menu,
+    /// the importer, the admin API and MCP.
+    pub fn font_sizes(&self) -> Vec<FontSizeOption> {
+        self.state.read().font_sizes.clone()
     }
 }

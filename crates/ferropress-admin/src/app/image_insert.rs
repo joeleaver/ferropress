@@ -296,6 +296,8 @@ pub(super) fn image_insert(
             onclose: cancel,
             position: "bottom-start",
             width: "22rem",
+            // The button is near the row's end: the form keeps to the toolbar's edge.
+            class: "tb__endpop",
             PopoverTarget {
                 button {
                     class: "tool",

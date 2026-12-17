@@ -112,11 +112,13 @@ fn no_uids(blocks: &[Block]) -> Vec<Block> {
                 BlockKind::Paragraph { runs, .. } => BlockKind::Paragraph {
                     runs: shown(runs),
                     align: None,
+                    font_size: None,
                 },
                 BlockKind::Heading { level, runs, .. } => BlockKind::Heading {
                     level: *level,
                     runs: shown(runs),
                     align: None,
+                    font_size: None,
                 },
                 BlockKind::Quote { runs } => BlockKind::Quote { runs: shown(runs) },
                 other => other.clone(),
@@ -147,6 +149,7 @@ fn figures_galleries_separators_and_line_breaks_survive_the_editor_exactly() {
             BlockKind::Paragraph {
                 runs: vec![run("one\ntwo", &["bold"], None)],
                 align: None,
+                font_size: None,
             },
             vec![],
         ),
@@ -158,6 +161,7 @@ fn figures_galleries_separators_and_line_breaks_survive_the_editor_exactly() {
                 level: 2,
                 runs: vec![run("a\nb", &[], None)],
                 align: None,
+                font_size: None,
             },
             vec![],
         ),
@@ -260,6 +264,7 @@ fn a_figure_the_store_doesnt_hold_refuses_the_save_rather_than_dropping_it() {
                 BlockKind::Paragraph {
                     runs: vec![run("kept", &[], None)],
                     align: None,
+                    font_size: None,
                 },
                 vec![],
             ),
@@ -333,6 +338,7 @@ fn a_theme_style_rides_with_each_figure_through_the_editor() {
             BlockKind::Paragraph {
                 runs: vec![run(text, &[], None)],
                 align: None,
+                font_size: None,
             },
             vec![],
         )

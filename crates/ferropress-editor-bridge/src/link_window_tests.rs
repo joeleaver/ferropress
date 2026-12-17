@@ -26,6 +26,7 @@ fn tree(align: Option<&str>) -> BlockTree {
         kind: BlockKind::Paragraph {
             runs: runs(),
             align: align.map(str::to_owned),
+            font_size: None,
         },
         children: Vec::new(),
         style: None,

@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use ferropress_core::block::{Block, BlockKind, InlineRun};
 use rinch_editor_core::serialize::{DocMark, DocNode, JsonAttr};
 
-use super::{SENTINEL_CUSTOM, SENTINEL_EMBED, SENTINEL_FORM, TEXT_ALIGN_ATTR};
+use super::{FONT_SIZE_ATTR, SENTINEL_CUSTOM, SENTINEL_EMBED, SENTINEL_FORM, TEXT_ALIGN_ATTR};
 use crate::figures::Figures;
 
 // ── DocNode constructors ──────────────────────────────────────────────────────────
@@ -41,14 +41,19 @@ pub(crate) fn attrs1(key: &str, value: JsonAttr) -> BTreeMap<String, JsonAttr> {
     m
 }
 
-/// `attrs` with a paragraph's or heading's `align` as the editor's `text_align`, when
-/// it has one (unset is the theme's default in both).
-fn with_text_align(
+/// `attrs` with a paragraph's or heading's `align` as the editor's `text_align` and its
+/// `font_size` as [`FONT_SIZE_ATTR`], when it has them (unset is the theme's default in
+/// both).
+fn with_text_look(
     mut attrs: BTreeMap<String, JsonAttr>,
     align: &Option<String>,
+    font_size: &Option<String>,
 ) -> BTreeMap<String, JsonAttr> {
     if let Some(align) = align {
         attrs.insert(TEXT_ALIGN_ATTR.to_owned(), JsonAttr::Str(align.clone()));
+    }
+    if let Some(size) = font_size {
+        attrs.insert(FONT_SIZE_ATTR.to_owned(), JsonAttr::Str(size.clone()));
     }
     attrs
 }
@@ -72,17 +77,26 @@ pub(crate) fn block_to_doc(block: &Block, mut figures: Option<&mut Figures>) -> 
         return vec![embed];
     }
     let node = match &block.kind {
-        BlockKind::Paragraph { runs, align } => branch(
+        BlockKind::Paragraph {
+            runs,
+            align,
+            font_size,
+        } => branch(
             "paragraph",
-            with_text_align(BTreeMap::new(), align),
+            with_text_look(BTreeMap::new(), align, font_size),
             runs_to_inline(runs),
         ),
 
-        BlockKind::Heading { level, runs, align } => {
+        BlockKind::Heading {
+            level,
+            runs,
+            align,
+            font_size,
+        } => {
             let level = i64::from((*level).clamp(1, 6));
             branch(
                 "heading",
-                with_text_align(attrs1("level", JsonAttr::Int(level)), align),
+                with_text_look(attrs1("level", JsonAttr::Int(level)), align, font_size),
                 runs_to_inline(runs),
             )
         }

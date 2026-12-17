@@ -28,6 +28,7 @@ fn plaintext_flattens_prose_and_recurses_children() {
                 level: 1,
                 runs: vec![run("Title")],
                 align: None,
+                font_size: None,
             },
             vec![],
         ),
@@ -35,6 +36,7 @@ fn plaintext_flattens_prose_and_recurses_children() {
             BlockKind::Paragraph {
                 runs: vec![run("Hello "), run("world")],
                 align: None,
+                font_size: None,
             },
             vec![],
         ),
@@ -52,6 +54,7 @@ fn plaintext_flattens_prose_and_recurses_children() {
                     BlockKind::Paragraph {
                         runs: vec![run("first")],
                         align: None,
+                        font_size: None,
                     },
                     vec![],
                 ),
@@ -59,6 +62,7 @@ fn plaintext_flattens_prose_and_recurses_children() {
                     BlockKind::Paragraph {
                         runs: vec![run("second")],
                         align: None,
+                        font_size: None,
                     },
                     vec![],
                 ),
@@ -156,6 +160,7 @@ fn referenced_plugin_ids_empty_without_custom_blocks() {
         BlockKind::Paragraph {
             runs: vec![run("no plugins here")],
             align: None,
+            font_size: None,
         },
         vec![],
     )]);
@@ -190,6 +195,7 @@ fn plaintext_reads_gallery_captions_and_line_breaks_and_skips_separators() {
             BlockKind::Paragraph {
                 runs: vec![run("line\nbreak")],
                 align: None,
+                font_size: None,
             },
             vec![],
         ),
@@ -273,11 +279,13 @@ fn type_name_is_the_wire_tag() {
         BlockKind::Paragraph {
             runs: vec![],
             align: None,
+            font_size: None,
         },
         BlockKind::Heading {
             level: 2,
             runs: vec![],
             align: None,
+            font_size: None,
         },
         image("m"),
         BlockKind::Gallery { columns: None },
@@ -388,6 +396,7 @@ fn validate_holds_a_gallery_to_images_and_its_column_range() {
                 BlockKind::Paragraph {
                     runs: vec![],
                     align: None,
+                    font_size: None,
                 },
                 vec![],
             ),
@@ -410,6 +419,7 @@ fn validate_walks_children_and_refuses_a_separator_with_children() {
                 BlockKind::Paragraph {
                     runs: vec![],
                     align: None,
+                    font_size: None,
                 },
                 vec![],
             )],
@@ -428,6 +438,7 @@ fn validate_refuses_an_image_with_children() {
             BlockKind::Paragraph {
                 runs: vec![run("hidden")],
                 align: None,
+                font_size: None,
             },
             vec![],
         )],
@@ -480,6 +491,7 @@ fn validate_refuses_a_uid_shared_anywhere_in_the_tree() {
     let para = || BlockKind::Paragraph {
         runs: vec![run("x")],
         align: None,
+        font_size: None,
     };
     // Two top-level blocks, and a list item sharing its list's uid.
     for tree in [

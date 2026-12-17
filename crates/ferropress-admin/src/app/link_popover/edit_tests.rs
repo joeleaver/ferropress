@@ -36,6 +36,7 @@ fn state(from: usize, to: usize) -> EditorState {
         kind: BlockKind::Paragraph {
             runs: runs(),
             align: None,
+            font_size: None,
         },
         children: Vec::new(),
         style: None,

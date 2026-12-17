@@ -146,6 +146,13 @@ What Markdown has no words for goes through `block_tree` (a read's `markdown_omi
   a `paragraph` or `heading` block (`{"type": "heading", "level": 3, "runs": […], "align":
   "center"}`). Left out, the theme decides. In Markdown the text reads as it is, without its
   alignment.
+- **A paragraph's or heading's font size**: `"font_size": "large"` on a `paragraph` or `heading`
+  block. It names a size the theme draws ([Font sizes](themes.md#font-sizes)): `list_font_sizes`
+  answers the active theme's, in its order, as `{"sizes": [{"name": "large", "label":
+  "Large"}]}`. A name is lowercase letters and digits joined by single hyphens, at most 40
+  bytes. One the active theme doesn't declare is kept, and draws nothing until a theme that
+  declares it is active. Left out, the theme decides. In Markdown the text reads as it is,
+  without its size.
 - **A link that opens a new window**: `"new_window": true` beside the `href` of a run
   (`{"text": "the map", "marks": [], "href": "https://example.com/map", "new_window": true}`), in a
   paragraph, heading, quote or caption: the link gets `target="_blank"` and `rel="noopener"`. Left
@@ -252,7 +259,7 @@ since you read it.
 | Menus | `list_menus`, `get_menu`, `create_menu`, `update_menu`, `delete_menu`, `add_menu_item`, `replace_menu_items`, `list_menu_link_candidates`, `list_menu_locations`, `assign_menu_location` |
 | Settings | `get_settings`, `update_settings` |
 | Categories and tags | `list_taxonomies`, `list_terms`, `get_term`, `create_term`, `update_term`, `delete_term` |
-| Appearance | `get_theme_settings`, `update_theme_settings` (a theme's own options; `saved` says which values were saved rather than defaulted, `reset` restores a default), `list_block_styles` (the active theme's [block styles](#content)) |
+| Appearance | `get_theme_settings`, `update_theme_settings` (a theme's own options; `saved` says which values were saved rather than defaulted, `reset` restores a default), `list_block_styles` and `list_font_sizes` (the active theme's [block styles and font sizes](#content)) |
 | Preview | `preview_post`, `preview_page`: a draft (or any status) rendered as the admin's Preview shows it, answered as its HTML |
 | Plugins | `list_plugins`, `get_plugin_settings`, `update_plugin_settings` (administrators) |
 | Comments | `list_comments`, `comment_counts`, `moderate_comment` (approve, unapprove, spam, trash, restore), `delete_comment` (only from the trash) |

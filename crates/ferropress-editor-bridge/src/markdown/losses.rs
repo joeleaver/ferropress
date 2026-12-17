@@ -275,17 +275,30 @@ fn lost(want: &Block, got: Option<&Block>) -> String {
             }
             (
                 BlockKind::Paragraph {
-                    align: Some(align), ..
+                    align, font_size, ..
                 }
                 | BlockKind::Heading {
-                    align: Some(align), ..
+                    align, font_size, ..
                 },
                 Some(other),
-            ) if kind_name(&want.kind) == kind_name(other) => {
-                format!(
-                    "the {} alignment `{align}` (Markdown has no alignment: the text is kept)",
-                    kind_name(&want.kind)
-                )
+            ) if kind_name(&want.kind) == kind_name(other)
+                && (align.is_some() || font_size.is_some()) =>
+            {
+                let kind = kind_name(&want.kind);
+                match (align, font_size) {
+                    (Some(align), None) => format!(
+                        "the {kind} alignment `{align}` (Markdown has no alignment: the text is \
+                         kept)"
+                    ),
+                    (Some(align), Some(size)) => format!(
+                        "the {kind} alignment `{align}` and font size `{size}` (Markdown has \
+                         neither: the text is kept)"
+                    ),
+                    (None, size) => format!(
+                        "the {kind} font size `{}` (Markdown has no sizes: the text is kept)",
+                        size.as_deref().unwrap_or_default()
+                    ),
+                }
             }
             (
                 BlockKind::Paragraph { .. } | BlockKind::Heading { .. } | BlockKind::Quote { .. },
@@ -376,9 +389,17 @@ fn kind_name(kind: &BlockKind) -> &'static str {
 fn same(a: &Block, b: &Block) -> bool {
     let kinds = match (&a.kind, &b.kind) {
         (
-            BlockKind::Paragraph { runs: x, align: p },
-            BlockKind::Paragraph { runs: y, align: q },
-        ) => p == q && normal_runs(x) == normal_runs(y),
+            BlockKind::Paragraph {
+                runs: x,
+                align: p,
+                font_size: s,
+            },
+            BlockKind::Paragraph {
+                runs: y,
+                align: q,
+                font_size: t,
+            },
+        ) => p == q && s == t && normal_runs(x) == normal_runs(y),
         (BlockKind::Quote { runs: x }, BlockKind::Quote { runs: y }) => {
             normal_runs(x) == normal_runs(y)
         }
@@ -387,13 +408,15 @@ fn same(a: &Block, b: &Block) -> bool {
                 level: l,
                 runs: x,
                 align: p,
+                font_size: s,
             },
             BlockKind::Heading {
                 level: m,
                 runs: y,
                 align: q,
+                font_size: t,
             },
-        ) => l == m && p == q && normal_runs(x) == normal_runs(y),
+        ) => l == m && p == q && s == t && normal_runs(x) == normal_runs(y),
         (
             BlockKind::Code {
                 language: l,

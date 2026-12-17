@@ -23,6 +23,7 @@ mod blocks;
 mod buttons;
 mod comments;
 mod content;
+mod font_sizes;
 mod import;
 /// Import control over MCP: the busy answer, cancel_import_job.
 mod import_control;

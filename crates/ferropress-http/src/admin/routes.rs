@@ -60,6 +60,7 @@ pub fn api_routes() -> Router<AppState> {
         .route("/admin/api/templates", get(pages::templates))
         // The theme's block styles, for the editor's Style menu.
         .route("/admin/api/block-styles", get(block_styles::get))
+        .route("/admin/api/font-sizes", get(font_sizes::get))
         // Nav menus: CRUD a menu, then reconcile its whole item tree in one PUT. All
         // gated on `ManageMenus` (Editor+).
         .route("/admin/api/menus", get(menus::list).post(menus::create))

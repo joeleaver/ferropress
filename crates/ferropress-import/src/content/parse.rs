@@ -6,7 +6,7 @@ use scraper::Html;
 
 use super::{Converter, bound, flat};
 
-/// A parsed fragment.
+/// A fragment, parsed ([`Converter::parse_html`]).
 pub(crate) enum Parsed {
     /// As [`Html::parse_fragment`] parses it.
     Tree(Html),
@@ -17,13 +17,37 @@ pub(crate) enum Parsed {
 impl Converter<'_, '_> {
     /// Parse a fragment, reporting when it is kept as plain text: when its tree,
     /// walked from the depth the conversion is at, may go past
-    /// [`super::MAX_NESTING`].
+    /// [`super::MAX_NESTING`]. Only for markup whose text is not converted from the tree
+    /// (its classes are looked at, say): anything else goes through [`Self::read_html`].
     pub(crate) fn parse_html(&mut self, html: &str) -> Parsed {
         if bound::within_from(html, self.depth) {
             Parsed::Tree(Html::parse_fragment(html))
         } else {
             self.report_too_deep(Some(html));
-            Parsed::Text(flat::paragraphs(html, |c| self.wp_comment(c)))
+            let text = flat::paragraphs(html, |c| self.wp_comment(c));
+            if !text.is_empty() {
+                self.shown_bare();
+            }
+            Parsed::Text(text)
+        }
+    }
+
+    /// Parse a fragment and convert it with `read`, then account for the font size of all
+    /// the text in it ([`Self::settle`]). `Err`: it was kept as plain text
+    /// ([`Parsed::Text`]).
+    pub(crate) fn read_html<T>(
+        &mut self,
+        html: &str,
+        read: impl FnOnce(&mut Self, &Html) -> T,
+    ) -> Result<T, Vec<Block>> {
+        match self.parse_html(html) {
+            Parsed::Tree(doc) => {
+                let from = self.logged();
+                let out = read(self, &doc);
+                self.settle(&doc, from);
+                Ok(out)
+            }
+            Parsed::Text(text) => Err(text),
         }
     }
 }

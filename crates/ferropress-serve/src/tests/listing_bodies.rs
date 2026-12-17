@@ -88,6 +88,7 @@ async fn set_body(store: &Arc<dyn RhypeStore>, id: ObjectId, text: &str) {
                 new_window: false,
             }],
             align: None,
+            font_size: None,
         },
         children: Vec::new(),
         style: None,

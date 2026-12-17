@@ -11,13 +11,20 @@ use ferropress_core::{Block, BlockKind, InlineRun, TEXT_ALIGNMENTS};
 
 use crate::{CustomBlockRenderer, Html, RenderMode, Typography};
 
-/// A paragraph's or heading's alignment as its class attribute (`fp-text-center`), or
-/// nothing for the theme's default. Only a value core allows becomes a class, so an
-/// unvalidated tree can't write markup through it.
-fn text_align(align: &Option<String>) -> String {
-    match align.as_deref() {
-        Some(a) if TEXT_ALIGNMENTS.contains(&a) => format!(" class=\"fp-text-{a}\""),
-        _ => String::new(),
+/// A paragraph's or heading's alignment and font size as its class attribute
+/// (`fp-text-center fp-size-large`), or nothing for the theme's defaults. Only a value
+/// core allows becomes a class, so an unvalidated tree can't write markup through it.
+/// Like a style ([`style_class`]), a size is written whether or not the theme declares it.
+fn text_classes(align: &Option<String>, font_size: &Option<String>) -> String {
+    let align = align.as_deref().filter(|a| TEXT_ALIGNMENTS.contains(a));
+    let size = font_size
+        .as_deref()
+        .filter(|s| ferropress_core::is_font_size_name(s));
+    match (align, size) {
+        (None, None) => String::new(),
+        (Some(a), None) => format!(" class=\"fp-text-{a}\""),
+        (None, Some(s)) => format!(" class=\"fp-size-{s}\""),
+        (Some(a), Some(s)) => format!(" class=\"fp-text-{a} fp-size-{s}\""),
     }
 }
 
@@ -56,13 +63,26 @@ pub fn render_block(
 ) -> Html {
     let text = |runs: &[InlineRun]| typography.html(&render_runs(runs));
     let html = match &block.kind {
-        BlockKind::Paragraph { runs, align } => {
-            format!("<p{}>{}</p>", text_align(align), text(runs))
+        BlockKind::Paragraph {
+            runs,
+            align,
+            font_size,
+        } => {
+            format!("<p{}>{}</p>", text_classes(align, font_size), text(runs))
         }
 
-        BlockKind::Heading { level, runs, align } => {
+        BlockKind::Heading {
+            level,
+            runs,
+            align,
+            font_size,
+        } => {
             let lvl = (*level).clamp(1, 6);
-            format!("<h{lvl}{}>{}</h{lvl}>", text_align(align), text(runs))
+            format!(
+                "<h{lvl}{}>{}</h{lvl}>",
+                text_classes(align, font_size),
+                text(runs)
+            )
         }
 
         BlockKind::Quote { runs } => {

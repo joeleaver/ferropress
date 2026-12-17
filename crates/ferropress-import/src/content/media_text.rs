@@ -12,14 +12,13 @@
 //! it first.
 
 use ferropress_core::{Block, SizeUse};
-use scraper::ElementRef;
+use scraper::{ElementRef, Html};
 use serde_json::Value;
 
 use super::figures::{ImageHint, align_from_classes};
 use super::gutenberg::{GBlock, Inner};
 use super::html::{Flow, Mode};
 use super::layout::{Settings, cell, size, vertical_alignment};
-use super::parse::Parsed;
 use super::{Converter, block_with};
 use crate::report::{Issue, Level};
 
@@ -36,7 +35,7 @@ impl Converter<'_, '_> {
                 Issue::new(
                     Level::Warning,
                     "block_unsupported",
-                    "a media-text block showed the entry's featured image, which is not shown \
+                    "a media-text block was set to show the entry's featured image, which is not shown \
                      there now; its text, and any picture or video of its own, were kept",
                 )
                 .with_detail(b.opener()),
@@ -146,11 +145,14 @@ impl Converter<'_, '_> {
     /// What the media's `figure` holds: the picture with its link, or a video as any
     /// video comes over. Nothing when the block has no media yet.
     fn media_of(&mut self, b: &GBlock, figure: Option<&str>) -> Vec<Block> {
-        let html = figure.unwrap_or_default();
-        let doc = match self.parse_html(html) {
-            Parsed::Tree(doc) => doc,
-            Parsed::Text(text) => return text,
-        };
+        self.read_html(figure.unwrap_or_default(), |conv, doc| {
+            conv.media_in(b, doc)
+        })
+        .unwrap_or_else(|text| text)
+    }
+
+    /// [`Self::media_of`], the figure parsed.
+    fn media_in(&mut self, b: &GBlock, doc: &Html) -> Vec<Block> {
         let found = doc
             .root_element()
             .descendent_elements()

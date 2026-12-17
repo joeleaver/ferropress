@@ -19,6 +19,7 @@ use gloo_net::http::{Request, Response};
 
 mod block_styles;
 mod comments;
+mod font_sizes;
 mod import;
 mod media;
 mod menus;
@@ -36,6 +37,7 @@ mod widgets;
 
 pub use block_styles::*;
 pub use comments::*;
+pub use font_sizes::*;
 pub use import::*;
 pub use media::*;
 pub use menus::*;

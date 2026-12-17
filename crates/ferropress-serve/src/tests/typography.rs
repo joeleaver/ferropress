@@ -33,6 +33,7 @@ fn quoted_tree() -> serde_json::Value {
             BlockKind::Paragraph {
                 runs: vec![run(SAID, &[]), run(" ", &[]), run(CODE_RUN, &["code"])],
                 align: None,
+                font_size: None,
             },
         ),
         block(

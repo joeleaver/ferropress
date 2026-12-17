@@ -36,6 +36,7 @@ fn para(text: &str, align: Option<&str>) -> Block {
         BlockKind::Paragraph {
             runs: runs(text),
             align: align.map(str::to_owned),
+            font_size: None,
         },
         vec![],
     )
@@ -47,6 +48,7 @@ fn heading(text: &str, align: Option<&str>) -> Block {
             level: 3,
             runs: runs(text),
             align: align.map(str::to_owned),
+            font_size: None,
         },
         vec![],
     )

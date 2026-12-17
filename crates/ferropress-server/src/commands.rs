@@ -121,6 +121,7 @@ async fn create_post(
                 new_window: false,
             }],
             align: None,
+            font_size: None,
         },
         children: Vec::new(),
         style: None,

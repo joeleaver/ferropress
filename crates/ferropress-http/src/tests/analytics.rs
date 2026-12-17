@@ -20,6 +20,7 @@ async fn create_post(site: &LiveSite, cookie: &str, slug: &str) -> u64 {
                 new_window: false,
             }],
             align: None,
+            font_size: None,
         },
         children: Vec::new(),
         style: None,
