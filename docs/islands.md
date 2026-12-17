@@ -6,7 +6,7 @@ into placeholder elements the page chrome emits:
 
 | Island   | Mounts into                                         | What it does                              |
 |----------|-----------------------------------------------------|-------------------------------------------|
-| Comments | `#fp-comments`                                      | lists approved comments, posts a new one  |
+| Comments | `#fp-comments`                                      | lists approved comments, posts a new one; on an entry whose comments are closed, says so instead of showing the form |
 | Search   | `#fp-search` and every `[data-fp-island="search"]` | semantic search over published posts      |
 
 ## What an island leaves alone
@@ -65,8 +65,8 @@ it, or on `:root`. Every one is optional.
 | Property             | Used for                                    | Default                               |
 |----------------------|---------------------------------------------|---------------------------------------|
 | `--fp-fg`            | the island's text colour                    | the inherited colour                  |
-| `--fp-muted`         | dates, counts, labels, status lines, input placeholders | text colour at 75%                    |
-| `--fp-border`        | input borders, reply rail, form divider     | text colour at 20% (inputs 28%)       |
+| `--fp-muted`         | dates, counts, labels, status lines, the "comments are closed" line, input placeholders | text colour at 75%                    |
+| `--fp-border`        | input borders, reply rail, form divider and the "comments are closed" rule | text colour at 20% (inputs 28%)       |
 | `--fp-surface`       | input and textarea background               | `transparent`                         |
 | `--fp-surface-2`     | the "awaiting moderation" box background    | text colour at 6%                     |
 | `--fp-accent`        | button fill and border, input focus ring    | none: outlined button, text-coloured focus ring |

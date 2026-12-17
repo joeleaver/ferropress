@@ -266,6 +266,7 @@ fn setting_change_with_key(kind: ChangeKind, key: &str) -> Change {
 mod archive_feeds;
 mod body_format;
 mod cache_race;
+mod closed_comments;
 mod counting_store;
 mod date_archives;
 mod external_theme;

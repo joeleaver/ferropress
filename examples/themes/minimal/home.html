@@ -13,7 +13,7 @@
   <li>
     {% if post.featured_image %}<img class="thumb" src="{{ post.featured_image }}" alt=""{% if post.featured_image_width %} width="{{ post.featured_image_width }}" height="{{ post.featured_image_height }}"{% endif %}{% if post.featured_image_srcset %} srcset="{{ post.featured_image_srcset }}" sizes="(max-width: 46rem) 100vw, 42rem"{% endif %} loading="lazy">{% endif %}
     <h2><a href="{{ post.url }}">{{ post.title | trim or "(no title)" }}</a></h2>
-    <p class="meta">{% if post.dateline %}<time>{{ post.dateline }}</time>{% endif %}{% if post.author %} &middot; {{ post.author }}{% endif %}</p>
+    <p class="meta">{% if post.dateline %}<time>{{ post.dateline }}</time>{% endif %}{% if post.author %} &middot; {{ post.author }}{% endif %}{% if post.comments_open %} &middot; <a href="{{ post.url }}#fp-comments">Leave a comment</a>{% endif %}</p>
     {% if (not pager or pager.page == 1) and loop.index <= theme_settings.home_full_posts %}<div class="body">{{ post.body | safe }}</div>
     {% elif post.excerpt %}<p>{{ post.excerpt }}</p>{% endif %}
     {% if post.terms %}<ul class="terms">{% for term in post.terms %}<li><a href="{{ term.href }}" class="term">{{ term.name }}</a></li>{% endfor %}</ul>{% endif %}
