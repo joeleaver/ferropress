@@ -903,6 +903,9 @@ title) and `form_result` ([Context reference](#context-reference)). Show
 `form_result.message`, and on `invalid` write `form_result.form_html` with `| safe`: it is the
 form again, filled in, with the errors. The contract checker fails a `form.html` that does
 neither. A theme without `form.html` gets core's plain page, as one without `404.html` does.
+A successful post redirects to `/_fp/forms/<uuid>/sent`, which is this page with the status
+`sent`, so reloading it sends nothing again. If the author chose a page to go to instead, the
+visitor lands there, while it is published.
 
 Saving a form rebuilds every page that embeds it, as editing a post does.
 
