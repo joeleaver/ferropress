@@ -51,6 +51,7 @@ pub(super) fn open_page(id: u64, ectx: EditorCtx, meta: PageMeta) {
                         publish_date: detail.publish_date,
                         timezone: detail.timezone,
                         excerpt: detail.excerpt,
+                        comments_open: detail.comments_open,
                     },
                 );
                 meta.parent.set(detail.parent);
@@ -127,6 +128,7 @@ fn begin_page_send(ectx: EditorCtx, meta: PageMeta) -> Option<PageSend> {
             template: template_arg(&meta.template.get()),
             publish_date: date.field.clone(),
             excerpt: Some(ectx.excerpt.get()),
+            comments_open: Some(ectx.comments_open.get()),
         },
         date,
         save_gen: ectx.editor_session.get(),
@@ -153,6 +155,7 @@ async fn persist_page(
                 template: req.template,
                 publish_date: req.publish_date,
                 excerpt: req.excerpt,
+                comments_open: req.comments_open,
             })
             .await
         }

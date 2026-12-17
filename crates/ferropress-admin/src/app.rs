@@ -335,6 +335,7 @@ pub fn app() -> NodeHandle {
         publish: PublishDate::new(),
         panel: Signal::new(editor_screen::panel_open_default()),
         excerpt: Signal::new(String::new()),
+        comments_open: Signal::new(true),
         save_state: editor_screen::SaveState::new(page_meta),
         trash: content_trash::TrashCall {
             trash: content_trash::Trash::new(),

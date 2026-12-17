@@ -8,6 +8,7 @@
 mod add_menu;
 mod block_handles;
 mod block_moves;
+mod discussion;
 mod doc_stats;
 mod entry_trash;
 mod excerpt;
@@ -74,6 +75,8 @@ pub(super) struct EditorCtx {
     pub(super) panel: Signal<bool>,
     /// The author's own summary, plain text (empty: none).
     pub(super) excerpt: Signal<String>,
+    /// Whether the entry takes new comments (the Discussion section).
+    pub(super) comments_open: Signal<bool>,
     /// What the server last had of the open entry, for the saved-state line.
     pub(super) save_state: SaveState,
     /// The trash, and what its actions reload.

@@ -286,6 +286,14 @@ pub(super) const EDITOR_CSS: &str = r#"
 .termcheck__name { white-space: normal; }
 .termcheck__row--ctx .termcheck__name { font-style: italic; color: var(--steel); }
 .termcheck__row--match .termcheck__name { color: var(--ink); }
+/* One on/off setting in the panel (Discussion's Allow comments), styled like a term row. */
+.optcheck {
+  display: flex; align-items: center; gap: .55rem; padding: .3rem .25rem; margin-top: .25rem;
+  border-radius: 3px; cursor: pointer; font-size: .88rem; color: var(--ink);
+}
+.optcheck:hover { background: var(--paper-hover); }
+.optcheck:has(input:focus-visible) { outline: 2px solid var(--minium); outline-offset: -2px; }
+.optcheck input { accent-color: var(--minium); width: 1rem; height: 1rem; margin: 0; flex: none; cursor: pointer; }
 .panelx .panel__note { margin: .45rem 0 0; font-size: .78rem; line-height: 1.45; color: var(--steel); }
 
 .chipline { display: flex; flex-wrap: wrap; gap: .35rem; margin: 0 0 .5rem; }

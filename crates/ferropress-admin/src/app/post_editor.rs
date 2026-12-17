@@ -58,6 +58,7 @@ pub(super) fn open_post(id: u64, ectx: EditorCtx) {
                         publish_date: detail.publish_date,
                         timezone: detail.timezone,
                         excerpt: detail.excerpt,
+                        comments_open: detail.comments_open,
                     },
                 );
                 seed_terms(terms, &detail.terms);
@@ -174,6 +175,7 @@ fn begin_post_send(ectx: EditorCtx) -> Option<PostSend> {
             new_terms,
             publish_date: date.field.clone(),
             excerpt: Some(ectx.excerpt.get()),
+            comments_open: Some(ectx.comments_open.get()),
         },
         date,
         sent_staged,
@@ -213,6 +215,7 @@ async fn persist_post(
             new_terms: req.new_terms,
             publish_date: req.publish_date,
             excerpt: req.excerpt,
+            comments_open: req.comments_open,
         })
         .await
         .map(|r| PostSaved {

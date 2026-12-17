@@ -2,7 +2,7 @@
 //! right-hand column beside the writing sheet holding everything about the entry
 //! that isn't its text — publishing (status, date), the slug, the excerpt, the
 //! featured image, a post's categories and tags or a page's parent, template and
-//! order, and Move to trash. The top bar's Settings button opens and closes it;
+//! order, whether it takes comments, and Move to trash. The top bar's Settings button opens and closes it;
 //! below 1100px it slides over the sheet.
 //!
 //! The panel is always in the page (hidden with a class while closed), so a save
@@ -17,6 +17,7 @@ use super::super::publish_date::publish_date_field;
 use super::super::taxonomy::{TaxonomyPanel, VocabLoad};
 use super::super::{EntityKind, Icon, api, editor_fields, focus_field, icon};
 use super::EditorCtx;
+use super::discussion::discussion_field;
 use super::entry_trash::trash_section;
 use super::excerpt::excerpt_field;
 use editor_fields::EditorField;
@@ -135,6 +136,7 @@ pub(super) fn settings_panel(
                     }
                 }
             }
+            {discussion_field(__scope, ectx)}
             {trash_section(__scope, ectx)}
         }
     }

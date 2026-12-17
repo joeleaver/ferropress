@@ -79,6 +79,9 @@ pub struct PageDetail {
     /// The hand-written summary listings and feeds show (empty: none).
     #[serde(default)]
     pub excerpt: String,
+    /// Whether it takes new comments. A server from before the setting sends none: open.
+    #[serde(default = "super::comments_open_default")]
+    pub comments_open: bool,
     /// The root-relative public path (`/parent/child`).
     #[serde(default)]
     pub permalink: String,
@@ -136,6 +139,9 @@ pub struct SavePageRequest {
     /// The excerpt: `Some("")` clears it; `None` leaves the stored one.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub excerpt: Option<String>,
+    /// Open (`true`) or close (`false`) comments on it; `None` leaves the setting as it is.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub comments_open: Option<bool>,
 }
 
 /// `POST /admin/api/pages` body — create a new page.
@@ -156,6 +162,9 @@ pub struct CreatePageRequest {
     /// The excerpt: `Some("")` clears it; `None` leaves the stored one.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub excerpt: Option<String>,
+    /// Open (`true`) or close (`false`) comments on it; `None` leaves the setting as it is.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub comments_open: Option<bool>,
 }
 
 /// One theme page-template option from `GET /admin/api/templates`, for the editor's

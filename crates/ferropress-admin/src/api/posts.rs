@@ -81,6 +81,9 @@ pub struct PostDetail {
     /// The hand-written summary listings and feeds show (empty: none).
     #[serde(default)]
     pub excerpt: String,
+    /// Whether it takes new comments. A server from before the setting sends none: open.
+    #[serde(default = "super::comments_open_default")]
+    pub comments_open: bool,
     /// The root-relative public path (`/slug`).
     #[serde(default)]
     pub permalink: String,
@@ -129,6 +132,9 @@ pub struct SaveRequest {
     /// The excerpt: `Some("")` clears it; `None` leaves the stored one.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub excerpt: Option<String>,
+    /// Open (`true`) or close (`false`) comments on it; `None` leaves the setting as it is.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub comments_open: Option<bool>,
 }
 
 /// `POST /admin/api/posts` body — create a new post. Same shape as [`SaveRequest`]
@@ -153,6 +159,9 @@ pub struct CreateRequest {
     /// The excerpt: `Some("")` clears it; `None` leaves the stored one.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub excerpt: Option<String>,
+    /// Open (`true`) or close (`false`) comments on it; `None` leaves the setting as it is.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub comments_open: Option<bool>,
 }
 
 /// `PUT /admin/api/posts/{id}` response (SF4): the AUTHORITATIVE terms after the
@@ -305,8 +314,39 @@ mod tests {
             new_terms: None,
             publish_date,
             excerpt,
+            comments_open: None,
         })
         .expect("serialize")
+    }
+
+    #[test]
+    fn the_comment_setting_is_sent_when_set_and_left_out_otherwise() {
+        assert!(save_body(None).get("comments_open").is_none());
+        let closed = serde_json::to_value(SaveRequest {
+            title: "t".to_owned(),
+            slug: "s".to_owned(),
+            status: "published".to_owned(),
+            block_tree: serde_json::json!({}),
+            featured_media: None,
+            terms: None,
+            new_terms: None,
+            publish_date: None,
+            excerpt: None,
+            comments_open: Some(false),
+        })
+        .expect("serialize");
+        assert_eq!(closed["comments_open"], false);
+    }
+
+    #[test]
+    fn a_detail_without_the_setting_is_open() {
+        let json = serde_json::json!({ "id": 1, "title": "t", "slug": "s", "status": "draft" });
+        let detail: super::PostDetail = serde_json::from_value(json).expect("decodes");
+        assert!(detail.comments_open);
+        let closed: super::PostDetail =
+            serde_json::from_value(serde_json::json!({ "id": 1, "comments_open": false }))
+                .expect("decodes");
+        assert!(!closed.comments_open);
     }
 
     #[test]
