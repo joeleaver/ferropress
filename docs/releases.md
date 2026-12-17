@@ -333,8 +333,8 @@ so this upgrade, like every one, can't be rolled back.
 - **WordPress ID links redirect.** On an imported site, `/?p=`, `/?page_id=` and
   `/?attachment_id=` go to the imported item without a re-import, if it is public (for an
   image: if a published post or page uses it). Any other ID is a 404, where 0.12.0 showed the
-  front page. `/?cat=` needs the import run again on a site imported by 0.12.0 or older. A CDN in front must keep the query string in its
-  cache key for `/` ([`docs/import.md`](import.md), *ID links*).
+  front page. `/?cat=` needs the import run again on a site imported by 0.12.0 or older. A CDN in
+  front must keep the query string in its cache key for `/` ([`docs/import.md`](import.md), *ID links*).
 - **Analytics** ([`docs/analytics.md`](analytics.md)): an Administrator can add Google Analytics 4
   in the settings. It is off until they do, and an import never turns it on. If your theme
   already loads Google Analytics, remove that first, or visits count twice.
