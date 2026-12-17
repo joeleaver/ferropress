@@ -2,12 +2,16 @@
 //! `/?p=`, `/?page_id=`, `/?attachment_id=` and `/?cat=` as a visitor asks for them, with the
 //! table kept by the real regen loop.
 
+use std::sync::atomic::Ordering;
+
 use ferropress_core::actor::Credential;
 use ferropress_core::import_records::CATEGORY_ID_KIND;
+use ferropress_core::media_usage::{HolderKind, MediaRefs, reconcile};
 use ferropress_core::role::Role;
 use ferropress_core::{IMPORT_RECORD_TYPE, MEDIA_TYPE, PAGE_TYPE, TERM_TYPE};
 use ferropress_import::wxr::{self, Export};
 
+use super::health_probes::OutageStore;
 use super::live_site::{LiveSite, boot_live_over};
 use super::redirect_admin::until_answers;
 use super::*;
@@ -284,6 +288,14 @@ async fn an_image_only_unpublished_content_uses_is_not_given_away() {
     until_answers(&site, "/?attachment_id=20", shown).await;
     let unknown = site.visit("/?p=99999").await;
 
+    // A store that can't say is an error, not a dead link.
+    let down = OutageStore::new();
+    down.down.store(true, Ordering::SeqCst);
+    let mut state = site.state.clone();
+    state.store = Arc::new(down);
+    let (code, _) = get(&state, "/?attachment_id=20").await;
+    assert_eq!(code, StatusCode::INTERNAL_SERVER_ERROR);
+
     // Everything that uses it, by each way there is.
     let links = async |field: &str| {
         let edge = Edge {
@@ -332,7 +344,8 @@ async fn an_image_only_unpublished_content_uses_is_not_given_away() {
         }
     }
 
-    // Each way of using it counts alone: a post's body, a post's featured image, a page's.
+    // Each way of using it counts alone: in a post's or a page's body, or as its featured
+    // image.
     let (_, post) = made(&site, &source, "post", "10").await;
     let (_, page) = made(&site, &source, "page", "11").await;
     for (ty, id) in [(POST_TYPE, post), (PAGE_TYPE, page)] {
@@ -348,8 +361,26 @@ async fn an_image_only_unpublished_content_uses_is_not_given_away() {
     let by_post = featured(POST_TYPE, post);
     site.store.unlink(&by_post, image).await.expect("unlink");
     assert_eq!(site.visit("/?attachment_id=20").await.0, MOVED);
+    let posts = TypeName::from(POST_TYPE);
+    let row = site.store.get(&posts, ObjectId(post)).await.expect("post");
+    let tree = row.get("block_tree").cloned();
     for set in sets {
         site.store.delete(&usage, set).await.expect("delete");
+    }
+    assert_eq!(site.visit("/?attachment_id=20").await, unknown);
+    set(&site, PAGE_TYPE, page, "block_tree", tree.expect("a body")).await;
+    let store = site.store.as_ref();
+    reconcile(
+        store,
+        HolderKind::Page,
+        ObjectId(page),
+        MediaRefs::of_content,
+    )
+    .await
+    .expect("index the page's images");
+    assert_eq!(site.visit("/?attachment_id=20").await.0, MOVED);
+    for set in store.scan(&usage).await.expect("scan") {
+        store.delete(&usage, set.id).await.expect("delete");
     }
     assert_eq!(site.visit("/?attachment_id=20").await, unknown);
     for (ty, id) in [(POST_TYPE, post), (PAGE_TYPE, page)] {

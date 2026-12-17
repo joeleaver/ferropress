@@ -125,7 +125,7 @@ async fn public_media_url(
 }
 
 /// Whether a published post or page uses media item `id`, as its featured image or in its
-/// own content (`ferropress_core::media_usage`). Reads only the links to this one item.
+/// own content (`ferropress_core::media_usage`): at most four reads, all about this one item.
 async fn shown_publicly(state: &AppState, index: &ContentIndex, id: u64) -> Result<bool> {
     let published = |type_name: &str, holder: &ObjectId| {
         if type_name == PAGE_TYPE {
@@ -143,18 +143,31 @@ async fn shown_publicly(state: &AppState, index: &ContentIndex, id: u64) -> Resu
             return Ok(true);
         }
     }
+    // A set says whose it is by its key. One still pending (its holder is being created) names
+    // nobody yet, so its holder counts from the moment the set is renamed.
     let sets = links_to(state, id, "used_in").await?;
-    if sets.is_empty() {
-        return Ok(false);
-    }
     let usage = TypeName::from(MEDIA_USAGE_TYPE);
-    for (type_name, field) in [(POST_TYPE, "post"), (PAGE_TYPE, "page")] {
-        let holders = state.store.get_links_many(&usage, &sets, field).await?;
-        if holders.iter().flatten().any(|h| published(type_name, h)) {
-            return Ok(true);
-        }
-    }
-    Ok(false)
+    Ok(state
+        .store
+        .get_many(&usage, &sets)
+        .await?
+        .iter()
+        .any(|set| {
+            let Some(Value::String(key)) = set.get("holder") else {
+                return false;
+            };
+            let Some((kind, holder)) = key.split_once(':') else {
+                return false;
+            };
+            let type_name = match kind {
+                "post" => POST_TYPE,
+                "page" => PAGE_TYPE,
+                _ => return false,
+            };
+            holder
+                .parse()
+                .is_ok_and(|holder| published(type_name, &ObjectId(holder)))
+        }))
 }
 
 /// The rows a back-relation of media item `id` names.

@@ -252,12 +252,14 @@ item's URL as it is now, after any later slug change. No redirect rows are made.
   trashed or deleted now) is the site's ordinary 404, the same for all of them, so it doesn't
   say which. WordPress answers 404 too.
 - **An image** is public here when a published post or page uses it, as its featured image or
-  in its content. One that only unpublished content uses, or nothing does, is the same 404:
-  IDs can be counted through, and an image's URL is otherwise known only to whoever was given
-  it.
+  in its content. Any other is the same 404: one that only unpublished content uses, that
+  published content only links to, that only a setting (the site logo), a widget or a form
+  shows, or that nothing uses. IDs can be counted through, and an image's URL is otherwise
+  known only to whoever was given it.
 - **Several imports** can hold the same ID. The source whose address is the site's own (the
-  *Site address* setting; `www.example.org` and `example.org` are two addresses) comes first, then the one imported first; an item that is not
-  public leaves the link to the next.
+  *Site address* setting; `www.example.org` and `example.org` are two addresses) comes
+  first, then the one imported first; an item that is not public leaves the link to the
+  next.
 - **Other parameters** (`utm_source` and the like) are carried to the target; the ID
   parameters and `post_type` are not. With several ID parameters, the first of `p`,
   `page_id`, `attachment_id`, `cat` decides; one given twice counts by its last value.

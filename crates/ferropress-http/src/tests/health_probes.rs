@@ -123,16 +123,16 @@ async fn a_stalled_regen_loop_is_alive_but_not_ready_until_it_recovers() {
 /// An in-memory store that can be taken down (every read fails, as when the server is
 /// unreachable) and can report a gap on the regen loop's feed, which makes the loop
 /// rebuild from the store.
-struct OutageStore {
+pub(super) struct OutageStore {
     inner: EmbeddedStore,
-    down: AtomicBool,
+    pub(super) down: AtomicBool,
     /// One sender per whole-store subscription (the regen loop's feed), for
     /// [`Self::report_gap`].
     gaps: Mutex<Vec<mpsc::UnboundedSender<FeedEvent>>>,
 }
 
 impl OutageStore {
-    fn new() -> Self {
+    pub(super) fn new() -> Self {
         Self {
             inner: EmbeddedStore::open_in_memory().expect("open in-memory store"),
             down: AtomicBool::new(false),
