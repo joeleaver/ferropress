@@ -129,7 +129,7 @@
 //! under `site-files/`. The embedded store's open-time reconcile adds it; a remote server
 //! needs it added before this build connects.
 //!
-//! `Media` gains three back-relations in the release after 0.12.0, the same additive way:
+//! `Media` gains three back-relations in 0.13.0, the same additive way:
 //! `used_in: [MediaUsage] @inverse(MediaUsage.media)`,
 //! `featured_by_posts: [Post] @inverse(Post.featured_media)` and
 //! `featured_by_pages: [Page] @inverse(Page.featured_media)`, which tell what uses an image

@@ -65,6 +65,15 @@ async fn a_failed_taxonomy_reload_rebuilds_all_derived_state() {
     })
     .await;
 
+    // Let the loop finish the changes above first: a reload of theirs still running when the
+    // rename lands could read it, and the live set would show it with no reload failed. The
+    // feed is in order, so a post cached now means they are all applied.
+    seed_post(&store, "settled").await;
+    eventually("the loop caught up", async || {
+        blobs.exists(&cache_key("/settled")).await.expect("exists")
+    })
+    .await;
+
     // The reload this rename triggers fails once.
     gap.failing_scans.store(1, Ordering::SeqCst);
     rename("Renamed").await;
@@ -85,7 +94,7 @@ async fn a_failed_taxonomy_reload_rebuilds_all_derived_state() {
         "the injected failure was consumed"
     );
     assert!(
-        !blobs.exists(&cache_key("/hello")).await.expect("exists"),
+        !blobs.exists(&cache_key("/settled")).await.expect("exists"),
         "the rebuild drops every cached page: any of them may bake the stale term"
     );
 }

@@ -314,6 +314,43 @@ so this upgrade, like every one, can't be rolled back.
   the theme's alignment. To style them, start from the example theme's rules
   ("The body's markup" in [`docs/themes.md`](themes.md)).
 
+**Changed in 0.13.0:** the store schema grows (see [`docs/remote-store.md`](remote-store.md)),
+so this upgrade, like every one, can't be rolled back.
+
+- **Three back-relations on `Media`.** The embedded store adds them when it opens. A remote
+  server needs them added before this build connects. Once they are added, a 0.12.0 instance
+  that restarts or reconnects is refused, so upgrade every instance promptly.
+- **Upgrade every instance, and reload open admin tabs, before using what is new in content**:
+  font sizes, wide layouts and links that open in a new window, or re-running an import, which
+  writes them. A 0.12.0 instance, or an admin tab opened before the upgrade, drops them without
+  a word when it saves a post that has them.
+- **Imported sites show curled quotes and dashes**, as WordPress does, in bodies, titles,
+  excerpts and feeds. The site title and tagline, menus, widgets, comments and term names stay
+  as typed. Starting this version on a site imported from WordPress turns on **Settings ›
+  Formatting › Typography**, unless the setting was already stored. Stored content stays as
+  typed, and turning the setting off shows it that way again. Sites made in Ferropress keep it off
+  ([`docs/design/typography.md`](design/typography.md)).
+- **WordPress ID links redirect.** On an imported site, `/?p=`, `/?page_id=` and
+  `/?attachment_id=` go to the imported item without a re-import, if it is public (for an
+  image: if a published post or page uses it). Any other ID is a 404, where 0.12.0 showed the
+  front page. `/?cat=` needs the import run again on a site imported by 0.12.0 or older. A CDN in
+  front must keep the query string in its cache key for `/` ([`docs/import.md`](import.md), *ID links*).
+- **Analytics** ([`docs/analytics.md`](analytics.md)): an Administrator can add Google Analytics 4
+  in the settings. It is off until they do, and an import never turns it on. If your theme
+  already loads Google Analytics, remove that first, or visits count twice.
+- **Re-running an import converts more.** The importer now carries over media-and-text blocks,
+  wide and full-width layouts, links that open in a new window, and font sizes the site's theme
+  declares. Declare those sizes before re-running, and give the `import` command the server's
+  `--themes-dir`. Its converter version is now 11, so a re-run converts again the entries an older
+  one carried over less well, and leaves alone the ones edited since
+  ([`docs/import.md`](import.md), *Re-running after an upgrade*).
+- **Pages render again.** Pages cached before the upgrade are rendered once more on their next
+  request or regeneration.
+- **Themes need no change.** A theme can declare font sizes (`[[font_sizes]]` in `theme.toml`;
+  [Font sizes](themes.md#font-sizes)), and the contract check's new step applies only to a theme
+  that declares some. A theme without a rule for `data-width` shows a wide layout as wide as the
+  text.
+
 ## Pointing the server at the archive's directories
 
 The defaults for these settings are paths inside a source checkout
