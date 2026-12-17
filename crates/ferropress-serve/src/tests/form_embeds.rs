@@ -80,24 +80,33 @@ async fn serve(
     theme: &ThemeEngine,
     path: &str,
 ) -> String {
-    match serve_path(
-        store,
-        &PrerenderCache::new(Arc::clone(blobs)).begin_render(),
-        theme,
-        &NoCustomBlocks,
-        &Chrome {
-            settings: &SiteSettings::defaults(),
-            authors: &AuthorDirectory::default(),
-            menus: &crate::MenuSet::default(),
-            index: &crate::ContentIndex::default(),
-            taxonomies: &crate::TaxonomySet::default(),
-            widgets: &WidgetBoard::default(),
-            features: crate::Features::default(),
-        },
-        path,
-    )
-    .await
-    {
+    serve_with(store, blobs, theme, &SiteSettings::defaults(), path).await
+}
+
+async fn serve_with(
+    store: &Arc<dyn RhypeStore>,
+    blobs: &Arc<dyn BlobStore>,
+    theme: &ThemeEngine,
+    settings: &SiteSettings,
+    path: &str,
+) -> String {
+    let ticket = PrerenderCache::new(Arc::clone(blobs)).begin_render();
+    let (authors, menus) = (AuthorDirectory::default(), crate::MenuSet::default());
+    let (index, taxonomies) = (
+        crate::ContentIndex::default(),
+        crate::TaxonomySet::default(),
+    );
+    let widgets = WidgetBoard::default();
+    let chrome = Chrome {
+        settings,
+        authors: &authors,
+        menus: &menus,
+        index: &index,
+        taxonomies: &taxonomies,
+        widgets: &widgets,
+        features: crate::Features::default(),
+    };
+    match serve_path(store, &ticket, theme, &NoCustomBlocks, &chrome, path).await {
         crate::Resolved::Found(html) => html,
         other => panic!("expected Found at {path}, got {other:?}"),
     }
@@ -218,4 +227,82 @@ async fn a_plugin_change_evicts_pages_embedding_a_form_that_uses_it() {
         blobs.exists(&cache_key("/plain")).await.unwrap(),
         "a page using neither survives"
     );
+}
+
+/// Closing a form re-renders the page that embeds it disabled, with its closed message; on a
+/// site that curls its text, the form's text is curled with the rest of the body.
+#[tokio::test]
+async fn a_closed_form_renders_disabled_and_its_text_follows_the_typography_setting() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let (store, blobs, theme) = boot(tmp.path());
+    let mut input = form_input("Let's go");
+    input.status = FormStatus::Closed;
+    input.settings.closed_message = "We're \"full\"".to_owned();
+    let form = create_form(store.as_ref(), input, 1)
+        .await
+        .expect("create form");
+    seed_holder(&store, "join", embedding_tree(&form.uuid)).await;
+    let mut settings = SiteSettings::defaults();
+
+    settings.texturize = true;
+    let page = serve_with(&store, &blobs, &theme, &settings, "/join").await;
+    assert!(
+        page.contains("<form class=\"fp-form fp-form--closed\""),
+        "{page}"
+    );
+    assert!(!page.contains("action=\"/_fp/forms/") && !page.contains("/_fp/forms.js"));
+    assert!(
+        page.contains("type=\"submit\" disabled>Let\u{2019}s go</button>"),
+        "{page}"
+    );
+    assert!(
+        page.contains(">We\u{2019}re \u{201c}full\u{201d}</div></form>"),
+        "{page}"
+    );
+}
+
+/// A form's result page is a public page like any other: its title and message follow the
+/// typography setting, and it carries the site's analytics snippet.
+#[tokio::test]
+async fn a_result_page_has_the_sites_typography_and_analytics() {
+    let mut settings = SiteSettings::defaults();
+    settings.texturize = true;
+    settings.analytics = ferropress_render_form::Analytics::from_values(
+        json!({"analytics.provider": "ga4", "analytics.id": "G-ABC123"})
+            .as_object()
+            .expect("an object"),
+    );
+    assert!(settings.analytics.is_some());
+    let result = crate::FormResult {
+        status: crate::FormResultStatus::Invalid,
+        message: "It's not \"right\"".to_owned(),
+        form_html: ferropress_render::Html("<form><input value=\"it's\"></form>".to_owned()),
+        back_url: "/join".to_owned(),
+        form_title: "Joe's list".to_owned(),
+    };
+    let chrome = Chrome {
+        settings: &settings,
+        authors: &AuthorDirectory::default(),
+        menus: &crate::MenuSet::default(),
+        index: &crate::ContentIndex::default(),
+        taxonomies: &crate::TaxonomySet::default(),
+        widgets: &WidgetBoard::default(),
+        features: crate::Features::default(),
+    };
+    let themed = crate::default_theme_handle()
+        .expect("built-in theme")
+        .serving()
+        .render_form_result(&chrome, "/_fp/forms/x", &result)
+        .await;
+    let fallback = crate::content::form_result_fallback(&settings, &result);
+    for page in [&themed, &fallback] {
+        assert!(
+            page.contains("It\u{2019}s not \u{201c}right\u{201d}"),
+            "{page}"
+        );
+        assert!(page.contains("Joe\u{2019}s list</h1>"), "{page}");
+        assert!(page.contains("<title>Joe\u{2019}s list"), "{page}");
+        assert!(page.contains("<input value=\"it's\">"), "{page}");
+    }
+    assert!(themed.contains("data-fp-analytics=\"ga4\""), "{themed}");
 }

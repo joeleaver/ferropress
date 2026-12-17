@@ -429,3 +429,116 @@ fn what_an_author_wrote_is_escaped_and_an_unsafe_path_or_key_is_dropped() {
         "{out}"
     );
 }
+
+/// A form's own text is curled when the site curls text, as the blocks around it are, and
+/// nothing else is: not a name, a value or a placeholder, nor what a visitor typed or the
+/// errors shown by it.
+#[test]
+fn a_forms_own_text_follows_the_sites_typography_and_its_values_do_not() {
+    const TYPED: &str = "it's \"so\"";
+    const CURLED: &str = "it\u{2019}s \u{201c}so\u{201d}";
+    let options = || {
+        vec![ChoiceOption {
+            value: "it-s".to_owned(),
+            label: TYPED.to_owned(),
+        }]
+    };
+    let choice = |display| FieldControl::Choice {
+        options: options(),
+        display,
+        multiple: false,
+        min_choices: None,
+        max_choices: None,
+    };
+    let mut text_field = field(
+        "msg",
+        TYPED,
+        true,
+        FieldControl::Email {
+            placeholder: TYPED.to_owned(),
+        },
+    );
+    if let BlockKind::FormField { help, .. } = &mut text_field.kind {
+        TYPED.clone_into(help);
+    }
+    let body = vec![
+        para(TYPED),
+        text_field,
+        field("pick", "Pick", false, choice(ChoiceDisplay::Select)),
+        field("one", "One", false, choice(ChoiceDisplay::Radios)),
+        submit(TYPED),
+    ];
+    let fill = FormFill {
+        values: BTreeMap::from([("msg".to_owned(), vec![TYPED.to_owned()])]),
+        errors: BTreeMap::from([("msg".to_owned(), format!("Error: {TYPED}"))]),
+        status: Some(format!("Status: {TYPED}")),
+    };
+    let show = |form: &EmbeddedForm, typography| {
+        let embeds = Embeds {
+            typography,
+            ..Embeds::none()
+        };
+        render_form(form, "r", RenderMode::Publish, &embeds, Some(&fill)).into_string()
+    };
+    let open = form(body);
+    let out = show(&open, Typography::Texturized);
+    for expected in [
+        format!("<p>{CURLED}</p>"),
+        format!("for=\"f-r-msg\">{CURLED}<span"),
+        format!("id=\"f-r-msg-help\">{CURLED}</p>"),
+        format!("<option value=\"it-s\">{CURLED}</option>"),
+        format!("value=\"it-s\"> {CURLED}</label>"),
+        format!("type=\"submit\">{CURLED}</button>"),
+        "placeholder=\"it's &quot;so&quot;\"".to_owned(),
+        "value=\"it's &quot;so&quot;\"".to_owned(),
+        format!("data-fp-field-error>Error: {TYPED}</p>"),
+        format!("aria-live=\"polite\">Status: {TYPED}</div>"),
+    ] {
+        assert!(out.contains(&expected), "{expected}\n{out}");
+    }
+    assert_eq!(out.matches(CURLED).count(), 6, "{out}");
+    assert!(!show(&open, Typography::AsTyped).contains(CURLED));
+
+    let closed = EmbeddedForm {
+        open: false,
+        closed_message: TYPED.to_owned(),
+        ..open
+    };
+    let out = show(&closed, Typography::Texturized);
+    assert!(
+        out.contains(&format!("aria-live=\"polite\">{CURLED}</div>")),
+        "{out}"
+    );
+}
+
+/// The blocks between the fields render as they do anywhere: aligned, sized, styled.
+#[test]
+fn a_forms_prose_and_layouts_keep_their_alignment_size_and_style() {
+    let mut prose = para("Join us");
+    if let BlockKind::Paragraph {
+        align, font_size, ..
+    } = &mut prose.kind
+    {
+        *align = Some("center".to_owned());
+        *font_size = Some("large".to_owned());
+    }
+    let mut cell = block(
+        "c",
+        BlockKind::cell(),
+        vec![field("email", "Email", true, email())],
+    );
+    cell.style = Some("card".to_owned());
+    let row = block("l", BlockKind::layout(), vec![cell]);
+    let known = forms(form(vec![prose, row, submit("Go")]));
+    let out = page(vec![embed("e1")], &known, None);
+    assert!(
+        out.contains("<p class=\"fp-text-center fp-size-large\">Join us</p>"),
+        "{out}"
+    );
+    assert!(
+        out.contains(
+            "<div class=\"fp-cell fp-style-card\"><div class=\"fp-field fp-field--email\""
+        ),
+        "{out}"
+    );
+}

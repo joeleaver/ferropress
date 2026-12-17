@@ -51,7 +51,8 @@ pub(crate) fn style_class(block: &Block) -> String {
 /// pure.
 ///
 /// `ctx.embeds.typography` says how the text an author wrote is shown: the inline text of a
-/// paragraph, heading, quote, image caption and button label. A code block's source,
+/// paragraph, heading, quote, image caption and button label, and a form's own text (see
+/// `form`). A code block's source,
 /// an embed's URL and a plugin block's own output are always shown as they are, as
 /// WordPress shows a shortcode's output and an embed (see [`crate::texturize`]).
 ///

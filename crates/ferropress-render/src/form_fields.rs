@@ -48,7 +48,7 @@ pub(crate) fn submit(scope: &FormScope<'_>, label: &str) -> String {
     let disabled = if scope.disabled { " disabled" } else { "" };
     format!(
         "<button class=\"fp-form__submit\" type=\"submit\"{disabled}>{}</button>",
-        text(label)
+        scope.authored(label)
     )
 }
 
@@ -77,7 +77,7 @@ pub(crate) fn field(scope: &FormScope<'_>, field: &Field<'_>) -> String {
         disabled: scope.disabled,
         invalid: error.is_some(),
     };
-    let label = label_text(field);
+    let label = label_text(scope, field);
     let label_style = if field.label_hidden {
         VISUALLY_HIDDEN
     } else {
@@ -163,7 +163,7 @@ pub(crate) fn field(scope: &FormScope<'_>, field: &Field<'_>) -> String {
         let _ = write!(
             out,
             "<p class=\"fp-field__help\" id=\"{help_id}\">{}</p>",
-            text(field.help)
+            scope.authored(field.help)
         );
     }
     match error {
@@ -187,8 +187,8 @@ pub(crate) fn field(scope: &FormScope<'_>, field: &Field<'_>) -> String {
 
 /// The label's text, with the required marker (hidden from screen readers, which read the
 /// control's `required`).
-fn label_text(field: &Field<'_>) -> String {
-    let mut label = text(field.label);
+fn label_text(scope: &FormScope<'_>, field: &Field<'_>) -> String {
+    let mut label = scope.authored(field.label);
     if field.required {
         label.push_str("<span class=\"fp-field__required\" aria-hidden=\"true\">*</span>");
     }
@@ -360,7 +360,7 @@ fn select(
             out,
             "<option value=\"{}\"{selected}>{}</option>",
             attr(&option.value),
-            text(&option.label)
+            scope.authored(&option.label)
         );
     }
     out.push_str("</select>");
@@ -398,7 +398,7 @@ fn options_group(
             i + 1,
             common.name,
             attr(&option.value),
-            text(&option.label)
+            scope.authored(&option.label)
         );
     }
     out.push_str("</div>");

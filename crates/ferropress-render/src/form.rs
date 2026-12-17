@@ -19,6 +19,12 @@
 //! status line, no honeypot and no script: there is nothing to submit. Ids are prefixed
 //! with the embed's own key (the embed block's uid), so one form shown twice on a page
 //! stays valid HTML.
+//!
+//! The text its author wrote follows the site's typography, as a button block's label
+//! does: field labels, help lines, choice labels, the submit button and the closed message
+//! are curled when the site curls text ([`FormScope::authored`]). Everything else is as
+//! given: attributes (names, values, placeholders), what a visitor typed, and the errors and
+//! status of a [`FormFill`], which may quote it.
 
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
@@ -29,7 +35,7 @@ use ferropress_core::forms::{
     safe_from_path,
 };
 
-use crate::{Ctx, Embeds, Html, RenderMode, render_blocks};
+use crate::{Ctx, Embeds, Html, RenderMode, Typography, render_blocks};
 
 /// A form as an embed shows it: what the store holds about it, read by the caller (the
 /// renderer has no store).
@@ -92,6 +98,8 @@ pub(crate) struct FormScope<'a> {
     pub(crate) disabled: bool,
     /// Values and errors to show again.
     pub(crate) fill: Option<&'a FormFill>,
+    /// How the text the form's author wrote is shown.
+    pub(crate) typography: Typography,
 }
 
 impl FormScope<'_> {
@@ -101,6 +109,12 @@ impl FormScope<'_> {
         // A saved field name is already `[a-z0-9_]`; filtering again keeps a row written some
         // other way from breaking out of the attribute.
         format!("f-{}-{}{suffix}", self.key, id_safe(name))
+    }
+
+    /// `value`, text the form's author wrote, escaped and shown as the site's typography
+    /// says.
+    pub(crate) fn authored(&self, value: &str) -> String {
+        self.typography.html(&text(value))
     }
 
     /// What was posted for field `name`, when the form is shown again.
@@ -148,6 +162,7 @@ fn form_html(form: &EmbeddedForm, key: &str, ctx: Ctx<'_>, fill: Option<&FormFil
         key: id_safe(key),
         disabled: !form.open,
         fill,
+        typography: ctx.embeds.typography,
     };
     let uuid = attr(&form.uuid);
     let version = form.version;
@@ -187,15 +202,14 @@ fn form_html(form: &EmbeddedForm, key: &str, ctx: Ctx<'_>, fill: Option<&FormFil
         out.push_str(&honeypot(&form.uuid, &scope));
     }
     let status = if form.open {
-        fill.and_then(|f| f.status.as_deref()).unwrap_or("")
+        text(fill.and_then(|f| f.status.as_deref()).unwrap_or(""))
     } else {
-        form.closed_message.as_str()
+        scope.authored(&form.closed_message)
     };
     let _ = write!(
         out,
         "<div class=\"fp-form__status\" data-fp-form-status role=\"status\" \
-         aria-live=\"polite\">{}</div></form>",
-        text(status)
+         aria-live=\"polite\">{status}</div></form>"
     );
     if form.open {
         let _ = write!(

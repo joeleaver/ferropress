@@ -566,7 +566,9 @@ entities. Stored content is never changed: the editor and the API show what was 
 
 Curled, when it is on:
 
-- `body` and `posts[].body`: the text of paragraphs, headings, quotes, captions and buttons;
+- `body` and `posts[].body`: the text of paragraphs, headings, quotes, captions and buttons,
+  and a [form](#forms)'s labels, help lines, choices, submit button and closed message;
+- `title`, `form_result.message` and `form_result.form.title` on a form's result page;
 - `title` and `posts[].title`, the posts page's `posts_page.title`, and the entry's part of
   `page_title` (the document `<title>`);
 - `posts[].excerpt`, after it is cut to the theme's length;
@@ -574,7 +576,8 @@ Curled, when it is on:
 
 Never curled: anything inside `<pre>`, `<code>`, `<kbd>`, `<samp>`, `<script>`, `<style>` or
 `<tt>` (so a code block and inline code stay exactly as typed; WordPress curls `<samp>`, this
-leaves it alone); tag attributes and HTML comments; embeds; a plugin block's output; and every
+leaves it alone); tag attributes and HTML comments; what a visitor typed into a form, and the
+errors shown by it; embeds; a plugin block's output; and every
 value a theme puts in an attribute, such as `meta.title` and `page_description` in the
 `<meta>` tags. The site's title and tagline, menus, widgets, comments and term names are shown
 as typed. A theme's own template text is never touched.
@@ -837,7 +840,7 @@ every theme and checks the markup reaches the page; whether it *looks* right is 
 
 ### Forms
 
-An author makes a form once, in the admin's **Forms**, and embeds it in any post or page (a
+New in the release after 0.13.0. A form is made once and embedded in any post or page (a
 layout cell included). Core renders it inside `body`, so a theme needs no change for forms to
 work; it only styles them. The markup, with `<key>` the embed's own id prefix (so one form shown
 twice on a page stays valid HTML):
@@ -884,7 +887,8 @@ and the visitor gets `form.html` back. With it the form is sent in place: errors
 slots and the first wrong field gets the focus, other answers go in the status line, and on
 success the fields are hidden (the form gets `fp-form--sent`) and the message shows in the
 status line, unless the form redirects. It only decorates core's markup, so the same CSS
-applies either way.
+applies either way. Core sends no `Content-Security-Policy`; if your proxy adds one, the script
+needs `'self'` in `script-src` and `connect-src`, and the form in `form-action`.
 
 **Styling.** Core asserts nothing about your form CSS. The example theme styles the classes
 above with the custom properties the [islands](islands.md) read (`--fp-accent`, `--fp-border`,

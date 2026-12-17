@@ -132,8 +132,20 @@ impl Serving {
 
     /// A form's result page, answering a post to `path`: the live theme's `form.html`, the
     /// fallback's if the live one has a template fault, and core's own result page when the
-    /// theme ships none or neither renders.
+    /// theme ships none or neither renders; with the site's analytics snippet in its head, as
+    /// every public page has ([`crate::analytics`]).
     pub async fn render_form_result(
+        &self,
+        chrome: &Chrome<'_>,
+        path: &str,
+        result: &FormResult,
+    ) -> String {
+        let html = self.themed_form_result(chrome, path, result).await;
+        with_analytics(html, chrome.settings.analytics.as_ref())
+    }
+
+    /// [`render_form_result`](Self::render_form_result) before the analytics snippet is added.
+    async fn themed_form_result(
         &self,
         chrome: &Chrome<'_>,
         path: &str,

@@ -54,7 +54,8 @@ impl FormResultStatus {
 #[derive(Debug, Clone, PartialEq)]
 pub struct FormResult {
     pub status: FormResultStatus,
-    /// The message to show (plain text).
+    /// The message to show (plain text, as stored: the page curls it, like the form's title,
+    /// when the site's typography setting does).
     pub message: String,
     /// On [`FormResultStatus::Invalid`], the form rendered again with the visitor's values and
     /// the errors (`ferropress_render::render_form` with key `"r"`); empty otherwise. It is
@@ -71,16 +72,16 @@ pub struct FormResult {
 #[derive(Serialize)]
 struct FormResultCtx<'a> {
     status: &'static str,
-    message: &'a str,
+    message: String,
     form_html: &'a str,
     back_url: &'a str,
-    form: FormCtx<'a>,
+    form: FormCtx,
 }
 
 /// `form_result.form`.
 #[derive(Serialize)]
-struct FormCtx<'a> {
-    title: &'a str,
+struct FormCtx {
+    title: String,
 }
 
 /// The context `form.html` is rendered with: the shared chrome fields every template reads,
@@ -101,10 +102,12 @@ struct FormPageCtx<'a> {
 }
 
 impl<'a> FormResultCtx<'a> {
-    fn of(result: &'a FormResult) -> Self {
+    /// `result` as a template reads it: its message and the form's title shown as `typography`
+    /// says, from the live setting, as every page's title is.
+    fn of(result: &'a FormResult, typography: Typography) -> Self {
         FormResultCtx {
             status: result.status.as_str(),
-            message: &result.message,
+            message: typography.text(&result.message),
             // Only an invalid result shows the form again, whatever the caller passed.
             form_html: if result.status == FormResultStatus::Invalid {
                 result.form_html.as_str()
@@ -115,7 +118,7 @@ impl<'a> FormResultCtx<'a> {
             // goes back to the front page, whoever built the result.
             back_url: ferropress_core::forms::safe_from_path(&result.back_url).unwrap_or("/"),
             form: FormCtx {
-                title: &result.form_title,
+                title: typography.text(&result.form_title),
             },
         }
     }
@@ -152,8 +155,9 @@ pub(crate) async fn render_theme_form_result(
     let mut site = SiteCtx::from(chrome.settings);
     // A result page answers one visitor's post: never a page to index.
     site.noindex = true;
+    let form_result = FormResultCtx::of(result, typography(chrome.settings));
     let ctx = FormPageCtx {
-        page_title: page_title(&result.form_title, chrome.settings),
+        page_title: page_title(&form_result.form.title, chrome.settings),
         page_description: None,
         canonical: None,
         site,
@@ -162,8 +166,8 @@ pub(crate) async fn render_theme_form_result(
         nav: chrome.menus.compose(chrome.index, chrome.taxonomies, None),
         features: chrome.features,
         widgets: chrome.widget_areas(),
-        title: &result.form_title,
-        form_result: FormResultCtx::of(result),
+        title: &form_result.form.title.clone(),
+        form_result,
     };
     Some(theme.render_async(FORM_RESULT_TEMPLATE, &ctx).await)
 }
@@ -194,7 +198,7 @@ pub(super) fn doc_probe(
         features: Features { search: true },
         widgets,
         title: "Contact",
-        form_result: FormResultCtx::of(&result),
+        form_result: FormResultCtx::of(&result, Typography::AsTyped),
     })
     .expect("serializes")
 }
@@ -203,10 +207,10 @@ pub(super) fn doc_probe(
 /// form's title, the message, the form again on an invalid result (styled just enough to
 /// use), and a link back. Every text is escaped; the form's HTML is the renderer's own.
 pub(crate) fn form_result_fallback(settings: &SiteSettings, result: &FormResult) -> String {
-    let ctx = FormResultCtx::of(result);
+    let ctx = FormResultCtx::of(result, typography(settings));
     let site = escape_html(settings.title_or_default());
-    let title = escape_html(ctx.form.title);
-    let message = escape_html(ctx.message);
+    let title = escape_html(&ctx.form.title);
+    let message = escape_html(&ctx.message);
     let back = escape_html(ctx.back_url);
     let form = ctx.form_html;
     format!(

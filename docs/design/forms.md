@@ -1,7 +1,7 @@
 # Forms: generic form blocks, safe intake, pluggable actions
 
 Status: **design, decided** (2026-12-14; Joe accepted D1–D7 as recommended on 2026-12-15).
-Nothing here is built yet. Issue:
+Being built slice by slice (section 7). Issue:
 joeleaver/ferropress#208.
 
 Owner direction (2026-12-14): forms are **generic**. Core knows nothing about newsletters,
