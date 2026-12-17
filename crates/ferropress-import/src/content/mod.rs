@@ -6,7 +6,8 @@
 //! newlines line breaks) and shortcode expansion ([`shortcodes`]).
 //!
 //! A classic body built with the Divi Builder (`[et_pb_section]` shortcodes) is read
-//! as the builder's sections, rows, columns and modules ([`divi`]).
+//! as the builder's sections, rows, columns and modules ([`divi`]), and so is one that
+//! still holds markers of the block editor it was first written in ([`divi::page`]).
 //!
 //! Both end in the same HTML → blocks walker ([`html`]), so a block that is only
 //! its saved HTML (a list, a quote, a plugin's block) and a classic post convert
@@ -126,6 +127,9 @@ pub struct Converted {
     pub external_images: Vec<String>,
     /// Whether the body was (or held) Divi Builder content.
     pub divi: bool,
+    /// Whether it was a Divi page with block markers left in it, which a converter before
+    /// version 12 read as blocks.
+    pub divi_markers: bool,
     /// Whether a media-and-text block became a layout.
     pub media_text: bool,
 }
@@ -233,6 +237,7 @@ impl<'c, 'a> Converter<'c, 'a> {
         self.text_look_report();
         Converted {
             divi: self.divi.seen,
+            divi_markers: self.divi.markers_misread,
             media_text: self.media_text,
             tree: BlockTree::from_blocks(blocks),
             issues: self.issues,
@@ -247,12 +252,13 @@ impl<'c, 'a> Converter<'c, 'a> {
 
     /// A body in either format.
     fn body(&mut self, content: &str) -> Vec<Block> {
-        if gutenberg::has_blocks(content) {
-            let blocks = gutenberg::parse(content);
+        if self.builder_shortcodes
+            && let Some(page) = divi::page(content)
+        {
+            self.divi_page(&page)
+        } else if gutenberg::has_blocks(content) {
             let mut out = Vec::new();
-            for block in &blocks {
-                self.map_block(block, &mut out);
-            }
+            self.blocks_into(content, &mut out);
             out
         } else {
             self.classic(content)

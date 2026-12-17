@@ -31,6 +31,16 @@ pub(crate) struct DatePeriod {
 }
 
 impl DatePeriod {
+    /// The calendar month `date` falls in, or `None` when no date path can name it (a year
+    /// outside 0001–9999).
+    pub(crate) fn month_of(date: time::Date) -> Option<Self> {
+        (1..=9999).contains(&date.year()).then(|| DatePeriod {
+            year: date.year(),
+            month: Some(u8::from(date.month())),
+            day: None,
+        })
+    }
+
     /// Parse a trimmed path key as a date period: exactly `yyyy`, `yyyy/mm` or `yyyy/mm/dd`,
     /// zero-padded (`2024/3` is not one — every period has one canonical spelling), year
     /// 0001–9999, and a real date. `None` for anything else.
@@ -83,7 +93,7 @@ impl DatePeriod {
     }
 
     /// The heading: `2024`, `March 2024`, or the day in the site's date format.
-    fn display_name(&self, settings: &SiteSettings) -> String {
+    pub(crate) fn display_name(&self, settings: &SiteSettings) -> String {
         let Some(month) = self.month.and_then(|m| time::Month::try_from(m).ok()) else {
             return self.year.to_string();
         };

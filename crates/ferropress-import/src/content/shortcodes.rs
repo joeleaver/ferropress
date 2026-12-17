@@ -35,7 +35,7 @@ use super::font_size::worn::Text;
 use super::html::{Flow, Mode};
 use super::markup::Markup;
 use super::parse::plain_text;
-use super::{Converter, block, embeds};
+use super::{Converter, block, embeds, gutenberg};
 use crate::report::{Issue, Level};
 
 /// The placeholder element's name.
@@ -43,6 +43,10 @@ pub(crate) const SHORTCODE_TAG: &str = "fp-shortcode";
 
 /// The attribute of a placeholder whose shortcode has words of its own.
 pub(crate) const HAS_WORDS: &str = "data-words";
+
+/// The name of the placeholder that stands for a self-closing block's marker
+/// ([`Converter::block_in_text`]), one no shortcode can have.
+const BLOCK_MARKER: &str = "<!-- wp:";
 
 /// Shortcodes the importer turns into blocks.
 const KNOWN: [&str; 9] = [
@@ -222,6 +226,16 @@ pub(crate) fn whole_shortcode<'s>(
     Some((tag, end))
 }
 
+/// Put the placeholder of `code` into the HTML.
+fn placeholder(code: Shortcode, out: &mut String, codes: &mut Vec<Shortcode>) {
+    let index = codes.len();
+    let words = if code.has_words() { HAS_WORDS } else { "" };
+    codes.push(code);
+    out.push_str(&format!(
+        "<{SHORTCODE_TAG} data-i=\"{index}\" {words}></{SHORTCODE_TAG}>"
+    ));
+}
+
 impl Converter<'_, '_> {
     /// Replace the shortcodes in `content` with placeholders (or with their
     /// content, or nothing); returns the HTML and the shortcodes by placeholder
@@ -244,7 +258,20 @@ impl Converter<'_, '_> {
         while let Some(rel) = s[i..].find(['[', '<']) {
             let start = i + rel;
             out.push_str(&s[i..start]);
-            i = if s[start..].starts_with('<') {
+            i = if self.divi.blocks_in_text
+                && s[start..].starts_with("<!--")
+                && let Some(end) = gutenberg::void_block(s, start)
+            {
+                let code = Shortcode {
+                    name: BLOCK_MARKER.to_owned(),
+                    attrs: Vec::new(),
+                    positional: Vec::new(),
+                    content: None,
+                    raw: s[start..end].to_owned(),
+                };
+                placeholder(code, &mut out, codes);
+                end
+            } else if s[start..].starts_with('<') {
                 // Markup is copied as written (see [`super::markup`] for what
                 // that covers).
                 let end = markup.skip(s, start);
@@ -307,7 +334,6 @@ impl Converter<'_, '_> {
         }
         if KNOWN.contains(&name.as_str()) {
             let (attrs, positional) = parse_attrs(tag.attr_text);
-            let index = codes.len();
             let code = Shortcode {
                 name,
                 attrs,
@@ -315,11 +341,7 @@ impl Converter<'_, '_> {
                 content,
                 raw: raw.to_owned(),
             };
-            let words = if code.has_words() { HAS_WORDS } else { "" };
-            codes.push(code);
-            out.push_str(&format!(
-                "<{SHORTCODE_TAG} data-i=\"{index}\" {words}></{SHORTCODE_TAG}>"
-            ));
+            placeholder(code, out, codes);
             return end;
         }
         let clear = tag.self_closing || content.is_some() || tag.attr_text.contains('=');
@@ -375,6 +397,7 @@ impl Converter<'_, '_> {
             return;
         };
         match code.name.as_str() {
+            BLOCK_MARKER => self.block_in_text(&code.raw, &mut f.out),
             "caption" | "wp_caption" => self.caption_shortcode(&code, f),
             "gallery" => self.gallery_shortcode(&code, f),
             "embed" => {

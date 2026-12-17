@@ -60,7 +60,7 @@ async fn widget_crud_roundtrip_and_composite_get_shape() {
     let widgets = dto["widgets"].as_array().unwrap();
     assert_eq!(widgets.len(), 1);
     assert_eq!(widgets[0]["id"].as_u64().unwrap(), id);
-    assert_eq!(dto["kinds"].as_array().unwrap().len(), 12, "{dto}");
+    assert_eq!(dto["kinds"].as_array().unwrap().len(), 13, "{dto}");
 
     let areas = dto["areas"].as_array().unwrap();
     let inactive = areas.iter().find(|a| a["key"] == "_inactive").unwrap();

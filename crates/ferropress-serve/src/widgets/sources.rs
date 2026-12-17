@@ -35,11 +35,12 @@ pub(crate) const MAX_LIST_ITEMS: usize = 20;
 pub(crate) struct Needs {
     /// The newest published posts ([`Sources::recent_posts`]).
     pub(crate) recent_posts: bool,
-    /// The site settings (date format and time zone for a post's date).
+    /// The site settings (date format and time zone for a post's date; whether date archives
+    /// are on).
     pub(crate) settings: bool,
     /// The newest approved comments on published content ([`Sources::comments`]).
     pub(crate) comments: bool,
-    /// The published-content index (page list, comment and menu targets).
+    /// The published-content index (page list, comment and menu targets, publish dates).
     pub(crate) content: bool,
     /// Taxonomies, their terms, and each term's published-post count.
     pub(crate) terms: bool,
@@ -66,6 +67,11 @@ impl Needs {
     };
     pub(crate) const RECENT_COMMENTS: Needs = Needs {
         comments: true,
+        content: true,
+        ..Needs::NONE
+    };
+    pub(crate) const ARCHIVES: Needs = Needs {
+        settings: true,
         content: true,
         ..Needs::NONE
     };

@@ -30,6 +30,12 @@ fn ResultItem(url: String, title: String, excerpt: String) -> NodeHandle {
     // (Rule 4); `url`/`title` are one-shot outside any conditional. `url` is the
     // server-encoded permalink, never a path built here from the slug.
     let excerpt = Signal::new(excerpt);
+    // A post with a blank title still needs link text to see, click and announce.
+    let title = if title.trim().is_empty() {
+        "(no title)".to_owned()
+    } else {
+        title
+    };
     rsx! {
         li { class: "fp-result",
             a { href: url, {title} }

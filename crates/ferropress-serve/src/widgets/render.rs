@@ -12,13 +12,13 @@
 //! as an empty box (an image whose media was deleted, a menu that no longer exists, a list
 //! with no entries yet).
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use ferropress_core::{encode_path, sanitize_href, sanitize_widget_html};
 use serde_json::{Map, Value as JsonValue};
 
 use super::sources::{MAX_LIST_ITEMS, Sources};
-use crate::content::escape_html;
+use crate::content::{DatePeriod, escape_html, title_or_placeholder};
 use crate::content_index::ContentEntry;
 use crate::datefmt;
 use crate::menus::{MenuItemCtx, compose_forest};
@@ -179,7 +179,7 @@ pub(crate) fn recent_posts(config: &WidgetConfig, sources: &Sources) -> Option<S
             format!(
                 r#"<li><a href="{}">{}</a>{date}</li>"#,
                 site_href(&post.href),
-                escape_html(&post.title)
+                escape_html(title_or_placeholder(&post.title))
             )
         })
         .collect();
@@ -197,11 +197,58 @@ pub(crate) fn recent_comments(config: &WidgetConfig, sources: &Sources) -> Optio
                 r##"<li><span class="fp-widget-comment__author">{}</span> on <a href="{}#fp-comments">{}</a></li>"##,
                 escape_html(&c.author),
                 site_href(&c.target_href),
-                escape_html(&c.target_title)
+                escape_html(title_or_placeholder(&c.target_title))
             )
         })
         .collect();
     (!items.is_empty()).then(|| wrap("ul", "recent_comments", "fp-widget-list", &items))
+}
+
+/// Every month whose archive lists a published post, newest first. Months are the site
+/// timezone's, as the archives' are ([`datefmt::local_date`]). A month is left out when its
+/// address is not its archive: a published page at `2024/03` wins over the archive there.
+/// With date archives off (`reading.date_archives`) there is nothing to link to, so nothing
+/// shows.
+pub(crate) fn archives(config: &WidgetConfig, sources: &Sources) -> Option<String> {
+    let settings = &sources.settings;
+    if !settings.date_archives {
+        return None;
+    }
+    let show_counts = cfg_bool(config, "show_counts");
+    let mut months: BTreeMap<(i32, Option<u8>), (DatePeriod, usize)> = BTreeMap::new();
+    for at in sources.index.post_publish_dates() {
+        if let Some(month) = DatePeriod::month_of(datefmt::local_date(at, &settings.timezone)) {
+            let (_, count) = months
+                .entry((month.year, month.month))
+                .or_insert((month, 0));
+            *count += 1;
+        }
+    }
+    let pages: HashSet<&str> = sources.index.pages().map(|p| p.href.as_str()).collect();
+    let items: String = months
+        .values()
+        .rev()
+        .map(|(month, count)| (format!("/{}", month.path()), month, *count))
+        .filter(|(href, ..)| !pages.contains(href.as_str()))
+        .map(|(href, month, count)| {
+            format!(
+                r#"<li><a href="{}">{}</a>{}</li>"#,
+                site_href(&href),
+                escape_html(&month.display_name(settings)),
+                count_suffix(show_counts, count)
+            )
+        })
+        .collect();
+    (!items.is_empty()).then(|| wrap("ul", "archives", "fp-widget-list", &items))
+}
+
+/// The published-post count after a list item's link, when the widget shows counts.
+fn count_suffix(show: bool, count: usize) -> String {
+    if show {
+        format!(r#" <span class="fp-widget-count">({count})</span>"#)
+    } else {
+        String::new()
+    }
 }
 
 /// Every category with at least one published post, in the taxonomy's pinned name order.
@@ -226,22 +273,19 @@ pub(crate) fn categories(config: &WidgetConfig, sources: &Sources) -> Option<Str
     let items: String = links
         .into_iter()
         .map(|(name, href, count)| {
-            let count = if show_counts {
-                format!(r#" <span class="fp-widget-count">({count})</span>"#)
-            } else {
-                String::new()
-            };
             format!(
-                r#"<li><a href="{}">{}</a>{count}</li>"#,
+                r#"<li><a href="{}">{}</a>{}</li>"#,
                 site_href(&href),
-                escape_html(name)
+                escape_html(name),
+                count_suffix(show_counts, count)
             )
         })
         .collect();
     (!items.is_empty()).then(|| wrap("ul", "categories", "fp-widget-list", &items))
 }
 
-/// The `max_tags` most-used tags, shown alphabetically, each sized by its use count.
+/// The `max_tags` most-used tags, shown alphabetically, each sized by its use count between
+/// [`CLOUD_MIN_EM`] and [`CLOUD_MAX_EM`]; when every tag has the same count, all are the smallest.
 pub(crate) fn tag_cloud(config: &WidgetConfig, sources: &Sources) -> Option<String> {
     let max_tags = cfg_count(config, "max_tags", 45, 5, 100);
     let mut tags: Vec<(&str, String, usize)> = term_links(sources, TAG_TAXONOMY).collect();
@@ -256,10 +300,11 @@ pub(crate) fn tag_cloud(config: &WidgetConfig, sources: &Sources) -> Option<Stri
     let items: String = tags
         .iter()
         .map(|(name, href, count)| {
+            // Equal counts all take the smallest size, as WordPress sizes them.
             let scale = if hi > lo {
                 (*count - lo) as f64 / (hi - lo) as f64
             } else {
-                0.5
+                0.0
             };
             let em = CLOUD_MIN_EM + scale * (CLOUD_MAX_EM - CLOUD_MIN_EM);
             let noun = if *count == 1 { "post" } else { "posts" };

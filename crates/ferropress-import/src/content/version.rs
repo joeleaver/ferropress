@@ -63,11 +63,21 @@ use super::Converted;
 ///   `has-<name>-font-size` class) is kept when the active theme declares a size of that
 ///   name, where version 10 dropped every size without a word (see [`FONT_SIZE_LOST`]).
 ///   A size that can't be kept is reported, as `font_size_dropped`.
-/// - **12**: the colours and fonts set on text (a text or background colour, a font,
-///   `<font size>`) are reported, once per body, as `style_dropped`, where version 11
+/// - **12**: a Divi page with block markers left in it (`super::divi::page`) is read as Divi
+///   content, where version 11 read the markers as blocks and lost the sections around them
+///   (see [`DIVI_PAGE_MISREAD`]).
+/// - **13**: the colours and fonts set on text (a text or background colour, a font,
+///   `<font size>`) are reported, once per body, as `style_dropped`, where version 12
 ///   dropped them without a word. Nothing more is carried over, so an entry is not
 ///   converted again for it.
-pub const CONVERTER_VERSION: u64 = 12;
+pub const CONVERTER_VERSION: u64 = 13;
+
+/// What a converter before version 12 lost of a Divi page with block markers left in it: its
+/// rows, columns and modules. It reported `shortcode_dropped` for some of them, which this
+/// converter still reports for another plugin's shortcode in the same body, so that code
+/// can't tell; [`earlier_codes`] assumes this one for a body this converter takes such
+/// markers out of, so a re-run converts that entry again.
+pub const DIVI_PAGE_MISREAD: &str = "divi_page_misread";
 
 /// What a converter before version 9 lost when it dropped a text link's new window. It
 /// never reported it; [`earlier_codes`] assumes it for a body this converter keeps such a
@@ -139,6 +149,8 @@ pub struct Summary {
     pub holds_style: bool,
     /// Divi Builder content, read as the builder's layout.
     pub holds_divi: bool,
+    /// Divi content with block markers left in it, taken out.
+    pub holds_divi_markers: bool,
     /// A link in text that opens a new window.
     pub holds_window_link: bool,
     /// A media-and-text block, made a layout.
@@ -166,6 +178,7 @@ impl Summary {
             }),
             holds_style: holds_styled(&converted.tree.blocks),
             holds_divi: converted.divi,
+            holds_divi_markers: converted.divi_markers,
             holds_window_link: holds(&converted.tree.blocks, &|k| {
                 text_runs(k).iter().any(|r| r.new_window)
             }),
@@ -194,9 +207,10 @@ impl Summary {
 /// it never reported (a re-run reads those as reported, beside a record's own codes:
 /// [`BUTTON_FLATTENED`], [`TEXT_ALIGN_DROPPED`], [`STYLE_LOST`], [`DIVI_FLATTENED`],
 /// [`LINK_WINDOW_DROPPED`], [`MEDIA_TEXT_FLATTENED`], [`LAYOUT_WIDTH_DROPPED`],
-/// [`FONT_SIZE_LOST`]). `stored` is the tree that conversion wrote, when it is still as
-/// written (the record's stamp matches): it tells a version-0 record made by 0.9.0 (already holding layouts) from one
-/// made by an older converter. `None` predicts the most an older converter can have lost.
+/// [`FONT_SIZE_LOST`], [`DIVI_PAGE_MISREAD`]). `stored` is the tree that conversion wrote,
+/// when it is still as written (the record's stamp matches): it tells a version-0 record
+/// made by 0.9.0 (already holding layouts) from one made by an older converter. `None`
+/// predicts the most an older converter can have lost.
 pub fn earlier_codes(
     version: u64,
     now: &Summary,
@@ -230,6 +244,9 @@ pub fn earlier_codes(
     }
     if version < 11 && now.holds_font_size {
         codes.insert(FONT_SIZE_LOST);
+    }
+    if version < 12 && now.holds_divi_markers {
+        codes.insert(DIVI_PAGE_MISREAD);
     }
     codes
 }

@@ -401,3 +401,34 @@ fn ghosts_behind_markers_and_captions_are_bounded_and_linear() {
         assert!(text.contains("tail"), "{}", &html[..40]);
     }
 }
+
+#[test]
+fn divi_pages_with_markers_are_linear() {
+    let fx = Fixture::new();
+    let p = "<!-- wp:paragraph -->";
+    let end = "<!-- /wp:paragraph -->";
+    let a = "[et_pb_section][et_pb_text]a[/et_pb_text][/et_pb_section]";
+    let n = 20_000;
+    for body in [
+        // Markers inside one section, and sections each with a marker.
+        format!(
+            "[et_pb_section]{}[/et_pb_section]",
+            format!("{p}x{end}{p}").repeat(n)
+        ),
+        format!("[et_pb_section]{p}x").repeat(n),
+        // Openers before every section, all of them looked back over.
+        format!("{}{}", p.repeat(n), a.repeat(n)),
+        format!("{p}{p}<p>x</p>{a}").repeat(n),
+        // Mentions in blocks, each a section's tag the next one could take.
+        format!("{p}<p>[et_pb_section]</p>{end}{a}").repeat(n),
+        format!("{p}<p>[/et_pb_section]</p>{end}[et_pb_section]").repeat(n),
+        // A chain of markers each closed in the next section.
+        format!("{p}<p>[et_pb_section]a{end}b[/et_pb_section]").repeat(n),
+        // Comments that never end, and self-closing blocks in every module.
+        format!("{a}{}", "<!-- wp:x".repeat(n)),
+        "[et_pb_section][et_pb_text]<!-- wp:spacer /-->[/et_pb_text][/et_pb_section]".repeat(n / 4),
+    ] {
+        let out = timed(&fx, &body);
+        assert!(out.divi, "{}", &body[..60]);
+    }
+}
