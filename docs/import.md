@@ -179,7 +179,9 @@ dropped: an entry they made whose body now holds such a link counts as having re
 `link_window_dropped`. Converter 10 makes a [layout](#columns-rows-and-spacers) of a
 media-and-text block and keeps a layout's wide or full width, where converter 9 and older
 flattened the one and dropped the other: an entry they made whose body holds one counts as
-having reported `media_text_flattened` or `layout_width_dropped`. For a version-0
+having reported `media_text_flattened` or `layout_width_dropped`. Converter 11 keeps the
+[font size](#font-sizes) of a paragraph or heading, which converter 10 and older dropped: an
+entry they made whose body now holds one counts as having reported `font_size_lost`. For a version-0
 record, which kept no codes, what it reported is worked out from what each version
 changed: a body that now holds a layout or a spacer was flattened
 (`layout_flattened`), unless its stored body already holds one (it was imported by
@@ -755,6 +757,26 @@ conversion reported `style_dropped` and this one reports none (the theme now dec
 style it needs). One that still drops some look, such as a button's colours, is converted
 again only with `--reconvert`.
 
+### Font sizes
+
+A paragraph's or heading's font size is kept when the site's **active theme** declares a size of
+the same name ([Font sizes](themes.md#font-sizes)). Only the name is stored; the theme draws it.
+
+- The name is read from the block's `fontSize` attribute, or from the `has-<name>-font-size`
+  class. Case and hyphens don't count, since WordPress writes `2xl` as `has-2-xl-font-size`.
+- A size on a list, or on a container (a `<div>`) in classic markup, is taken by the paragraphs and
+  list items in it, as a browser would. A heading takes only a size set on itself.
+- **A name the theme doesn't declare** is dropped and reported (`font_size_dropped`). To keep it,
+  declare the size in the theme and run the import again: an entry whose report now has less in
+  it is converted again.
+- **A custom size** (`22px`, typed in the block editor or inline in classic markup) is dropped and
+  reported too. It is not matched to the nearest declared size: a theme declares names, and
+  their lengths are in its CSS ([why](design/font-sizes.md)).
+- **A size on anything else** (a quote, a button, a group or column block, a few words in a
+  paragraph) is reported the same way, since only a paragraph or a heading has one.
+
+Each size is reported once per body for each reason, with where it was first found.
+
 ### Text alignment
 
 A paragraph's or heading's alignment (left, center, right, justify) is kept, from wherever
@@ -851,6 +873,8 @@ could not be imported).
 | `button_unlinked` | Warning | a button with no usable link (none, or an unsafe one) → its label as a paragraph |
 | `style_dropped` | Note | a button's own colours, gradient, border or width → dropped, the button kept and drawn by the theme; a block's style or boxed look that maps to no style the active theme declares ([Block styles](#block-styles)) → dropped, the block kept |
 | `style_lost` | Note | never reported by this converter: what converter 6 and older did with a look the active theme now has a style for (dropped it), named so a re-run converts those entries again ([Re-running after an upgrade](#re-running-after-an-upgrade)) |
+| `font_size_dropped` | Note | a font size the active theme doesn't declare, a custom one (`22px`), or one set on something other than a paragraph or heading ([Font sizes](#font-sizes)) → dropped, the text kept at the theme's size; reported once per body for each size and reason |
+| `font_size_lost` | Note | never reported by this converter: what converter 10 and older did with a font size the active theme declares (dropped it), named so a re-run converts those entries again ([Re-running after an upgrade](#re-running-after-an-upgrade)) |
 | `button_flattened` | Note | never reported by this converter: what converter 4 and older did with a button (its link in a paragraph), named so a re-run converts those entries again ([Re-running after an upgrade](#re-running-after-an-upgrade)) |
 | `text_align_dropped` | Note | never reported by this converter: what converter 5 and older did with a paragraph's or heading's alignment (dropped it), named so a re-run converts those entries again ([Re-running after an upgrade](#re-running-after-an-upgrade)) |
 | `divi_module_dropped` | Warning | a [Divi Builder](#divi-builder) module with no Ferropress counterpart (named in the message) → the modules inside it converted, or else its text kept; its own settings lost |

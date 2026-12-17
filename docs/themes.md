@@ -92,6 +92,7 @@ max = 10
 | `[settings.<key>]` | An option the site owner can set in the admin, read by templates as `theme_settings.<key>`. See [Theme options](#theme-options). |
 | `[listing]` | How listings present their rows. `excerpt_chars` is the length of a row's derived excerpt. See [Listing excerpts](#listing-excerpts). |
 | `[block_styles.<name>]` | A named look an author can give a block, drawn by the theme's CSS. See [Block styles](#block-styles). |
+| `[[font_sizes]]` | A named text size an author can give a paragraph or heading, drawn by the theme's CSS. See [Font sizes](#font-sizes). |
 
 ### Listing excerpts
 
@@ -505,6 +506,7 @@ window is `<a href="…" target="_blank" rel="noopener">`; any other is `<a href
 | Spacer | `<div class="fp-spacer" aria-hidden="true" style="--fp-spacer-height:40px"></div>`: empty space. A spacer's `height` is required, so the `style` is always there for a valid tree. |
 | Button | `<div class="fp-button-wrap fp-button-center"><a class="fp-button" href="/contact">Book a call</a></div>`: a link drawn as a button. `fp-button-*` is one of `left`, `center`, `right`, or absent for the theme's default (the start of the line). A button that opens a new window adds `target="_blank" rel="noopener"` to its `<a>`. Buttons side by side are a layout of `auto` cells, one button each. |
 | Text alignment | `<p class="fp-text-center">`, `<h3 class="fp-text-justify">`: a paragraph or heading the author aligned. `fp-text-*` is one of `left`, `center`, `right`, `justify`; with no class, the theme decides. (`fp-text-*`, not `fp-align-*`, which places images.) |
+| Font size | `<p class="fp-size-large">`, `<h2 class="fp-text-center fp-size-x-large">`: a paragraph or heading the author gave a [font size](#font-sizes) (new in the release after 0.12.0). With no class, the theme decides. |
 | Line break | `<br>` inside a paragraph, heading, quote or caption. |
 | Block style | `<div class="fp-cell fp-style-card">`, `<div class="fp-button-wrap fp-style-outline">`: a layout, cell, image, gallery or button the author gave a [block style](#block-styles). The class is on the block's outermost element. |
 | Embed | `<div class="fp-embed" data-provider="youtube">` holding a link to the embedded page (`<a href rel="noopener">`, its URL as the text). A Kindle Instant Preview card is its frame instead: `<div class="fp-embed fp-embed-frame" data-provider="kindle">` holding an `<iframe width="336" height="550" style="max-width:100%;border:0" sandbox="allow-scripts allow-same-origin allow-popups" loading="lazy" title="Kindle Instant Preview">` of `https://read.amazon.com/kp/card?asin=…`. Any embed whose URL is such a card shows this way, whatever provider it was saved with (`data-provider` is then `kindle`). |
@@ -629,6 +631,58 @@ The [contract check](#checking-a-theme-against-the-contract) runs one step for t
 stylesheets or `<style>` elements, since a style the editor offers and nothing draws does
 nothing. A theme that declares no styles skips the step, so themes written before block styles
 pass unchanged.
+
+### Font sizes
+
+New in the release after 0.12.0. A font size is a named text size, such as `large`, that the
+theme declares and draws. The author picks one for a paragraph or heading in the editor's
+**Size** menu (or over MCP), and the content stores only its name.
+
+Declare the sizes in `theme.toml`, in the order the menu should list them:
+
+```toml
+[[font_sizes]]
+name = "small"
+label = "Small"          # what the editor's Size menu shows; defaults to the name
+
+[[font_sizes]]
+name = "x-large"
+label = "Extra large"
+```
+
+- A name follows the same rules as a block style's: lowercase ASCII letters and digits in runs
+  joined by single hyphens (`x-large`, `2xl`), at most 40 bytes.
+- A theme declares at most 32. A bad name, the same name twice or any other key stops the theme
+  from loading, with an error naming it. There is no key for the length: that is in the CSS.
+
+A paragraph or heading of a size renders with `fp-size-<name>`:
+
+```html
+<p class="fp-size-small">…</p>
+<h2 class="fp-text-center fp-size-x-large">…</h2>
+```
+
+The example theme's rules:
+
+```css
+.body .fp-size-small { font-size: 0.85rem; }
+.body .fp-size-medium { font-size: 1.25rem; }
+.body .fp-size-large { font-size: 1.6rem; line-height: 1.4; }
+.body .fp-size-x-large { font-size: clamp(1.9rem, 5vw, 2.6rem); line-height: 1.2; }
+```
+
+Text keeps its size when the site switches to a theme that doesn't declare it: the class is
+still rendered and draws nothing, and the editor lists it as "large (not in this theme)". The
+editor doesn't change the text's size on screen, since only the theme's CSS knows it. The
+preview does.
+
+An import maps WordPress's sizes by name, so a theme for a migrated site should declare the
+names its content uses, commonly `small`, `medium`, `large` and `x-large`
+([docs/import.md](import.md#font-sizes)).
+
+The [contract check](#checking-a-theme-against-the-contract) runs one step for them,
+`font-sizes`: each declared size needs a rule naming `.fp-size-<name>`. A theme that declares
+none passes, so themes written before font sizes pass unchanged.
 
 ### Responsive images
 
@@ -1083,7 +1137,7 @@ mounted when `features.search` is false, that a listing row's body shown as mark
 escaped, that every page shape renders (every declared [page template](#page-templates)
 included, with a body of several `<h2>` sections), that every literal `asset_url` reference
 resolves, that a [layout](#layouts) and a spacer reach the page and the theme's
-stylesheets use their hooks, and that every declared [block style](#block-styles) has a rule.
+stylesheets use their hooks, and that every declared [block style](#block-styles) and [font size](#font-sizes) has a rule.
 It asserts nothing about your copy, class names or styling.
 
 The values it injects have the same shape as the real context, so a theme may branch or
