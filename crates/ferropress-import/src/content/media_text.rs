@@ -21,12 +21,27 @@ use super::html::{Flow, Mode};
 use super::layout::{Settings, cell, size, vertical_alignment};
 use super::parse::Parsed;
 use super::{Converter, block_with};
+use crate::report::{Issue, Level};
 
 /// The media's share of the row when the block saves none, in percent.
 const MEDIA_WIDTH_DEFAULT: &str = "50%";
 
 impl Converter<'_, '_> {
     pub(super) fn media_text_block(&mut self, b: &GBlock, out: &mut Vec<Block>) {
+        // WordPress draws the featured image when the page is shown, beside whatever
+        // media the block also saved (which is kept). Nothing saved holds it, so it is
+        // said here, whatever becomes of the layout.
+        if shows_featured_image(b) {
+            self.issue(
+                Issue::new(
+                    Level::Warning,
+                    "block_unsupported",
+                    "a media-text block showed the entry's featured image, which is not shown \
+                     there now; its text, and any picture or video of its own, were kept",
+                )
+                .with_detail(b.opener()),
+            );
+        }
         if let Some(why) = self.cannot_lay_out(2, "blocks") {
             return self.flatten(b, &why, out);
         }
@@ -141,12 +156,9 @@ impl Converter<'_, '_> {
             .descendent_elements()
             .find(|e| matches!(e.value().name(), "img" | "video" | "audio" | "iframe"));
         let Some(media) = found else {
-            if b.attrs.get("mediaId").is_some() || b.attrs.get("mediaType").is_some() {
-                self.unsupported(
-                    b,
-                    "its saved HTML holds no picture or video, as when it shows the entry's \
-                     featured image (its text was)",
-                );
+            // A `mediaType` alone says nothing was chosen: the editor leaves one behind.
+            if b.attrs.get("mediaId").is_some() && !shows_featured_image(b) {
+                self.unsupported(b, "its saved HTML holds no picture or video (its text was)");
             }
             return Vec::new();
         };
@@ -177,6 +189,11 @@ impl Converter<'_, '_> {
         };
         self.image(media, hint).into_blocks()
     }
+}
+
+/// Whether WordPress draws the entry's featured image in the block.
+fn shows_featured_image(b: &GBlock) -> bool {
+    b.attrs.get("useFeaturedImage") == Some(&Value::Bool(true))
 }
 
 /// What the classes of a block's saved wrapper say.

@@ -185,23 +185,73 @@ fn an_unsaid_stacking_or_width_is_what_the_saved_classes_say() {
     assert_eq!(settings(&out.tree.blocks[0]), (Some("center"), None, None));
 }
 
-#[test]
-fn a_featured_image_is_named_and_media_chosen_over_one_is_kept() {
-    let body = one("{\"useFeaturedImage\":true,\"mediaType\":\"image\"}");
-    // WordPress can leave the setting on when a picture replaces the featured image.
-    let out = folio(Some(&body), 301);
-    assert_eq!(kinds(&out.tree.blocks[0].children[0].children), ["img"]);
-    assert!(out.issues.is_empty(), "{:#?}", out.issues);
-
+/// `body`'s figure with `media` in it instead of its picture.
+fn with_media(body: &str, media: &str) -> String {
     let (start, end) = (body.find("<img").unwrap(), body.find("</figure>").unwrap());
-    let empty = format!("{}{}", &body[..start], &body[end..]);
-    let out = folio(Some(&empty), 301);
-    let layout = &out.tree.blocks[0];
-    assert!(layout.children[0].children.is_empty());
-    assert_eq!(kinds(&layout.children[1].children), ["p"]);
+    format!("{}{media}{}", &body[..start], &body[end..])
+}
+
+#[test]
+fn a_featured_image_is_always_reported_and_media_chosen_with_one_is_kept() {
+    // The editor can leave the setting on when a picture or video is chosen, and can
+    // leave `mediaType` out: WordPress goes by the setting alone.
+    for attrs in [
+        "{\"useFeaturedImage\":true}",
+        "{\"useFeaturedImage\":true,\"mediaType\":\"image\"}",
+        "{\"useFeaturedImage\":true,\"mediaId\":7,\"mediaType\":\"image\"}",
+    ] {
+        let picture = one(attrs);
+        let video = with_media(
+            &picture,
+            "<video src=\"https://media.example/a.mp4\"></video>",
+        );
+        for (body, media) in [
+            (with_media(&picture, ""), &[][..]),
+            (picture, &["img"][..]),
+            (video, &["p"][..]),
+        ] {
+            let out = folio(Some(&body), 301);
+            let layout = &out.tree.blocks[0];
+            assert_eq!(kinds(&layout.children[0].children), media, "{body}");
+            assert_eq!(kinds(&layout.children[1].children), ["p"], "{body}");
+            let found = messages(&out, "block_unsupported");
+            assert_eq!(found.len(), 1, "{body}: {found:?}");
+            assert!(
+                found[0].contains("the entry's featured image"),
+                "{}",
+                found[0]
+            );
+        }
+    }
+}
+
+#[test]
+fn a_featured_image_is_reported_when_the_layout_is_flattened() {
+    let mut body = one("{\"useFeaturedImage\":true}");
+    for _ in 0..4 {
+        body = format!(
+            "<!-- wp:columns --><div class=\"wp-block-columns\"><!-- wp:column --><div class=\"wp-block-column\">{body}</div><!-- /wp:column --></div><!-- /wp:columns -->"
+        );
+    }
+    let out = folio(Some(&body), 301);
+    assert_eq!(messages(&out, "layout_flattened").len(), 1);
+    assert_eq!(messages(&out, "block_unsupported").len(), 1);
+}
+
+#[test]
+fn chosen_media_its_markup_lacks_is_reported_and_a_media_type_alone_is_not() {
+    let empty = |attrs: &str| with_media(&one(attrs), "");
+    let out = folio(Some(&empty("{\"mediaId\":7,\"mediaType\":\"image\"}")), 301);
     let found = messages(&out, "block_unsupported");
     assert_eq!(found.len(), 1);
-    assert!(found[0].contains("featured image"), "{}", found[0]);
+    assert!(
+        found[0].contains("holds no picture or video"),
+        "{}",
+        found[0]
+    );
+    // What switching the featured image on and off again leaves.
+    let out = folio(Some(&empty("{\"mediaType\":\"image\"}")), 301);
+    assert!(out.issues.is_empty(), "{:#?}", out.issues);
 }
 
 #[test]

@@ -647,7 +647,9 @@ cell holds blocks):
   (`mediaLink`); a video becomes a link to its file (`non_image_media`). What a layout
   can't say is reported, `layout_setting_dropped`: a right-hand picture stacks after its
   text (WordPress stacks it first), one cropped to fill its side (`imageFill`) is shown
-  whole, and its link no longer opens a new window.
+  whole, and its link no longer opens a new window. The entry's featured image in the
+  picture's place (`useFeaturedImage`) is not shown there, and is reported
+  (`block_unsupported`); media the block saved as well is kept.
 - **`core/spacer`** → a spacer of the same height (a number is pixels; no height
   is WordPress's 100px).
 - **Other groups** (the default flow, a vertical stack) and covers keep their content
@@ -804,7 +806,7 @@ could not be imported).
 |---|---|---|
 | `form_found` | Warning | a form: a form plugin's block or shortcode, or a literal `<form>` (see [Forms](#forms)) → not imported, nothing of it left in the body; which plugin made it, its id or title when the source names them, and which form of the body it is (`form 2 of this body`), the source in the report |
 | `block_from_html` | Warning | a plugin or unknown block with saved HTML → converted from that HTML |
-| `block_unsupported` | Warning | a dynamic block (latest posts, archives, a query loop…) or a reusable block missing from the export → nothing; its opening comment is in the report |
+| `block_unsupported` | Warning | a dynamic block (latest posts, archives, a query loop…) or a reusable block missing from the export → nothing; or the featured image a media-and-text block showed, its text kept; its opening comment is in the report |
 | `layout_flattened` | Note | a group that isn't a row, a cover, a row of buttons a layout can't hold, a column outside a columns block, columns, a media-and-text block or a row a layout can't hold (more than 12, nested more than 4 deep), a horizontal spacer outside a row, a definition list, `<details>`, a [Divi](#divi-builder) row a layout can't hold → the content in order, without the layout |
 | `layout_setting_dropped` | Note | a column width, block size, gap or spacer height outside the size grammar (`calc()`, a theme spacing preset) → that setting dropped (the cell takes an equal share, the theme's gap is used; a spacer is removed), the layout kept. A [media-and-text](#columns-rows-and-spacers) block's unusable media width (half the row is used), its picture's crop and its link's new window, and that its right-hand picture stacks after the text |
 | `media_text_flattened`, `layout_width_dropped` | Note | never reported by this converter: what converter 8 and older did with a media-and-text block (its content in order) and with a layout's wide or full width (dropped it), named so a re-run converts those entries again ([Re-running after an upgrade](#re-running-after-an-upgrade)) |
