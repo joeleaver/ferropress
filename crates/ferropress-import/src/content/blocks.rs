@@ -107,9 +107,18 @@ impl Converter<'_, '_> {
             )),
             "core/spacer" => out.extend(self.spacer_block(b)),
             "core/buttons" => self.buttons_block(b, out),
-            "core/columns" => self.columns_block(b, out),
-            "core/media-text" => self.media_text_block(b, out),
-            "core/group" | "core/row" if is_row(b) => self.row_block(b, out),
+            "core/columns" => {
+                self.container_text_look(b);
+                self.columns_block(b, out);
+            }
+            "core/media-text" => {
+                self.container_text_look(b);
+                self.media_text_block(b, out);
+            }
+            "core/group" | "core/row" if is_row(b) => {
+                self.container_text_look(b);
+                self.row_block(b, out);
+            }
             "core/group" if self.styled_group(b, out) => {}
             "core/block" => {
                 let id = b.attr_u64("ref").unwrap_or(0);
@@ -170,8 +179,9 @@ impl Converter<'_, '_> {
     }
 
     /// A container's pieces in order: its own HTML (a cover's background image) and its
-    /// inner blocks.
+    /// inner blocks. Its own text colour and font are lost ([`Self::container_text_look`]).
     pub(super) fn walk_pieces(&mut self, b: &GBlock, out: &mut Vec<Block>) {
+        self.container_text_look(b);
         for piece in &b.inner {
             match piece {
                 Inner::Block(inner) => self.map_block(inner, out),

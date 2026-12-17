@@ -41,6 +41,7 @@ mod shortcodes;
 mod structure;
 mod styles;
 mod text_align;
+mod text_look;
 pub mod version;
 
 #[cfg(test)]
@@ -197,6 +198,10 @@ pub(crate) struct Converter<'c, 'a> {
     pub(crate) media_text: bool,
     /// Which text came to wear its font size.
     sizes: font_size::worn::Sizes,
+    /// The colours and fonts set on text that it lost ([`text_look`]).
+    lost_looks: text_look::LostLooks,
+    /// Whether the walk is in a `core/button` block, whose own colours are reported with it.
+    pub(crate) in_button_block: bool,
 }
 
 impl<'c, 'a> Converter<'c, 'a> {
@@ -217,12 +222,15 @@ impl<'c, 'a> Converter<'c, 'a> {
             lost_links: links::LostAttributes::default(),
             media_text: false,
             sizes: font_size::worn::Sizes::default(),
+            lost_looks: text_look::LostLooks::default(),
+            in_button_block: false,
         }
     }
 
     fn finish(mut self, blocks: Vec<Block>) -> Converted {
         self.divi_report();
         self.link_report();
+        self.text_look_report();
         Converted {
             divi: self.divi.seen,
             media_text: self.media_text,

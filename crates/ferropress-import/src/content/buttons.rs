@@ -173,6 +173,7 @@ impl Converter<'_, '_> {
         f.size = self.block_size(b);
         // The look goes to the first button markup; once taken, it is worn or reported.
         let mut look = Some(b);
+        let outer = std::mem::replace(&mut self.in_button_block, true);
         let read = self.read_html(&html, |conv, doc| {
             for node in doc.root_element().children() {
                 match ElementRef::wrap(node) {
@@ -185,6 +186,7 @@ impl Converter<'_, '_> {
             }
             conv.flush(&mut f);
         });
+        self.in_button_block = outer;
         if let Some(b) = look {
             self.look_not_kept(b, "button");
         }

@@ -482,12 +482,14 @@ impl Converter<'_, '_> {
     }
 
     /// The text of an HTML fragment that is kept as plain text ([`plain_text`]), each size
-    /// set in it reported.
+    /// set in it reported, and each colour and font ([`Self::text_looks`]).
     pub(crate) fn text_of(&mut self, html: &str) -> String {
-        if html.contains("font-size") && bound::within_limit(html) {
+        if html.contains('<') && bound::within_limit(html) {
+            let doc = Html::parse_fragment(html);
             let outer = std::mem::take(&mut self.sizes.scope);
-            self.settle(&Html::parse_fragment(html), self.sizes.log.len());
+            self.settle(&doc, self.sizes.log.len());
             self.sizes.scope = outer;
+            self.text_looks(&doc);
         }
         plain_text(html)
     }

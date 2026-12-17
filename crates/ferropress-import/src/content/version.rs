@@ -63,7 +63,11 @@ use super::Converted;
 ///   `has-<name>-font-size` class) is kept when the active theme declares a size of that
 ///   name, where version 10 dropped every size without a word (see [`FONT_SIZE_LOST`]).
 ///   A size that can't be kept is reported, as `font_size_dropped`.
-pub const CONVERTER_VERSION: u64 = 11;
+/// - **12**: the colours and fonts set on text (a text or background colour, a font,
+///   `<font size>`) are reported, once per body, as `style_dropped`, where version 11
+///   dropped them without a word. Nothing more is carried over, so an entry is not
+///   converted again for it.
+pub const CONVERTER_VERSION: u64 = 12;
 
 /// What a converter before version 9 lost when it dropped a text link's new window. It
 /// never reported it; [`earlier_codes`] assumes it for a body this converter keeps such a
