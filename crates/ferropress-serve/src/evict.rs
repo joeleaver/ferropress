@@ -143,8 +143,8 @@ impl ServeEngine {
 
     /// Evict the WHOLE prerender cache at commit `commit` (one floor over [`CACHE_PREFIX`]):
     /// for a change every baked body depends on, the typography setting (bodies are baked
-    /// with their quotes curled or as typed). Pages rebuild lazily, from the settings the
-    /// loop has just refreshed.
+    /// with their quotes curled or as typed), and for one whose pages can't be found out. Pages
+    /// rebuild lazily, from the settings the loop has just refreshed.
     pub(super) async fn evict_everything(&self, commit: u64) -> CoreResult<()> {
         self.cache
             .evict_prefix(&BlobKey(CACHE_PREFIX.to_owned()), commit)
@@ -168,8 +168,8 @@ impl ServeEngine {
     /// Discovery is a full `Post` + `Page` + `Form` scan: block trees are opaque `Json` with no
     /// store-side "uses plugin X" query, and the content tables are small (already full-scanned
     /// for the galley). A form whose body holds the plugin's blocks adds the pages that embed
-    /// it (from the form usage index), since each bakes the form's body. This runs ONLY on a rare plugin-config change, never on the hot save
-    /// path — the opposite tradeoff to a maintained reverse index (which would tax every save).
+    /// it (from the form usage index), since each bakes the form's body. This runs ONLY on a
+    /// rare plugin-config change, never on the hot save path — the opposite tradeoff to a maintained reverse index (which would tax every save).
     /// One plugin-config form save emits one `Setting` change per changed key, so it can drive
     /// a few scans in a burst; bounded and rare, so no coalescing is warranted.
     ///
@@ -229,9 +229,7 @@ impl ServeEngine {
                     "could not scan for the pages that bake a plugin whose config changed; \
                      evicting every cached page at the change instead",
                 );
-                self.cache
-                    .evict_prefix(&BlobKey(CACHE_PREFIX.to_owned()), commit)
-                    .await
+                self.evict_everything(commit).await
             }
         }
     }
@@ -289,9 +287,7 @@ impl ServeEngine {
                     "could not read the pages that embed a changed form; \
                      evicting every cached page at the change instead",
                 );
-                self.cache
-                    .evict_prefix(&BlobKey(CACHE_PREFIX.to_owned()), commit)
-                    .await
+                self.evict_everything(commit).await
             }
         }
     }
