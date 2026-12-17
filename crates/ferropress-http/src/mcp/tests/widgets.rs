@@ -404,8 +404,13 @@ async fn an_agent_adds_the_archives_widget() {
     let list = archives_list(&body);
     let start = list.find(r#"<a href=""#).expect("a month link") + r#"<a href=""#.len();
     let href = &list[start..start + list[start..].find('"').expect("closing quote")];
+    // The post is dated now, so the month is the clock's: check the shape, `/YYYY/MM`.
+    let parts: Vec<&str> = href.split('/').collect();
     assert!(
-        href.len() == "/2026/12".len() && href.starts_with('/'),
+        matches!(parts.as_slice(), ["", year, month]
+            if year.len() == 4 && month.len() == 2
+                && year.chars().chain(month.chars()).all(|c| c.is_ascii_digit())
+                && ("01"..="12").contains(month)),
         "a month's archive path: {list}"
     );
     site.visit_until(
