@@ -31,6 +31,9 @@ pub struct Page {
     pub published_at: Option<OffsetDateTime>,
     pub deleted_at: Option<OffsetDateTime>,
     pub content_hash: String,
+    /// Whether the entry takes new comments; `false` once an author closes them. Stored as an
+    /// optional `Bool` that reads as open when absent (`crate::comments_open`).
+    pub comments_open: bool,
 
     pub author: Option<ObjectId>,         // -> User
     pub parent: Option<ObjectId>,         // -> Page (hierarchy)

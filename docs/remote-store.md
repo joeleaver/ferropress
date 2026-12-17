@@ -167,7 +167,11 @@ refuses to connect and prints the diff. The module docs of
 - **The release after 0.13.0:** a new back-relation on `Form`,
   `usages: [FormUsage] @inverse(FormUsage.forms)`: the posts, pages and widgets that embed
   a form, read when the form is saved so the pages showing it are rendered again. No row
-  changes.
+  changes. Also a new field on `Post` and on `Page`, `comments_open: Bool`: `false` when
+  an author closed comments on that entry. Rows written before have no value and read as
+  open, so no row changes. An older instance still running during a rolling upgrade
+  ignores the field and keeps accepting comments on closed entries, so upgrade every
+  instance sharing the store before closing comments anywhere.
 
 ## What happens with an older server
 

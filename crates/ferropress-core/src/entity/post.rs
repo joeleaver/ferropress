@@ -37,6 +37,9 @@ pub struct Post {
     pub deleted_at: Option<OffsetDateTime>,
     /// Content hash for static-rebuild cache invalidation.
     pub content_hash: String,
+    /// Whether the entry takes new comments; `false` once an author closes them. Stored as an
+    /// optional `Bool` that reads as open when absent (`crate::comments_open`).
+    pub comments_open: bool,
 
     // --- relations (resolved via the store's link API; ids held here) --------
     // revisions / comments are queried by inverse relation, not stored inline.
