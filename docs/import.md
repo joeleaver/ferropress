@@ -629,7 +629,7 @@ URL) and handles blocks with no HTML.
   the report. A place is an element that sets one for words the page shows: one that repeats
   what is around it, sets a transparent background (the block editor writes
   `rgba(0, 0, 0, 0)` on every inline colour), or whose words all set their own again, is
-  none. A button in a `core/buttons` group has its own colours reported with the button.
+  none. A button in a `core/buttons` group has its own colours reported with the button; a lone `core/button` block, outside a group, is read as its saved HTML, so its colours are reported here as text and background colours. The note lists at most six values of each kind, each cut to 40 characters.
   Font sizes have rules of their own ([Font sizes](#font-sizes)).
 - **Blocks**: paragraph, heading, list (nested lists follow their item, as the
   editor nests them), quote and pullquote (citation as a final `— ` line), code

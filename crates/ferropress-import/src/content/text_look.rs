@@ -28,7 +28,7 @@ use super::Converter;
 use super::buttons::STYLE_DROPPED;
 use super::gutenberg::GBlock;
 use super::html::DROPPED;
-use crate::report::{Issue, Level};
+use crate::report::{Issue, Level, MAX_DETAIL_CHARS};
 
 /// What a place sets for its text.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -63,8 +63,11 @@ type Set = [Option<String>; 4];
 #[derive(Debug, Default)]
 pub(crate) struct LostLooks {
     kinds: [Lost; 4],
-    /// The start tag of each place, in order, once each.
+    /// The start tag of each place, in order, once each, until there are more than the
+    /// report's detail shows.
     tags: Vec<String>,
+    /// The characters [`Self::tags`] fill, with a space between each.
+    tags_len: usize,
 }
 
 #[derive(Debug, Default)]
@@ -81,21 +84,23 @@ struct Open {
     shown: bool,
 }
 
+/// By kind, the element that set the value in effect: its index in the walk's list.
+/// Indices, not values, so a step costs the same however long the values are.
+type Around = [Option<usize>; 4];
+
 impl Converter<'_, '_> {
     /// Count the places in `doc`, a document the conversion read, that set a look its text
     /// loses.
     pub(crate) fn text_looks(&mut self, doc: &Html) {
         let mut open: Vec<Open> = Vec::new();
         // Each step carries, by kind, the value in effect and the place that set it.
-        let mut left: Vec<(NodeRef<Node>, [Option<(String, Option<usize>)>; 4])> =
+        let mut left: Vec<(NodeRef<Node>, Around)> =
             vec![(*doc.root_element(), Default::default())];
         while let Some((node, mut around)) = left.pop() {
             match node.value() {
                 Node::Text(t) if !t.trim().is_empty() => {
-                    for (_, place) in around.iter().flatten() {
-                        if let Some(i) = place {
-                            open[*i].shown = true;
-                        }
+                    for &i in around.iter().flatten() {
+                        open[i].shown = true;
                     }
                 }
                 Node::Element(e) if DROPPED.contains(&e.name()) => {}
@@ -106,26 +111,30 @@ impl Converter<'_, '_> {
                     for (kind, value) in KINDS.into_iter().zip(self.looks_of(el)) {
                         let Some(value) = value else { continue };
                         let now = &mut around[kind.index()];
-                        if now.as_ref().map(|(v, _)| v.as_str()) == Some(value.as_str()) {
+                        if now.is_some_and(|i| open[i].value == value) {
                             continue;
                         }
-                        let place = (!value.is_empty()).then(|| {
-                            open.push(Open {
-                                kind,
-                                value: value.clone(),
-                                tag: opener(el),
-                                shown: false,
-                            });
-                            open.len() - 1
+                        // A value that goes back to the page's default is no place, and
+                        // needs no tag.
+                        let tag = if value.is_empty() {
+                            String::new()
+                        } else {
+                            opener(el)
+                        };
+                        open.push(Open {
+                            kind,
+                            value,
+                            tag,
+                            shown: false,
                         });
-                        *now = Some((value, place));
+                        *now = Some(open.len() - 1);
                     }
-                    left.extend(node.children().rev().map(|c| (c, around.clone())));
+                    left.extend(node.children().rev().map(|c| (c, around)));
                 }
                 _ => {}
             }
         }
-        for place in open.into_iter().filter(|p| p.shown) {
+        for place in open.into_iter().filter(|p| p.shown && !p.value.is_empty()) {
             self.look_lost(place.kind, place.value, place.tag);
         }
     }
@@ -206,8 +215,12 @@ impl Converter<'_, '_> {
         let lost = &mut self.lost_looks.kinds[kind.index()];
         lost.places += 1;
         lost.values.insert(value);
-        if !self.lost_looks.tags.contains(&tag) {
-            self.lost_looks.tags.push(tag);
+        // The detail is cut past what a report shows, so collecting stops there: the
+        // check for a repeat stays short however many places there are.
+        let looks = &mut self.lost_looks;
+        if looks.tags_len <= MAX_DETAIL_CHARS && !looks.tags.contains(&tag) {
+            looks.tags_len += tag.chars().count() + 1;
+            looks.tags.push(tag);
         }
     }
 
@@ -223,7 +236,7 @@ impl Converter<'_, '_> {
                     1 => "1 place".to_owned(),
                     n => format!("{n} places"),
                 };
-                let values = l.values.iter().cloned().collect::<Vec<_>>().join(", ");
+                let values = shown_values(&l.values);
                 format!("{} in {places} ({values})", kind.name())
             })
             .collect();
@@ -240,6 +253,30 @@ impl Converter<'_, '_> {
     }
 }
 
+/// The most values a kind lists in the note, and the most characters of each.
+const VALUES_SHOWN: usize = 6;
+const VALUE_CHARS: usize = 40;
+
+/// `values` as the note lists them: the first [`VALUES_SHOWN`], each cut to
+/// [`VALUE_CHARS`] characters, then how many more there are.
+fn shown_values(values: &BTreeSet<String>) -> String {
+    let mut shown: Vec<String> = values
+        .iter()
+        .take(VALUES_SHOWN)
+        .map(|v| {
+            if v.chars().count() <= VALUE_CHARS {
+                v.clone()
+            } else {
+                v.chars().take(VALUE_CHARS).chain(['…']).collect()
+            }
+        })
+        .collect();
+    if values.len() > VALUES_SHOWN {
+        shown.push(format!("and {} more", values.len() - VALUES_SHOWN));
+    }
+    shown.join(", ")
+}
+
 /// What a WordPress class sets, and the slug it names: `has-vivid-red-color`,
 /// `has-pale-background-color`, `has-serif-font-family`. The classes that only say there is
 /// a colour (`has-text-color`, `has-background`, `has-inline-color`, `has-link-color`) set
@@ -250,16 +287,15 @@ fn class_look(class: &str) -> Option<(Kind, &str)> {
         (Kind::Background, slug)
     } else if let Some(slug) = name.strip_suffix("-font-family") {
         (Kind::Font, slug)
-    } else if let Some(slug) = name.strip_suffix("-color") {
-        if matches!(slug, "text" | "inline" | "link" | "background" | "border")
-            || slug.ends_with("-border")
-        {
-            return None;
-        }
-        (Kind::Color, slug)
     } else {
-        return None;
+        (Kind::Color, name.strip_suffix("-color")?)
     };
+    if kind == Kind::Color
+        && (matches!(slug, "text" | "inline" | "link" | "background" | "border")
+            || slug.ends_with("-border"))
+    {
+        return None;
+    }
     (!slug.is_empty()).then_some((kind, slug))
 }
 

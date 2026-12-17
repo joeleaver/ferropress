@@ -171,3 +171,50 @@ fn a_shortcodes_caption_kept_as_text_is_counted() {
     assert_eq!(found.len(), 1, "{:?}", out.issues);
     assert!(found[0].0.contains("(#0a0)"), "{}", found[0].0);
 }
+
+#[test]
+fn the_note_lists_a_few_values_and_cuts_long_ones() {
+    let mut body = String::from("<p>");
+    for i in 1..=8 {
+        body.push_str(&format!("<span style=\"color:#00000{i}\">a</span> "));
+    }
+    body.push_str(&format!(
+        "<span style=\"font-family:{}\">b</span></p>",
+        "f".repeat(50)
+    ));
+    let out = convert(&body);
+    let found = looks(&out);
+    assert_eq!(found.len(), 1, "{found:?}");
+    let message = found[0].0;
+    assert!(
+        message.contains(
+            "text colour in 8 places (#000001, #000002, #000003, #000004, #000005, #000006, \
+             and 2 more)"
+        ),
+        "{message}"
+    );
+    assert!(
+        message.ends_with(&format!("font in 1 place ({}…)", "f".repeat(40))),
+        "{message}"
+    );
+}
+
+#[test]
+fn many_places_under_one_long_value_are_counted_without_copying_it() {
+    // Each of the 20,000 children once carried its own copy of the 100 KB colour.
+    let body = format!(
+        "<p style=\"color:{}\">{}x</p>",
+        "a".repeat(100_000),
+        "<i>y</i>".repeat(20_000)
+    );
+    let out = convert(&body);
+    let found = looks(&out);
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert!(
+        found[0].0.contains("text colour in 1 place"),
+        "{}",
+        found[0].0
+    );
+    // The detail stops collecting start tags once it is past what a report shows.
+    assert!(found[0].1.chars().count() <= 401);
+}
