@@ -102,8 +102,7 @@ pub(crate) fn page(content: &str) -> Option<Page<'_>> {
         blocks = self::blocks(content, &marks, &tags, &left_over);
     }
     let tangled = tags.iter().any(|t| !t.outside && outside(t, &blocks));
-    let last_tag = tags.last().map_or(0, |t| t.open);
-    let mut page = split(content, &marks, &blocks, &left_over, last_tag);
+    let mut page = split(content, &marks, &blocks, &left_over);
     page.tangled = tangled;
     Some(page)
 }
@@ -114,7 +113,6 @@ fn split<'s>(
     marks: &[Delimiter],
     blocks: &[Range<usize>],
     left_over: &[Range<usize>],
-    last_tag: usize,
 ) -> Page<'s> {
     let mut page = Page {
         parts: Vec::new(),
@@ -128,9 +126,9 @@ fn split<'s>(
         let end = block.as_ref().map_or(content.len(), |b| b.start);
         while let Some(m) = marks.next_if(|m| m.start < end) {
             // Read as a block's, a marker between the builder's tags cut its shortcodes
-            // apart, and an opening one took in what follows it, which matters when a
-            // shortcode does. A closing one between sections always was nothing.
-            page.misread |= within(left_over, m.start) || (!m.closer && m.start < last_tag);
+            // apart, and an opening one took in all that follows it. A closing one between
+            // sections always was nothing.
+            page.misread |= !m.closer || within(left_over, m.start);
             if !m.void {
                 text.push_str(&content[pos..m.start]);
                 pos = m.end;
@@ -486,8 +484,9 @@ mod tests {
         assert!(misread(&format!("{P}{A}")));
         assert!(!misread(&format!("{A}{P}<p>x</p>{END_P}{A}")));
         assert!(!misread(&format!("{A}{END_P}{A}{P}<p>x</p>{END_P}")));
-        // After the last section, an opening marker took in nothing of the builder's.
-        assert!(!misread(&format!("{A}{P}<p>x</p>")));
-        assert!(misread(&format!("{A}{P}<p>x</p>{A}")));
+        // An opening marker took in what follows it, the builder's or blocks.
+        assert!(misread(&format!(
+            "{A}{P}<p>x</p><!-- wp:block {{\"ref\":1}} /-->"
+        )));
     }
 }
