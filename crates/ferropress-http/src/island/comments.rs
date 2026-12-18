@@ -82,7 +82,9 @@ const PARENT_FIELD: &str = "parent";
 /// `true` or `false`.
 pub const COMMENTS_OPEN_HEADER: &str = "fp-comments-open";
 
-/// What [`create`] answers, with a 403, for an entry whose comments are closed.
+/// What [`create`] answers, with a 403, for an entry whose comments are closed. The
+/// comments island matches this text to tell it from other refusals (`ferropress-islands`
+/// `api.rs` mirrors it): change both together.
 pub const COMMENTS_CLOSED_MESSAGE: &str = "comments are closed on this page";
 
 /// The hook fired (as a `filter`) just before a new comment is persisted, so an

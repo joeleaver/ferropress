@@ -82,7 +82,7 @@ fn open_from_header(value: Option<&str>) -> bool {
 /// Why a comment wasn't posted.
 #[derive(Debug, PartialEq)]
 pub enum PostError {
-    /// The entry's comments are closed (a 403): its author closed them after the page loaded.
+    /// The entry's comments are closed: its author closed them after the page loaded.
     Closed,
     /// Anything else: the network, the server, or a refused input.
     Failed(String),
@@ -115,12 +115,32 @@ pub async fn post_comment(body: &NewComment<'_>) -> Result<(), PostError> {
         .send()
         .await
         .map_err(|e| PostError::Failed(e.to_string()))?;
-    match resp.status() {
-        _ if resp.ok() => Ok(()),
-        403 => Err(PostError::Closed),
-        status => Err(PostError::Failed(format!(
-            "comment submit failed: {status}"
-        ))),
+    if resp.ok() {
+        return Ok(());
+    }
+    let status = resp.status();
+    let error = resp.json::<ErrorBody>().await.ok().map(|b| b.error);
+    Err(refusal(status, error.as_deref()))
+}
+
+/// An error answer's body: `{"error": "…"}`.
+#[derive(Deserialize)]
+struct ErrorBody {
+    error: String,
+}
+
+/// What the server says when the entry's comments are closed; mirrors
+/// `ferropress_http::island::comments::COMMENTS_CLOSED_MESSAGE`.
+const COMMENTS_CLOSED_MESSAGE: &str = "comments are closed on this page";
+
+/// Why a submit answered `status` (with `error` from its body) failed. Only the server's
+/// own closed-comments refusal closes the thread: a 403 from something in front of the
+/// site (a proxy, a firewall) is an ordinary failure the visitor can retry.
+fn refusal(status: u16, error: Option<&str>) -> PostError {
+    if status == 403 && error == Some(COMMENTS_CLOSED_MESSAGE) {
+        PostError::Closed
+    } else {
+        PostError::Failed(format!("comment submit failed: {status}"))
     }
 }
 
@@ -151,7 +171,7 @@ pub fn fmt_date(created_at: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::open_from_header;
+    use super::{COMMENTS_CLOSED_MESSAGE, PostError, open_from_header, refusal};
 
     #[test]
     fn only_a_false_header_closes_the_thread() {
@@ -161,5 +181,23 @@ mod tests {
             open_from_header(None),
             "a server from before the header: open"
         );
+    }
+
+    #[test]
+    fn only_the_servers_own_refusal_closes_the_thread() {
+        assert_eq!(
+            refusal(403, Some(COMMENTS_CLOSED_MESSAGE)),
+            PostError::Closed
+        );
+        for (status, error) in [
+            (403, None),
+            (403, Some("forbidden by the firewall")),
+            (500, Some(COMMENTS_CLOSED_MESSAGE)),
+        ] {
+            assert!(
+                matches!(refusal(status, error), PostError::Failed(_)),
+                "{status} {error:?}"
+            );
+        }
     }
 }
