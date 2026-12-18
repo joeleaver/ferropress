@@ -7,7 +7,9 @@
 //! dialect to document: CommonMark with GFM strikethrough, `<u>…</u>` for underline,
 //! and `\` + newline (or `<br>`) for a line break. Embeds and plugin blocks are fenced
 //! code blocks whose language is `fp:embed` / `fp:custom`, holding the block as JSON,
-//! as the editor parks them; keep one as it is and the block is kept.
+//! as the editor parks them; keep one as it is and the block is kept. The read-more break
+//! is a fenced block in the `fp:more` language holding its link text, or nothing for the
+//! theme's words.
 //!
 //! * **In** ([`markdown_to_block_tree`]) is strict. rinch's strict reader refuses
 //!   what it would drop (raw HTML, footnotes, unsafe URLs, …) with the line. Then
@@ -33,6 +35,8 @@ mod code_tests;
 #[cfg(test)]
 mod color_tests;
 mod losses;
+#[cfg(test)]
+mod more_tests;
 #[cfg(test)]
 mod tests;
 mod unkept;

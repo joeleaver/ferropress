@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ferropress admin · read-more card</title>
+<link rel="stylesheet" href="layout.css">
+<link rel="stylesheet" href="editor.css">
+<link rel="stylesheet" href="figure.css">
+<link rel="stylesheet" href="more.css">
+<style>body{background:var(--paper)} .sheet__col{max-width:42rem;margin:0 auto} p.doc{font:1.1rem/1.65 var(--ff-display);color:var(--ink-2)}
+.mock-switch{position:fixed;right:1rem;top:1rem;z-index:100}</style>
+</head>
+<body>
+<button class="btn mock-switch" onclick="const r=document.documentElement;r.dataset.theme=r.dataset.theme==='dark'?'light':'dark'">Light / dark</button>
+<main class="sheet"><div class="sheet__col">
+<p class="doc">It began one night in May, when the last train had already left the valley.</p>
+
+<!-- The break, selected, with its own link text. -->
+<figure class="figcard mrcard" data-selected="true">
+  <div class="mrcard__rule"><span class="mrcard__name">
+    <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M2 5h12M2 11h7M12 9l2 2-2 2"/></svg>
+    Read more</span></div>
+  <p class="mrcard__hint">Listings show the post up to here, then a link to the rest.</p>
+  <div class="figcard__bar">
+    <span>Link text</span>
+    <input type="text" aria-label="Read more link text" placeholder="The theme&#8217;s words (Continue reading)" value="Read the whole story">
+    <span class="figcard__spacer"></span>
+    <button class="figcard__link figcard__link--danger">Remove</button>
+  </div>
+</figure>
+
+<p class="doc">The station master was still awake. He had heard the bells, he said, though no train was due.</p>
+
+<p class="doc">Another post's break: not selected, the theme's words, and text refused.</p>
+
+<figure class="figcard mrcard">
+  <div class="mrcard__rule"><span class="mrcard__name">
+    <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M2 5h12M2 11h7M12 9l2 2-2 2"/></svg>
+    Read more</span></div>
+  <p class="mrcard__hint">Listings show the post up to here, then a link to the rest.</p>
+  <div class="figcard__bar">
+    <span>Link text</span>
+    <input type="text" aria-label="Read more link text" aria-invalid="true" placeholder="The theme&#8217;s words (Continue reading)" value="Keep --> reading">
+    <span class="figcard__spacer"></span>
+    <button class="figcard__link figcard__link--danger">Remove</button>
+  </div>
+  <p class="figcard__error" role="alert">The link text is plain words on one line, without "-->".</p>
+</figure>
+<p class="doc">The end.</p>
+</div></main>
+</body>
+</html>

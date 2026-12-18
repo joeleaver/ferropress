@@ -78,7 +78,16 @@ use super::Converted;
 /// - **15**: the colour words are drawn in is kept, as the active theme's colour of the
 ///   slug's name or as the exact colour (`super::text_color`), where version 14 reported
 ///   it as `style_dropped` with the fonts and backgrounds (see [`TEXT_COLOR_LOST`]).
-pub const CONVERTER_VERSION: u64 = 15;
+/// - **16**: the read-more break (`<!--more-->`, the `core/more` block) is kept, between
+///   two top-level blocks, ending a paragraph it is in (`super::more`), where version 15
+///   removed every one and reported `more_tag`. One that can't be kept (a second, one
+///   inside another block) is reported as `more_dropped` ([`renamed_codes`]).
+pub const CONVERTER_VERSION: u64 = 16;
+
+/// What a converter before version 16 reported for every read-more break, kept or not:
+/// this one reports a break it removes as `more_dropped` ([`renamed_codes`]) and keeps
+/// the first top-level one without a word.
+pub const MORE_TAG: &str = "more_tag";
 
 /// What a converter before version 15 lost when it dropped the colour of words. Version 14
 /// reported it as `style_dropped`, which this converter still reports for a font or a
@@ -184,6 +193,8 @@ pub struct Summary {
     pub holds_repicked_image: bool,
     /// Words in a colour.
     pub holds_text_color: bool,
+    /// A read-more break.
+    pub holds_more: bool,
 }
 
 impl Summary {
@@ -227,6 +238,7 @@ impl Summary {
             holds_text_color: holds(&converted.tree.blocks, &|k| {
                 text_runs(k).iter().any(|r| r.color.is_some())
             }),
+            holds_more: converted.tree.more_at().is_some(),
         }
     }
 }
@@ -237,7 +249,8 @@ impl Summary {
 /// [`BUTTON_FLATTENED`], [`TEXT_ALIGN_DROPPED`], [`STYLE_LOST`], [`DIVI_FLATTENED`],
 /// [`LINK_WINDOW_DROPPED`], [`MEDIA_TEXT_FLATTENED`], [`LAYOUT_WIDTH_DROPPED`],
 /// [`FONT_SIZE_LOST`], [`DIVI_PAGE_MISREAD`], [`IMAGE_ID_OVERRIDDEN`],
-/// [`TEXT_COLOR_LOST`]). `stored` is the tree
+/// [`TEXT_COLOR_LOST`]), and [`MORE_TAG`] for a break this converter keeps, which
+/// converters before 16 reported. `stored` is the tree
 /// that conversion wrote, when it is still as written (the record's stamp matches): it tells
 /// a version-0 record made by 0.9.0 (already holding layouts) from one made by an older
 /// converter. `None` predicts the most an older converter can have lost.
@@ -284,6 +297,9 @@ pub fn earlier_codes(
     if version < 15 && now.holds_text_color {
         codes.insert(TEXT_COLOR_LOST);
     }
+    if version < 16 && now.holds_more {
+        codes.insert(MORE_TAG);
+    }
     codes
 }
 
@@ -293,13 +309,18 @@ pub fn earlier_codes(
 /// reported under [`FORM_CODES_BEFORE_2`]; a body where this converter finds a form
 /// (`form_found`) may lose those codes without carrying anything more over. (Version 2
 /// changed only how forms are converted, so on an unchanged body no other piece can
-/// have stopped reporting one of them.)
+/// have stopped reporting one of them.) Before version 16 every read-more break was
+/// [`MORE_TAG`]; a body where this converter keeps none but removes one (`more_dropped`)
+/// carries nothing more over.
 pub fn renamed_codes(version: u64, now: &Summary) -> BTreeSet<&'static str> {
+    let mut out = BTreeSet::new();
     if version < 2 && now.codes.contains(crate::report::FORM_FOUND) {
-        FORM_CODES_BEFORE_2.into_iter().collect()
-    } else {
-        BTreeSet::new()
+        out.extend(FORM_CODES_BEFORE_2);
     }
+    if version < 16 && !now.holds_more && now.codes.contains(super::more::MORE_DROPPED) {
+        out.insert(MORE_TAG);
+    }
+    out
 }
 
 /// What converter `version` reported, for something in a body this converter (`now`)

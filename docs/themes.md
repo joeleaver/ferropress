@@ -464,6 +464,9 @@ custom menu link (`nav.<location>[].href`) is sent as the author wrote it.
 | `posts[].url` | string | home | The post's URL. |
 | `posts[].excerpt` | string | home | The author's excerpt, else one derived from the body at the theme's length (see [Listing excerpts](#listing-excerpts)). Empty only when both are. |
 | `posts[].body` | HTML | home | Its full rendered body, sanitized; write it with `\| safe`. For showing some rows in full (see [Full posts in a listing](#full-posts-in-a-listing)). |
+| `posts[].lead` | HTML | home | Its body before its read-more break, sanitized like `posts[].body`, every tag closed; empty when it has no break. See [Read more](#read-more). |
+| `posts[].has_more` | bool | home | The post has a read-more break: show `lead` and a "Continue reading" link to `{{ post.url }}#more`. |
+| `posts[].more_text` | string or null | home | The break's own link text, when the author gave one (`<!--more Keep reading-->`); null to use the theme's words. |
 | `posts[].dateline` | string or null | home | Its formatted publish date. |
 | `posts[].author` | string or null | home | Its author's display name. |
 | `posts[].featured_image` | string or null | home | URL of its featured image. |
@@ -529,6 +532,7 @@ window is `<a href="…" target="_blank" rel="noopener">`; any other is `<a href
 | Image | `<figure class="fp-image fp-align-left">` holding the `<img>` (with `width="640"` when the author set one), wrapped in `<a href>` when it links somewhere, then `<figcaption>` when it has a caption. Each part is left out when unset; `fp-align-*` is one of `left`, `right`, `center`, `wide`, `full`, or absent for the theme's default placement. |
 | Gallery | `<figure class="fp-gallery" data-columns="3">` holding its images, each an image figure as above. `data-columns` (1–8) is absent when the author left it to the theme. |
 | Separator | `<hr>` |
+| Read-more break | `<span id="more" class="fp-more"></span>`: nothing to see, only the anchor a listing's "Continue reading" lands on (new in the release after 0.13.0). In a listing's `posts[].body` the id carries the row's prefix (`id="12-more"`), so several rows shown in full don't repeat it. See [Read more](#read-more). |
 | Layout | `<div class="fp-layout" data-stack="narrow">` holding its cells, each a `<div class="fp-cell">` holding the cell's blocks (layouts included). See [Layouts](#layouts) below. |
 | Spacer | `<div class="fp-spacer" aria-hidden="true" style="--fp-spacer-height:40px"></div>`: empty space. A spacer's `height` is required, so the `style` is always there for a valid tree. |
 | Button | `<div class="fp-button-wrap fp-button-center"><a class="fp-button" href="/contact">Book a call</a></div>`: a link drawn as a button. `fp-button-*` is one of `left`, `center`, `right`, or absent for the theme's default (the start of the line). A button that opens a new window adds `target="_blank" rel="noopener"` to its `<a>`. Buttons side by side are a layout of `auto` cells, one button each. |
@@ -994,8 +998,9 @@ Saving a form rebuilds every page that embeds it, as editing a post does.
 ### Full posts in a listing
 
 Every listing row carries both `post.excerpt` and `post.body`, so a theme can show the newest
-posts in full and the rest as excerpts, the way many blogs do. `loop.index` counts from 1 on
-each page, so test `pager` too if only the first page should expand (it is null when the list
+posts in full and the rest as excerpts, the way many blogs do. A post with a read-more break
+also carries the part before it ([Read more](#read-more)), to show in place of the full body.
+`loop.index` counts from 1 on each page, so test `pager` too if only the first page should expand (it is null when the list
 fits on one page). Make the count a [theme option](#theme-options), so the site owner sets it
 rather than the template:
 
@@ -1014,6 +1019,39 @@ listing page is built, and rebuilds every listing that shows a post when the pos
 plugin whose block it uses change), so
 rendering it costs nothing extra per request. Write it with `| safe`; escaped, it would show as
 markup text, and the contract checker fails a theme that does that.
+
+### Read more
+
+An author can mark where a listing should stop showing a post: the editor's **Read more**
+break, WordPress's `<!--more-->`, which an import keeps. A body has at most one, between two
+of its blocks. Each listing row then carries:
+
+- `post.has_more`: whether the post has a break;
+- `post.lead`: its body before the break, the same sanitized HTML as `post.body`, ending at a
+  block's end, so every tag is closed. Empty when `has_more` is false;
+- `post.more_text`: the link text the author gave the break, or null for the theme's own.
+
+The post's own page shows the whole body, and nothing at the break but an anchor,
+`<span id="more" class="fp-more">`, so link "Continue reading" to `{{ post.url }}#more`. A
+break the author put before the first block gives an empty `lead` with `has_more` true: show
+the link alone.
+
+The break is not the excerpt, as in WordPress: `post.excerpt` is still the author's excerpt,
+or the start of the body's text, and the theme chooses which it shows. Where a row would show
+the full body, show the lead instead when there is a break:
+
+```jinja
+{% if post.has_more %}
+  {{ post.lead | safe }}
+  <p><a href="{{ post.url }}#more">{{ post.more_text or "Continue reading" }}</a></p>
+{% else %}
+  {{ post.body | safe }}
+{% endif %}
+```
+
+`has_more` is false for a post without a break, and a theme that ignores these fields shows
+what it showed before. The contract check asks nothing of them. The lead is baked with the
+body (new in the release after 0.13.0), so every listing is rebuilt once after an upgrade.
 
 ### Older and newer posts
 

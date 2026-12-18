@@ -91,4 +91,17 @@ pub(super) const FIGURE_CSS: &str = r#"
 .btcard__link input[aria-invalid="true"] { border-color: var(--minium); background: var(--minium-wash); }
 .btcard__window { display: inline-flex; align-items: center; gap: .35rem; color: var(--ink-2); cursor: pointer; }
 .btcard__window input { accent-color: var(--minium); margin: 0; }
+/* The read-more card (app/figure_card/more.rs): a dashed rule across the sheet with the
+   break's name on it; the link text field and Remove in the figure bar under it. */
+.mrcard__rule { display: flex; align-items: center; gap: .75rem; padding: .55rem 0;
+  color: var(--steel); font: 600 .72rem/1 var(--ff-ui); letter-spacing: .12em; text-transform: uppercase; }
+.mrcard__rule::before, .mrcard__rule::after { content: ""; flex: 1; height: 0; border-top: 2px dashed var(--rule); }
+.mrcard[data-selected="true"] .mrcard__rule::before,
+.mrcard[data-selected="true"] .mrcard__rule::after { border-top-color: var(--minium); }
+.mrcard__name { padding: .3rem .6rem; border-radius: 999px; background: var(--paper-sink); }
+.mrcard__hint { margin: .1rem 0 .35rem; text-align: center; color: var(--steel); font: .78rem/1.35 var(--ff-ui); }
+.mrcard .figcard__bar input { flex: 1 1 14rem; min-width: 0; font: .85rem/1.3 var(--ff-ui); color: var(--ink);
+  background: var(--paper-raise); border: 1px solid var(--rule); border-radius: var(--radius); padding: .38rem .5rem; }
+.mrcard .figcard__bar input:focus { outline: 2px solid var(--minium-wash); border-color: var(--minium); }
+.mrcard .figcard__bar input[aria-invalid="true"] { border-color: var(--minium); background: var(--minium-wash); }
 "#;

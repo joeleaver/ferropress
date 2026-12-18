@@ -28,6 +28,7 @@ use crate::app::image_insert::{pick_gallery, pick_image};
 use crate::app::media_picker::Picker;
 use crate::app::{Icon, icon};
 use ferropress_editor_bridge::figure_place::Placement;
+use ferropress_editor_bridge::more_edit::holds_more;
 
 /// How far outside the blocks (in CSS px) the pointer still counts as beside one.
 const SLACK: f32 = 12.0;
@@ -281,6 +282,11 @@ pub(in crate::app) fn block_handles(
         tick.get();
         editor.get().doc().child_count()
     };
+    // Whether the document already holds its read-more break.
+    let holds_break = move || {
+        tick.get();
+        holds_more(editor.get().doc().content())
+    };
     let is_open = move |which: Menu| menu.get().is_some_and(|(m, _)| m == which);
     let toggle = move |which: Menu| {
         if is_open(which) {
@@ -407,6 +413,9 @@ pub(in crate::app) fn block_handles(
                                     key: choice.label(),
                                     role: "menuitem",
                                     r#type: "button",
+                                    // A body has one read-more break, in its own document.
+                                    disabled: {move || !choice.fits_at(hover.depth)
+                                        || (choice == AddChoice::More && holds_break())},
                                     onclick: move || add(choice),
                                     {choice.label()}
                                 }

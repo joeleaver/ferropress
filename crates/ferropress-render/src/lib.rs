@@ -59,6 +59,11 @@ impl Html {
     }
 }
 
+/// The id of the anchor a read-more break renders as on a post's own page
+/// (`<span id="more" class="fp-more"></span>`), so a listing's "Continue reading" links to
+/// `<post url>#more`. A body rendered with an [`Embeds::id_prefix`] puts that before it.
+pub const MORE_ANCHOR: &str = "more";
+
 /// Whether a render is for the public site ([`RenderMode::Publish`]) or the
 /// authenticated draft preview ([`RenderMode::Preview`], served by the admin's
 /// new-tab "preview draft in the real theme" path).
@@ -118,9 +123,10 @@ pub struct Embeds<'a> {
     /// `None` (or a path [`ferropress_core::forms::safe_from_path`] refuses) writes no
     /// `fp_from`.
     pub page_path: Option<&'a str>,
-    /// Goes before an embed block's uid in the ids of its form, to tell this body from the
-    /// others on the same page: uids are unique in one body only, and a listing shows
-    /// several. Empty for a page's own body.
+    /// Goes before the ids the body makes (an embed block's uid in the ids of its form, the
+    /// read-more anchor [`MORE_ANCHOR`]), to tell this body from the others on the same
+    /// page: uids are unique in one body only, and a listing shows several. Empty for a
+    /// page's own body.
     pub id_prefix: &'a str,
     /// How the text an author wrote is shown: as typed, or curled as WordPress shows it
     /// ([`texturize`]). Only the text of blocks an author writes in is affected (see
@@ -236,6 +242,8 @@ mod embed_tests;
 mod form_tests;
 #[cfg(test)]
 mod layout_tests;
+#[cfg(test)]
+mod more_tests;
 #[cfg(test)]
 mod style_tests;
 

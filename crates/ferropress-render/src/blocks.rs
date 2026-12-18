@@ -9,7 +9,7 @@
 
 use ferropress_core::{Block, BlockKind, InlineRun, TEXT_ALIGNMENTS, TextColor};
 
-use crate::{Ctx, Html};
+use crate::{Ctx, Html, MORE_ANCHOR};
 
 /// A paragraph's or heading's alignment and font size as its class attribute
 /// (`fp-text-center fp-size-large`), or nothing for the theme's defaults. Only a value
@@ -139,6 +139,17 @@ pub(crate) fn render_block(block: &Block, ctx: Ctx<'_>) -> Html {
         }
 
         BlockKind::Separator {} => "<hr>".to_owned(),
+
+        // Nothing shows at the break on the post's own page but the anchor a listing's
+        // "Continue reading" lands on (`#more`). In a listing's row the id carries the
+        // row's prefix, so several rows shown in full don't repeat it.
+        BlockKind::More { .. } => format!(
+            "<span id=\"{}\" class=\"fp-more\"></span>",
+            html_escape::encode_double_quoted_attribute(&format!(
+                "{}{MORE_ANCHOR}",
+                ctx.embeds.id_prefix
+            ))
+        ),
 
         BlockKind::Layout { .. } => crate::layout::layout(block, ctx),
 

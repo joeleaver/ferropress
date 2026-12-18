@@ -12,6 +12,7 @@
 //!   gaps, spread, alignment, wrapping and stacking ([`layout`]);
 //! - a spacer's height ([`spacer`]);
 //! - a button's label, link, new-window choice and alignment ([`button`]);
+//! - the read-more break's own link text ([`more`]);
 //! - and, on a layout, a cell, an image, a gallery and a button, the block style the
 //!   active theme offers for it ([`style_menu`]).
 //!
@@ -27,6 +28,7 @@ mod layout_cell;
 mod layout_model;
 mod layout_options;
 mod model;
+mod more;
 mod spacer;
 pub(super) mod style_menu;
 
@@ -34,7 +36,7 @@ use ferropress_core::block::Block;
 use ferropress_editor_bridge::figure_place::{Placement, place_figure};
 use ferropress_editor_bridge::figures::{
     FIGURE_KIND_ATTR, FIGURE_KIND_BUTTON, FIGURE_KIND_GALLERY, FIGURE_KIND_IMAGE,
-    FIGURE_KIND_LAYOUT, FIGURE_KIND_SPACER, FIGURE_REF_ATTR, figure_kind,
+    FIGURE_KIND_LAYOUT, FIGURE_KIND_MORE, FIGURE_KIND_SPACER, FIGURE_REF_ATTR, figure_kind,
 };
 use rinch::prelude::*;
 use rinch_editor_core::{Attrs, Fragment};
@@ -116,6 +118,7 @@ pub(super) fn register(editor: Signal<EditorHandle>, picker: Picker, nesting: Ne
                     Some(FIGURE_KIND_LAYOUT) => layout::layout_card(scope, ctx, nesting),
                     Some(FIGURE_KIND_SPACER) => spacer::spacer_card(scope, ctx),
                     Some(FIGURE_KIND_BUTTON) => button::button_card(scope, ctx, styles),
+                    Some(FIGURE_KIND_MORE) => more::more_card(scope, ctx),
                     _ => image::image_card(scope, ctx, picker, styles),
                 }
             })
@@ -128,6 +131,7 @@ pub(super) fn register(editor: Signal<EditorHandle>, picker: Picker, nesting: Ne
                             | FIGURE_KIND_LAYOUT
                             | FIGURE_KIND_SPACER
                             | FIGURE_KIND_BUTTON
+                            | FIGURE_KIND_MORE
                     )
                 )
             }),

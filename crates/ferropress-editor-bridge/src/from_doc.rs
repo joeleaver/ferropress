@@ -6,7 +6,9 @@ use ferropress_core::{TEXT_ALIGNMENTS, is_font_size_name};
 use rinch_editor_core::serialize::{DocMark, DocNode, JsonAttr};
 use uuid::Uuid;
 
-use super::{FONT_SIZE_ATTR, SENTINEL_CUSTOM, SENTINEL_EMBED, SENTINEL_FORM, TEXT_ALIGN_ATTR};
+use super::{
+    FONT_SIZE_ATTR, SENTINEL_CUSTOM, SENTINEL_EMBED, SENTINEL_FORM, SENTINEL_MORE, TEXT_ALIGN_ATTR,
+};
 use crate::color::run_color;
 use crate::figures::Figures;
 
@@ -154,7 +156,7 @@ pub(crate) fn image_block(node: &DocNode) -> Block {
     )
 }
 
-/// A `code_block` node → a `Code` block, or the `Embed`/`Custom`/form block it parks when its
+/// A `code_block` node → a `Code` block, or the `Embed`/`Custom`/form/`More` block it parks when its
 /// `language` is a reserved sentinel (the reverse of [`sentinel`]).
 pub(crate) fn code_or_revived(node: &DocNode) -> Block {
     let lang = attr_str(node, "language");
@@ -173,6 +175,9 @@ pub(crate) fn code_or_revived(node: &DocNode) -> Block {
         && let Some(block) = revive_form(&source)
     {
         return block;
+    }
+    if lang == SENTINEL_MORE {
+        return revive_more(&source);
     }
     new_block(
         BlockKind::Code {
@@ -383,6 +388,18 @@ pub(crate) fn revive_custom(source: &str) -> Option<Block> {
         BlockKind::Custom { plugin, name, data },
         Vec::new(),
     ))
+}
+
+/// Revive a parked read-more break: its fence holds its link text, or nothing for the
+/// theme's. Space around the words is not part of them.
+pub(crate) fn revive_more(source: &str) -> Block {
+    let text = source.trim();
+    new_block(
+        BlockKind::More {
+            text: (!text.is_empty()).then(|| text.to_owned()),
+        },
+        Vec::new(),
+    )
 }
 
 /// Revive a parked form block: its kind's JSON, which must be one of the form kinds.

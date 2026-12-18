@@ -33,6 +33,9 @@ impl BlockTree {
     /// - a `gallery` holds at least one block, all of them `image`s, and its
     ///   `columns` is within [`GALLERY_COLUMNS_RANGE`];
     /// - a `separator` has no children;
+    /// - a `more` (the read-more break) is at the top level, outside a form's body, the
+    ///   only one there, with no children, and its `text`, when set, is
+    ///   [plain link text](super::is_more_text);
     /// - a `layout` holds [`LAYOUT_CELLS_RANGE`] blocks, all of them `cell`s; its
     ///   `gap` and `row_gap` parse as [`SizeUse::Gap`], `justify` is one of
     ///   [`LAYOUT_JUSTIFY`], `align` one of [`LAYOUT_ALIGN`], `stack` one of
@@ -62,6 +65,7 @@ impl BlockTree {
         for (i, block) in self.blocks.iter().enumerate() {
             block.validate(&format!("blocks[{i}]"), within)?;
         }
+        self.validate_one_more()?;
         let mut seen = HashMap::new();
         for (i, block) in self.blocks.iter().enumerate() {
             block.unique_uids(&format!("blocks[{i}]"), &mut seen)?;
@@ -83,6 +87,8 @@ pub(super) struct Within {
     pub(super) layouts: usize,
     /// It is in a form's body ([`BlockTree::validate_form_body`]), at any depth.
     pub(super) in_form: bool,
+    /// It is inside another block, not at the top level of the body.
+    pub(super) nested: bool,
 }
 
 /// Refuse `value` unless it is one of `allowed`.
@@ -175,6 +181,7 @@ impl Block {
         }
         let within = Within {
             layout: false,
+            nested: true,
             ..within
         };
         for (i, child) in self.children.iter().enumerate() {
@@ -284,6 +291,9 @@ impl Block {
                     ));
                 }
             }
+            BlockKind::More { text } => {
+                self.validate_more(path, text.as_deref(), within.nested, within.in_form)?;
+            }
             BlockKind::Separator {} => {
                 if !self.children.is_empty() {
                     return Err(invalid(
@@ -347,6 +357,7 @@ impl Block {
                             layout: true,
                             layouts: within.layouts + 1,
                             in_form: within.in_form,
+                            nested: true,
                         },
                     )?;
                 }
@@ -515,6 +526,7 @@ impl BlockKind {
             BlockKind::Image { .. } => "image",
             BlockKind::Gallery { .. } => "gallery",
             BlockKind::Separator {} => "separator",
+            BlockKind::More { .. } => "more",
             BlockKind::Layout { .. } => "layout",
             BlockKind::Cell { .. } => "cell",
             BlockKind::Spacer { .. } => "spacer",

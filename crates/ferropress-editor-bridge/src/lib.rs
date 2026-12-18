@@ -26,6 +26,7 @@
 //! | `Code { language, source }` | `code_block{language} > text` (no `language` attribute when there is none) |
 //! | `Image { media, alt, … }` / `Gallery` + image children | in the admin editor, an `embed` atom the admin draws as a figure card, its block held in a [`Figures`] store (see [`figures`]); on the Markdown path, `paragraph > image{src,alt,width}` per image (image is an *inline* atom) |
 //! | `Separator`            | `horizontal_rule` |
+//! | `More` (the read-more break) | in the admin editor, a figure `embed` (the break's card edits its link text); on the Markdown path, a `code_block` in the `fp:more` language holding its link text |
 //! | `Layout` + cell children / `Spacer` | in the admin editor, a figure `embed` like an image's (the layout card edits each cell's blocks in an editor of its own); on the Markdown path, a layout is its cells' blocks one after another and a spacer nothing |
 //! | `Button`               | in the admin editor, a figure `embed` (the button card edits its label, link, alignment and new-window flag); on the Markdown path, `paragraph > text` with a `link` mark (its alignment and new-window flag are left out) |
 //! | `Embed` / `Custom`     | a `code_block` with a reserved `language` sentinel (see below) |
@@ -104,6 +105,9 @@ mod layout_tests;
 mod link_window_tests;
 #[cfg(feature = "markdown")]
 pub mod markdown;
+pub mod more_edit;
+#[cfg(test)]
+mod more_tests;
 mod plain_text;
 pub mod style_edit;
 #[cfg(test)]
@@ -134,6 +138,9 @@ const SENTINEL_CUSTOM: &str = "fp:custom";
 /// Parks a form block (`form_embed`, or a form body's `form_field` / `form_submit`): its
 /// payload is the block's kind as JSON (`{"type": "form_embed", "form": "…"}`).
 const SENTINEL_FORM: &str = "fp:form";
+/// Parks a read-more break on the Markdown path: its payload is the break's link text,
+/// as plain text (empty when the theme chooses the words).
+const SENTINEL_MORE: &str = "fp:more";
 
 /// The editor's paragraph and heading attribute that holds a block's `align`
 /// (rinch's `setTextAlign*` commands set it).

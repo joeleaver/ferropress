@@ -18,7 +18,9 @@ use super::*;
 /// * 5 (the release after 0.13.0): a YouTube video's embed is its player's frame, where it
 ///   was a link to the video; in a feed, every embed is its link (a Kindle card was its
 ///   frame there too).
-pub(crate) const BODY_FORMAT: u32 = 5;
+/// * 6 (the release after 0.13.0): a read-more break is its anchor
+///   (`<span id="more" class="fp-more">`), and a listing row bakes its lead.
+pub(crate) const BODY_FORMAT: u32 = 6;
 
 /// Deserialize a `body_format`, refusing any value but [`BODY_FORMAT`].
 pub(crate) fn current_body_format<'de, D: serde::Deserializer<'de>>(d: D) -> Result<u32, D::Error> {
@@ -190,6 +192,15 @@ pub(crate) struct CachedHomePost {
     /// existed fails to deserialize and is rebuilt on first access, rather than serving rows
     /// with an empty body.
     pub body: String,
+    /// The body before its read-more break ([`BlockTree::lead`]), baked like [`Self::body`]:
+    /// what a theme shows of the post with a "Continue reading" link. Empty when the post
+    /// has no break ([`Self::has_more`] false). Not `#[serde(default)]`, for the same reason
+    /// as `body`; an envelope baked before it carries an older [`BODY_FORMAT`] anyway.
+    pub lead: String,
+    /// Whether the post has a read-more break.
+    pub has_more: bool,
+    /// The break's own link text (`<!--more Keep reading-->`), when it has one.
+    pub more_text: Option<String>,
     /// [`BODY_FORMAT`] when [`Self::body`] was baked; any other value, or none, is a miss.
     #[serde(deserialize_with = "current_body_format")]
     pub body_format: u32,

@@ -460,6 +460,7 @@ impl Converter<'_, '_> {
         let (inner, inner_codes) = self.expand_shortcodes(&content);
         let mut nested = Flow::new(Mode::Html, &inner_codes);
         nested.size = f.size.clone();
+        nested.top = false;
         let blocks = self
             .read_html(&inner, |conv, doc| {
                 conv.captioned(code, doc.root_element(), nested)

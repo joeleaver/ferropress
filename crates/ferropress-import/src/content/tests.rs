@@ -18,6 +18,7 @@ mod forms;
 mod layout;
 mod links;
 mod media_text;
+mod more;
 mod nesting;
 mod picture;
 mod pixels;
@@ -146,6 +147,7 @@ fn kinds(blocks: &[Block]) -> Vec<&'static str> {
             BlockKind::Image { .. } => "img",
             BlockKind::Gallery { .. } => "gallery",
             BlockKind::Separator {} => "hr",
+            BlockKind::More { .. } => "more",
             BlockKind::Layout { .. } => "layout",
             BlockKind::Cell { .. } => "cell",
             BlockKind::Spacer { .. } => "spacer",
@@ -370,10 +372,13 @@ fn classic_post_follows_wpautop_and_expands_shortcodes() {
         "shortcode_dropped",
         "shortcode_kept_as_text",
         "external_image",
-        "more_tag",
     ] {
         assert!(codes.contains(&code), "{code} missing from {codes:?}");
     }
+    // Its read-more break is kept, before the text after it.
+    assert!(!codes.contains(&"more_dropped"), "{codes:?}");
+    let at = out.tree.more_at().expect("the break is kept");
+    assert!(at > 0 && at < blocks.len(), "{blocks:#?}");
 }
 
 #[test]

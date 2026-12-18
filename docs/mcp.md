@@ -109,6 +109,13 @@ block names each image it shows by media uuid under `"fp_media"` (a string or an
 in `data`): those count as used, so a save naming one that doesn't exist is refused, and the
 image can't be deleted while the block holds it.
 
+The **read-more break** (where a listing stops showing the post, WordPress's `<!--more-->`:
+[Read more](themes.md#read-more)) is a `` ```fp:more `` fence holding the break's own link
+text, or nothing for the theme's words; in block-tree JSON, `{"type": "more", "text": "…"}`
+(`text` optional). A body has one at most, between two of its top-level blocks; its text is
+plain, on one line, at most 120 characters. A save refuses a second one, one inside a list
+item or layout cell, and text past those rules, saying why.
+
 Every read returns the body twice: as Markdown and as Ferropress's block-tree JSON. When the
 Markdown can't say everything exactly (leading spaces, an empty paragraph, a mark the editor
 doesn't know), `markdown_complete` is false and `markdown_omits` names each block, as

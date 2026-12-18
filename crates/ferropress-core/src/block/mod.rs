@@ -25,6 +25,7 @@ mod css_color;
 mod form;
 mod form_budget;
 mod form_validate;
+mod more;
 mod size;
 mod style;
 mod validate;
@@ -42,6 +43,7 @@ pub use form_budget::{
     FORM_BODY_MAX, FORM_CHOICE_OPTIONS_MAX, FORM_FIELDS_MAX, FORM_KEYS_MAX, FORM_RESERVED_MAX,
     FieldCost, FormBodyBudget, form_body_worst_case,
 };
+pub use more::{MORE_TEXT_MAX, MORE_TEXT_RULE, is_more_text};
 pub use size::{CssSize, Number, SizeUse, Unit};
 pub use style::{STYLE_NAME_MAX, STYLED_KINDS, is_font_size_name, is_style_name, takes_style};
 
@@ -141,7 +143,7 @@ impl BlockTree {
     /// save re-derives this so the search index tracks the edited body. Prose runs
     /// (paragraph / heading / quote / list items), code, and an image's alt text and
     /// caption, and a button's label contribute; structural-only kinds (`List` and `Gallery` wrappers,
-    /// `Separator`, `Embed`, `Custom`) do not (their prose, if any, rides on child
+    /// `Separator`, `More`, `Embed`, `Custom`) do not (their prose, if any, rides on child
     /// blocks). Blocks are separated by newlines; a line break inside a block (a
     /// `\n` in a run, see [`InlineRun`]) stays a newline, which reads as the same
     /// whitespace.
@@ -229,7 +231,7 @@ impl Block {
                 }
             }
             // `List` / `Gallery` / `Layout` / `Cell` hold their content as children;
-            // `Separator` is a rule and `Spacer` empty space;
+            // `Separator` is a rule, `More` a break, and `Spacer` empty space;
             // `Embed`/`Custom` carry no prose to index (a URL / opaque plugin payload).
             BlockKind::List { .. }
             | BlockKind::Gallery { .. }
@@ -237,6 +239,7 @@ impl Block {
             | BlockKind::Cell { .. }
             | BlockKind::Spacer { .. }
             | BlockKind::Separator {}
+            | BlockKind::More { .. }
             | BlockKind::Embed { .. }
             | BlockKind::Custom { .. } => {}
             // A form's inputs are not reading text (a field's label is the form's, not
@@ -355,6 +358,16 @@ pub enum BlockKind {
     },
     /// A thematic break between sections (`<hr>`). Holds nothing.
     Separator {},
+    /// The read-more break (WordPress's `<!--more-->`): a listing shows the body before
+    /// it, and the post's own page shows nothing here but an anchor for "Continue
+    /// reading" to land on. Only at the top level of a body, at most one, and holds
+    /// nothing (see `block::more`).
+    More {
+        /// The "Continue reading" link's own words (`<!--more Keep reading-->`), plain
+        /// text ([`is_more_text`]). `None`: the theme's.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        text: Option<String>,
+    },
     /// A row of cells laid out side by side: columns, a media-and-text split, a row of
     /// buttons, a card grid. Its children are [`Cell`](BlockKind::Cell) blocks
     /// ([`LAYOUT_CELLS_RANGE`] of them) and nothing else; each cell holds any blocks,
@@ -534,5 +547,7 @@ mod color_tests;
 mod font_size_tests;
 #[cfg(test)]
 mod layout_tests;
+#[cfg(test)]
+mod more_tests;
 #[cfg(test)]
 mod tests;

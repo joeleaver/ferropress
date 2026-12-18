@@ -109,7 +109,9 @@ dialect, or as Ferropress's block-tree JSON when Markdown can't say something ex
 Every read returns both, and says when the Markdown left something out \
 (markdown_omits). Embeds and plugin blocks appear in the Markdown as fenced JSON \
 (```fp:embed holding {\"provider\",\"url\"}, ```fp:custom holding \
-{\"plugin\",\"name\",\"data\"}); keep them, or write new ones the same way. Markdown a post can't hold is \
+{\"plugin\",\"name\",\"data\"}); keep them, or write new ones the same way. The \
+read-more break, where a listing stops showing a post, is ```fp:more holding its link \
+text (or nothing), once, between top-level blocks. Markdown a post can't hold is \
 refused with where it is, never dropped. Images in content are Media: upload with \
 upload_media, then reference the returned url.
 

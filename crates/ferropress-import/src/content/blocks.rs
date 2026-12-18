@@ -95,11 +95,7 @@ impl Converter<'_, '_> {
                 let read = self.read_html(&html, |conv, doc| conv.media_block(b, doc));
                 out.extend(read.unwrap_or_else(|text| text));
             }
-            "core/more" => self.issue(Issue::new(
-                Level::Note,
-                "more_tag",
-                "the \"more\" break is not carried over (an excerpt does its job in Ferropress)",
-            )),
+            "core/more" => self.more_block(b, out),
             "core/nextpage" => self.issue(Issue::new(
                 Level::Warning,
                 "page_break_dropped",
