@@ -4,7 +4,7 @@
 use ferropress_core::block::{Block, BlockKind, BlockTree, InlineRun};
 
 use crate::to_doc::simple_mark;
-use crate::{SENTINEL_CUSTOM, SENTINEL_EMBED, SENTINEL_FORM};
+use crate::{SENTINEL_CUSTOM, SENTINEL_EMBED, SENTINEL_FORM, SENTINEL_MORE};
 
 /// One entry per block of `tree` that `read` (what its Markdown reads back as)
 /// doesn't match, up to uids and the spelling of marks.
@@ -269,10 +269,14 @@ fn lost(want: &Block, got: Option<&Block>) -> String {
                     language: Some(l), ..
                 },
                 _,
-            ) if l == SENTINEL_EMBED || l == SENTINEL_CUSTOM || l == SENTINEL_FORM => {
+            ) if l == SENTINEL_EMBED
+                || l == SENTINEL_CUSTOM
+                || l == SENTINEL_FORM
+                || l == SENTINEL_MORE =>
+            {
                 format!(
                     "a code block in the `{l}` language, which Markdown keeps for embeds, \
-                     plugin blocks and forms"
+                     plugin blocks, forms and the read-more break"
                 )
             }
             (BlockKind::Paragraph { runs, .. }, _) if runs.iter().all(|r| r.text.is_empty()) => {
@@ -374,6 +378,7 @@ fn kind_name(kind: &BlockKind) -> &'static str {
         BlockKind::Image { .. } => "image",
         BlockKind::Gallery { .. } => "gallery",
         BlockKind::Separator {} => "separator",
+        BlockKind::More { .. } => "read-more break",
         BlockKind::Layout { .. } => "layout",
         BlockKind::Cell { .. } => "cell",
         BlockKind::Spacer { .. } => "spacer",
@@ -438,7 +443,7 @@ fn same(a: &Block, b: &Block) -> bool {
                 && l.as_deref().filter(|l| !l.is_empty()) == m.as_deref().filter(|m| !m.is_empty())
                 && !matches!(
                     l.as_deref(),
-                    Some(SENTINEL_EMBED | SENTINEL_CUSTOM | SENTINEL_FORM)
+                    Some(SENTINEL_EMBED | SENTINEL_CUSTOM | SENTINEL_FORM | SENTINEL_MORE)
                 )
         }
         (x, y) => x == y,

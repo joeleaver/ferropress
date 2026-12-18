@@ -3,7 +3,7 @@
 
 use rinch_editor_core::serialize::{DocNode, JsonAttr};
 
-use crate::{SENTINEL_CUSTOM, SENTINEL_EMBED, SENTINEL_FORM};
+use crate::{SENTINEL_CUSTOM, SENTINEL_EMBED, SENTINEL_FORM, SENTINEL_MORE};
 
 /// `doc` with what doesn't change its meaning taken out: a numbered list's
 /// `start` of 1, which the reader writes and the bridge leaves to its default, the
@@ -20,6 +20,17 @@ pub(super) fn normal(mut doc: DocNode) -> DocNode {
     }
     if doc.node_type == "ordered_list" && doc.attrs.get("start") == Some(&JsonAttr::Int(1)) {
         doc.attrs.remove("start");
+    }
+    if sentinel(&doc) == Some(SENTINEL_MORE) {
+        // Its link text, not JSON; the space around it is not part of it.
+        let text = crate::from_doc::code_text(&doc.content);
+        let text = text.trim();
+        doc.content.truncate(1);
+        match doc.content.first_mut() {
+            Some(child) if !text.is_empty() => child.text = Some(text.to_owned()),
+            _ => doc.content.clear(),
+        }
+        return doc;
     }
     if sentinel(&doc).is_some() {
         let source = crate::from_doc::code_text(&doc.content);
@@ -51,6 +62,7 @@ fn sentinel(node: &DocNode) -> Option<&'static str> {
         Some(JsonAttr::Str(l)) if l == SENTINEL_EMBED => Some(SENTINEL_EMBED),
         Some(JsonAttr::Str(l)) if l == SENTINEL_CUSTOM => Some(SENTINEL_CUSTOM),
         Some(JsonAttr::Str(l)) if l == SENTINEL_FORM => Some(SENTINEL_FORM),
+        Some(JsonAttr::Str(l)) if l == SENTINEL_MORE => Some(SENTINEL_MORE),
         _ => None,
     }
 }
@@ -63,6 +75,7 @@ pub(super) fn unrevived(read: &DocNode) -> Option<(String, String)> {
             let source = crate::from_doc::code_text(&node.content);
             let revived = match sentinel(node) {
                 Some(SENTINEL_EMBED) => crate::from_doc::revive_embed(&source),
+                Some(SENTINEL_MORE) => Some(crate::from_doc::revive_more(&source)),
                 Some(SENTINEL_FORM) => crate::from_doc::revive_form(&source),
                 _ => crate::from_doc::revive_custom(&source),
             };
@@ -179,6 +192,13 @@ fn differs<'a, 'b>(
 /// What `node` is, why a block tree can't hold it, and what to do instead.
 /// `kept` is what the block tree gives back in its place, if anything.
 fn describe(node: &DocNode, kept: Option<&DocNode>) -> String {
+    if sentinel(node) == Some(SENTINEL_MORE) {
+        return format!(
+            "a ```{SENTINEL_MORE} fence: it holds the read-more break's link text ({}), or \
+             nothing",
+            ferropress_core::MORE_TEXT_RULE
+        );
+    }
     if let Some(tag) = sentinel(node) {
         let shape = if tag == SENTINEL_EMBED {
             "{\"provider\": \"…\", \"url\": \"…\"}: two strings"

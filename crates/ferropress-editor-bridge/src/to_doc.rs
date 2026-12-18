@@ -8,7 +8,9 @@ use rinch_editor_core::serialize::{DocMark, DocNode, JsonAttr};
 
 use crate::color::mark_color;
 
-use super::{FONT_SIZE_ATTR, SENTINEL_CUSTOM, SENTINEL_EMBED, SENTINEL_FORM, TEXT_ALIGN_ATTR};
+use super::{
+    FONT_SIZE_ATTR, SENTINEL_CUSTOM, SENTINEL_EMBED, SENTINEL_FORM, SENTINEL_MORE, TEXT_ALIGN_ATTR,
+};
 use crate::figures::Figures;
 
 // ── DocNode constructors ──────────────────────────────────────────────────────────
@@ -64,12 +66,13 @@ fn with_text_look(
 
 /// `block` as the editor node(s) that stand for it.
 ///
-/// With `figures` (the admin editor), an `Image`, `Gallery`, `Layout`, `Spacer` or
-/// `Button` becomes a figure `embed` whose block `figures` holds (see [`crate::figures`]).
+/// With `figures` (the admin editor), an `Image`, `Gallery`, `Layout`, `Spacer`, `Button`
+/// or `More` becomes a figure `embed` whose block `figures` holds (see [`crate::figures`]).
 /// Without (the Markdown path), an image is the inline `image` atom in a paragraph
 /// of its own, keeping its width, a gallery is its images, one such paragraph each,
-/// a layout is its cells' blocks one after another, a spacer is nothing, and a
-/// button is its link alone in a paragraph; what that can't carry (a caption, an
+/// a layout is its cells' blocks one after another, a spacer is nothing, a
+/// button is its link alone in a paragraph, and a read-more break a code block in the
+/// `fp:more` language holding its link text; what that can't carry (a caption, an
 /// alignment, a link, the gallery or layout itself, the space, the button) is left out,
 /// and the Markdown reports it (`markdown_omits`).
 pub(crate) fn block_to_doc(block: &Block, mut figures: Option<&mut Figures>) -> Vec<DocNode> {
@@ -162,6 +165,21 @@ pub(crate) fn block_to_doc(block: &Block, mut figures: Option<&mut Figures>) -> 
         }
 
         BlockKind::Separator {} => branch("horizontal_rule", BTreeMap::new(), Vec::new()),
+
+        // The Markdown path (a figure store took it above): a fence in its own language,
+        // holding the link text.
+        BlockKind::More { text } => {
+            let content = text
+                .as_deref()
+                .filter(|t| !t.is_empty())
+                .map(|t| vec![text_node(t.to_owned(), Vec::new())])
+                .unwrap_or_default();
+            branch(
+                "code_block",
+                attrs1("language", JsonAttr::Str(SENTINEL_MORE.to_owned())),
+                content,
+            )
+        }
 
         // The Markdown path (a figure store took them above): a layout is its cells'
         // blocks in order, a cell its blocks (a stray block straight in a layout is
