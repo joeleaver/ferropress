@@ -34,6 +34,7 @@ mod layouts;
 mod links;
 mod media_and_settings;
 mod menus;
+mod more;
 mod page_templates;
 mod plugins;
 mod posts;
