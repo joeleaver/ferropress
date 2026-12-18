@@ -45,10 +45,16 @@ pub fn run_color(mark: &str) -> Option<String> {
     {
         return is_color_name(name).then(|| name.to_owned());
     }
-    if is_color_name(mark) {
-        return Some(mark.to_owned());
+    // Letters alone name a theme colour, never a CSS one: `red` is the theme's `red`, and
+    // `Red`, which no theme can name, is no colour rather than CSS's red.
+    if is_letters(mark) {
+        return is_color_name(mark).then(|| mark.to_owned());
     }
     exact_css_color(mark)
+}
+
+fn is_letters(s: &str) -> bool {
+    !s.is_empty() && s.bytes().all(|b| b.is_ascii_alphabetic())
 }
 
 /// A run's `color` for the admin editor's mark's `color`: as [`run_color`], except that a
@@ -56,7 +62,7 @@ pub fn run_color(mark: &str) -> Option<String> {
 /// writes a theme colour as its variable.
 pub fn editor_run_color(mark: &str) -> Option<String> {
     let mark = mark.trim();
-    if is_color_name(mark) {
+    if is_letters(mark) {
         return exact_css_color(mark);
     }
     run_color(mark)
@@ -103,6 +109,10 @@ mod tests {
             Some("accent")
         );
         assert_eq!(run_color("accent").as_deref(), Some("accent"));
+        // Letters alone are never a CSS colour here.
+        assert_eq!(run_color("red").as_deref(), Some("red"));
+        assert_eq!(run_color("Red"), None);
+        assert_eq!(run_color("TEAL"), None);
     }
 
     #[test]
