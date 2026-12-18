@@ -105,6 +105,7 @@ async fn serve_front_cache_hit_composes_from_stored_galley() {
             author_id: None,
             term_ids: Vec::new(),
             featured: None,
+            comments_open: true,
         }],
         total: 1,
         page: 1,

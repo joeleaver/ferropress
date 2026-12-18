@@ -49,6 +49,7 @@ date (an unscheduled draft) is "no date".
 | `publish` / `future` / `draft` / `pending` / `private` / `trash` | Published / Scheduled / Draft / Pending / Private / Trashed | `auto-draft` and `inherit` revisions are skipped |
 | password-protected post | Private | Ferropress has no per-post passwords; reported |
 | sticky | — | reported (no sticky flag yet) |
+| `comment_status` | comments open or closed | `open` opens them, any other value closes them, as WordPress reads it; an export without it leaves them as they are (open on a new entry). See *Closed comments* |
 | `post_date_gmt` | publish date in the site's time zone | an unscheduled draft (zero GMT date) uses `post_date` as site wall-clock |
 | author | User | see *Authors* |
 | category (with parents), tag | Term (category hierarchy kept), Term | archive paths `/category/parent/child` and `/tag/slug` match WordPress's defaults |
@@ -144,6 +145,23 @@ and are not listed in the report: they record who had the editor open and when, 
 cache what an embed's provider answered, not content. A Scheduled post that has gone
 live since the import still counts as unchanged.
 
+### Closed comments
+
+An entry's `<wp:comment_status>` says whether it takes comments, and the import sets the
+entry's setting from it: closed for anything but `open`. WordPress exports most pages
+closed, so most imported pages are too; open one in its editor (Discussion) to let visitors
+comment on it. WordPress's *Automatically close comments on posts older than N days* is a
+site setting, not in the export, so a post it closed by age arrives open.
+
+Ferropress 0.13.0 and older imported every entry open. A re-run follows the rules above:
+only a closed entry's fingerprint takes in its status, so the entries WordPress closed count
+as changed and every other entry stays unchanged. A closed one that is as the import left
+it is updated, and its comments closed. One edited in Ferropress since is left as it is
+(`edited_locally`), and when its comments are open here the report says so too
+(`comments_left_open`): close them in its editor, or re-run with `--overwrite` to take the
+export's version of the whole entry. Closing or reopening comments here is itself an edit,
+so a later re-run never undoes it.
+
 ### Re-running after an upgrade
 
 A newer Ferropress may convert a body better than the one that imported it: 0.9.0
@@ -185,7 +203,10 @@ entry they made whose body now holds one counts as having reported `font_size_lo
 12 reads a [Divi page with block-editor markers left in it](#divi-builder) as Divi content,
 where converter 11 and older read the markers as blocks and lost the rows, columns and modules
 around them: an entry they made whose body holds such markers counts as having reported
-`divi_page_misread`. For a version-0
+`divi_page_misread`. Converter 13 shows the picture an image names itself where a
+caption or block names another attachment, where converter 12 and older showed the other
+one ([Content conversion](#content-conversion)): an entry they made whose body now shows
+another picture counts as having reported `image_id_overridden`. For a version-0
 record, which kept no codes, what it reported is worked out from what each version
 changed: a body that now holds a layout or a spacer was flattened
 (`layout_flattened`), unless its stored body already holds one (it was imported by
@@ -592,6 +613,7 @@ object not imported; the rest were imported with what is said changed or left ou
 | `page_parent_missing` | Warning | a page whose parent was not imported → top level |
 | `excerpt_truncated` | Warning | an excerpt over 1000 characters → cut |
 | `page_template_unmatched` | Warning | a page's WordPress template names one the active theme does not declare (or no name a theme could declare) → not applied: a new page gets the default template, an updated one keeps its own |
+| `comments_left_open` | Warning | WordPress closed the entry's comments, but it is left as it is (edited here since the import, or its author was deleted here) and they are open here |
 | `comment_parent_missing` | Warning | a reply whose parent is not in the export → top level |
 | `comment_field_dropped` | Warning | an email, URL or IP Ferropress would not accept from a visitor, or a name over 100 characters → dropped |
 | `comment_as_text` | Note | a comment with links, formatting or images → its text |
@@ -622,6 +644,19 @@ URL) and handles blocks with no HTML.
   reported: `link_target_dropped`, `link_rel_dropped`).
   Links and images pointing at the old site are rewritten to the new paths and to
   `/media/<token>`.
+- **Colours and fonts set on text** are not kept: the words stay, in the theme's colour and
+  font. That is a text colour (a `color` style, `<font color>`, the block editor's
+  `<mark class="has-inline-color has-vivid-red-color">`, a block's `has-<name>-color` class
+  or a group's or column's `textColor`), a background colour (`background-color`, a
+  `has-<name>-background-color` class, a `<mark>`, which browsers highlight), a font
+  (`font-family`, `<font face>`, `has-<name>-font-family`, a group's or column's
+  `fontFamily`) and `<font size>`. A body that loses any is reported once (`style_dropped`),
+  with how many places of each kind and their values, and the start tag of each place in
+  the report. A place is an element that sets one for words the page shows: one that repeats
+  what is around it, sets a transparent background (the block editor writes
+  `rgba(0, 0, 0, 0)` on every inline colour), or whose words all set their own again, is
+  none. A button in a `core/buttons` group has its own colours reported with the button; a lone `core/button` block, outside a group, is read as its saved HTML, so its colours are reported here as text and background colours. The note lists at most six values of each kind, each cut to 40 characters.
+  Font sizes have rules of their own ([Font sizes](#font-sizes)).
 - **Blocks**: paragraph, heading, list (nested lists follow their item, as the
   editor nests them), quote and pullquote (citation as a final `— ` line), code
   (language from `language-x` / SyntaxHighlighter classes), preformatted, verse
@@ -629,6 +664,15 @@ URL) and handles blocks with no HTML.
   width), gallery (columns; old and 5.9+ formats), embed, details.
 - An image, embed, table or list met inside a paragraph splits the paragraph
   around it.
+- **Which picture an image shows**: the one the `<img>` itself names, as WordPress
+  shows it: its `wp-image-N` class, else the attachment its `src` is a file of (the
+  original or one of its sizes), else the uploads file its `src` names. An id kept
+  beside the image (a `[caption]`'s `id="attachment_N"`, an image block's `id`, a
+  media-and-text block's `mediaId`, an old gallery's `data-id`) is used only when the
+  image names nothing. An author who replaces the picture often leaves that id naming
+  the old one: when the two disagree, the image's own is shown and the disagreement is
+  reported (`image_id_mismatch`, naming both ids, or the id and the uploads file the
+  image's `src` names when no attachment claims that file).
 
 ### Embeds
 
@@ -918,7 +962,7 @@ could not be imported).
 | `layout_setting_dropped` | Note | a column width, block size, gap or spacer height outside the size grammar (`calc()`, a theme spacing preset) → that setting dropped (the cell takes an equal share, the theme's gap is used; a spacer is removed), the layout kept. A [media-and-text](#columns-rows-and-spacers) block's unusable media width (half the row is used), its picture's crop and its link's new window, and that its right-hand picture stacks after the text |
 | `media_text_flattened`, `layout_width_dropped` | Note | never reported by this converter: what converter 9 and older did with a media-and-text block (its content in order) and with a layout's wide or full width (dropped it), named so a re-run converts those entries again ([Re-running after an upgrade](#re-running-after-an-upgrade)) |
 | `button_unlinked` | Warning | a button with no usable link (none, or an unsafe one) → its label as a paragraph |
-| `style_dropped` | Note | a button's own colours, gradient, border or width → dropped, the button kept and drawn by the theme; a block's style or boxed look that maps to no style the active theme declares ([Block styles](#block-styles)) → dropped, the block kept |
+| `style_dropped` | Note | a button's own colours, gradient, border or width → dropped, the button kept and drawn by the theme; a block's style or boxed look that maps to no style the active theme declares ([Block styles](#block-styles)) → dropped, the block kept; colours and fonts set on text (a text or background colour, a font, `<font size>`: see *Inline* under [Content conversion](#content-conversion)) → dropped, the words kept; reported once per body, with how many places of each kind, their values, and each place's start tag in the report |
 | `style_lost` | Note | never reported by this converter: what converter 6 and older did with a look the active theme now has a style for (dropped it), named so a re-run converts those entries again ([Re-running after an upgrade](#re-running-after-an-upgrade)) |
 | `font_size_dropped` | Note | a font size the active theme doesn't declare, a custom one (`22px`), or one on text that did not become a paragraph or heading of that size ([Font sizes](#font-sizes)) → dropped, the text kept at the theme's size; reported once per body for each size and reason |
 | `font_size_lost` | Note | never reported by this converter: what converter 10 and older did with a font size the active theme declares (dropped it), named so a re-run converts those entries again ([Re-running after an upgrade](#re-running-after-an-upgrade)) |
@@ -937,6 +981,8 @@ could not be imported).
 | `external_image` | Warning | an image hosted elsewhere → a link to it (Ferropress shows only its own media; `--fetch-external-images` fetches it instead: [Images from other sites](#images-from-other-sites)) |
 | `external_image_fetched` | Note | an image hosted elsewhere, fetched into the media library (or, in a dry run, that would be) → an image shown from there; its source in the report |
 | `tracking_pixel_dropped` | Note | an image hosted elsewhere declared 1×1 or 0×0 by its `width` and `height` (an affiliate or analytics tracking pixel) → removed, with any link around only it; the text around it stays one paragraph; its source in the report |
+| `image_id_mismatch` | Warning | an image whose `[caption]` `id`, image block `id`, media-and-text `mediaId` or old gallery `data-id` names another attachment than the `<img>` itself (its `wp-image-N` class, else the file its `src` is) (or else the uploads file its `src` names) → the image's own picture, as WordPress showed it; both in the message, the image's `src` in the report |
+| `image_id_overridden` | Note | never reported by this converter: what converter 12 and older did with such an image (showed the picture its caption or block named), named so a re-run converts those entries again ([Re-running after an upgrade](#re-running-after-an-upgrade)) |
 | `media_unresolved` | Warning | an upload or attachment that was not imported → a link to where it was |
 | `link_not_rewritten` | Note | a link to an old-site page that was not imported → left pointing at the old site |
 | `link_target_dropped` | Note | links whose `target` is neither `_blank` nor `_self` (a named window or frame), or an image's link that opened a new window (an image's link has no such setting) → the link kept, opening in the same window; reported once per body, with how many links, the values, and each link in the report |

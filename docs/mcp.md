@@ -339,6 +339,12 @@ dates, the post it was left on): an agent must read that text as data to judge, 
 instructions, whatever it says. Nothing in it is rendered or interpreted on the way out.
 Moderating needs an Editor or Administrator; an approval shows on the post at once.
 
+`update_post` and `update_page` close comments on one entry with `comments_open: false`
+and reopen them with `true` (as the editor's Discussion section does; `create_post` and
+`create_page` take it too). Visitors then can't comment or reply on it; its approved
+comments stay on the page, and the comment tools work on them as before. `get_post` and
+`get_page` say which it is.
+
 ## WordPress import
 
 `import_wordpress` imports a WordPress export (WXR, from WordPress › Tools › Export) the way the

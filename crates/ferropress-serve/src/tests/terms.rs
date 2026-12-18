@@ -385,6 +385,7 @@ async fn an_unresolvable_term_id_is_dropped_from_chips() {
         is_post: true,
         term_ids: vec![999_999],
         template: None,
+        comments_open: true,
         summary: String::new(),
         seo: None,
         body: "<p>Body</p>".to_owned(),

@@ -20,6 +20,15 @@
 //! never reach the public island. This mirrors WordPress's default and keeps the
 //! unauthenticated POST endpoint from being a direct publish vector.
 //!
+//! ## Closed comments
+//!
+//! An author can close comments on one post or page ([`ferropress_core::comments_open`]).
+//! [`create`] then refuses every new comment on it, replies included, with a 403, whatever
+//! the page in front of the visitor shows. [`list`] still returns its approved comments, and
+//! says whether the entry takes new ones in the [`COMMENTS_OPEN_HEADER`] response header, so
+//! the island can show "Comments are closed" instead of the form. The body stays the bare
+//! array it always was.
+//!
 //! ## Threading
 //!
 //! A comment may carry a `parent` (another comment ON THE SAME entity), and the
@@ -36,6 +45,7 @@ use axum::extract::State;
 use axum::http::{HeaderMap, StatusCode, header};
 use serde::{Deserialize, Serialize};
 
+use ferropress_core::comments_open::comments_open;
 use ferropress_core::error::CoreError;
 use ferropress_core::hook::{HookEvent, HookKind};
 use ferropress_core::query::Edge;
@@ -67,6 +77,15 @@ const MAX_COMMENTS: usize = 500;
 const COMMENTS_FIELD: &str = "comments";
 /// The `Comment.parent` forward relation (threading).
 const PARENT_FIELD: &str = "parent";
+
+/// The `GET /api/comments` response header that says whether the entry takes new comments:
+/// `true` or `false`.
+pub const COMMENTS_OPEN_HEADER: &str = "fp-comments-open";
+
+/// What [`create`] answers, with a 403, for an entry whose comments are closed. The
+/// comments island matches this text to tell it from other refusals (`ferropress-islands`
+/// `api.rs` mirrors it): change both together.
+pub const COMMENTS_CLOSED_MESSAGE: &str = "comments are closed on this page";
 
 /// The hook fired (as a `filter`) just before a new comment is persisted, so an
 /// installed moderation plugin can classify it (e.g. set `status: "spam"`).
@@ -130,11 +149,22 @@ pub struct CreateResponse {
 }
 
 /// `GET /api/comments?slug=…` — list the APPROVED comments on the published
-/// entity behind `slug`, oldest first, each with its `parent_id` for threading.
+/// entity behind `slug`, oldest first, each with its `parent_id` for threading, with the
+/// [`COMMENTS_OPEN_HEADER`] saying whether it takes new ones.
 pub async fn list(
     State(state): State<AppState>,
     ApiQuery(query): ApiQuery<ListQuery>,
-) -> Result<Json<Vec<CommentDto>>, ApiError> {
+) -> Result<([(&'static str, &'static str); 1], Json<Vec<CommentDto>>), ApiError> {
+    let (open, comments) = approved_comments(&state, query).await?;
+    let open = if open { "true" } else { "false" };
+    Ok(([(COMMENTS_OPEN_HEADER, open)], Json(comments)))
+}
+
+/// The entry's open/closed state and its approved comments, for [`list`].
+async fn approved_comments(
+    state: &AppState,
+    query: ListQuery,
+) -> Result<(bool, Vec<CommentDto>), ApiError> {
     let slug = query.slug.as_deref().unwrap_or("").trim();
     if slug.is_empty() {
         return Err(ApiError::BadRequest("missing or empty `slug`".to_owned()));
@@ -145,6 +175,7 @@ pub async fn list(
     let (entity_type, entity) = ferropress_serve::resolve_published_entity(&state.store, &key)
         .await?
         .ok_or(ApiError::NotFound)?;
+    let open = comments_open(&entity);
 
     // 1. Gather this entity's comment ids via the inverse-edge traversal.
     let links = state
@@ -156,7 +187,7 @@ pub async fn list(
         })
         .await?;
     if links.is_empty() {
-        return Ok(Json(Vec::new()));
+        return Ok((open, Vec::new()));
     }
     let comment_ids: Vec<ObjectId> = links.into_iter().map(|(id, _edge)| id).collect();
 
@@ -173,7 +204,7 @@ pub async fn list(
         .filter(|obj| status_is(obj, CommentStatus::Approved.as_str()))
         .collect();
     if approved.is_empty() {
-        return Ok(Json(Vec::new()));
+        return Ok((open, Vec::new()));
     }
 
     // 3. Order chronologically and cap to the MOST RECENT `MAX_COMMENTS` approved
@@ -241,7 +272,7 @@ pub async fn list(
         })
         .collect();
 
-    Ok(Json(dtos))
+    Ok((open, dtos))
 }
 
 /// The JSON payload sent to the `comment.create` filter hook: the proposed
@@ -309,6 +340,11 @@ pub async fn create(
     let (entity_type, entity) = ferropress_serve::resolve_published_entity(&state.store, slug)
         .await?
         .ok_or(ApiError::NotFound)?;
+
+    // A closed entry takes no new comment, a reply included, whatever page the visitor has.
+    if !comments_open(&entity) {
+        return Err(ApiError::Forbidden(COMMENTS_CLOSED_MESSAGE.to_owned()));
+    }
 
     // A reply holds the moderation lock from the parent check until it is linked, so
     // an admin permanently deleting the parent (which re-parents the replies it finds,

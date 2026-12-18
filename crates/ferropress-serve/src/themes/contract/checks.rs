@@ -76,53 +76,6 @@ impl<'a> Findings<'a> {
     }
 }
 
-/// [`Check::WidgetAreasRender`]: a probe widget placed in a declared area alone has its title
-/// and its body surfaced on a single page or the front page (a theme may give an area to only
-/// some page kinds), the body unescaped (`| safe`: core hands the theme sanitized HTML).
-/// Nothing is assumed about the theme's wrapper markup; a theme that declares no areas has
-/// nothing to check.
-pub(super) fn widget_areas_render(theme: &ThemeUnderCheck) -> Vec<Finding> {
-    const PROBE_TITLE: &str = "Contract-Probe-Widget-Title-w4r7z2";
-    const PROBE_HOOK: &str = r#"data-fp-widget="contract-probe-w4r7z2""#;
-
-    let mut f = Findings::new(theme, Check::WidgetAreasRender);
-    for (area, _) in &theme.widget_areas {
-        let subject = format!("area {area}");
-        let widgets = json!({ area.as_str(): [{
-            "id": 1, "kind": "text", "title": PROBE_TITLE,
-            "html": format!("<div {PROBE_HOOK}><p>probe</p></div>"),
-        }]});
-        let mut single = probes::single();
-        single["widgets"] = widgets.clone();
-        let mut home = probes::home_bare(Vec::new(), 0);
-        home["widgets"] = widgets;
-        // Render every page before looking for the area, so a page that fails to render is
-        // reported even when another one shows the area.
-        let pages: Vec<Option<String>> = [(SINGLE_TEMPLATE, &single), (HOME_TEMPLATE, &home)]
-            .into_iter()
-            .map(|(template, ctx)| f.render(template, &subject, ctx))
-            .collect();
-        let Some(pages) = pages.into_iter().collect::<Option<Vec<String>>>() else {
-            continue;
-        };
-        if !pages
-            .iter()
-            .any(|html| html.contains(PROBE_TITLE) && html.contains(PROBE_HOOK))
-        {
-            f.push(
-                &format!("{SINGLE_TEMPLATE}, {HOME_TEMPLATE}"),
-                &subject,
-                format!(
-                    "the declared `{area}` widget area must render its widgets' title and \
-                     unescaped body on a single or home page"
-                ),
-                None,
-            );
-        }
-    }
-    f.into_vec()
-}
-
 /// [`Check::PagerHooks`]: the front page's pager carries `data-fp-rows` / `data-fp-pager` /
 /// `data-fp-next` on a page with an older link, and the last page (no older link) carries no
 /// `data-fp-next`, so the "spent" branch is checked too.

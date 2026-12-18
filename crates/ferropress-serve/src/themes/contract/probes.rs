@@ -19,7 +19,8 @@ pub(crate) fn base_ctx() -> Value {
 pub(crate) fn row() -> Value {
     json!({
         "title": "A Post", "url": "/a-post", "excerpt": "", "body": "<p>A post.</p>",
-        "dateline": null, "author": null, "terms": [], "featured_image": null
+        "dateline": null, "author": null, "terms": [], "featured_image": null,
+        "comments_open": true
     })
 }
 
@@ -37,6 +38,7 @@ pub(crate) fn single() -> Value {
     ctx["title"] = json!("Sample Post");
     ctx["body"] = json!("<p>Sample body.</p>");
     ctx["terms"] = json!([]);
+    ctx["comments_open"] = json!(true);
     ctx
 }
 

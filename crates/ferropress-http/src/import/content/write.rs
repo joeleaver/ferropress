@@ -1,6 +1,7 @@
 //! Writing a post or page through the admin services, and reading one back: its stamp
 //! (what an editor can change on it) and its path.
 
+use ferropress_core::comments_open::comments_open;
 use ferropress_core::query::Edge;
 use ferropress_core::value::{Object, ObjectId, TypeName, Value};
 
@@ -31,6 +32,9 @@ pub(super) struct Request {
     pub template: TemplateChoice,
     pub date: DateEdit,
     pub author: ObjectId,
+    /// Whether it takes comments, from WordPress's `comment_status`; `None` (no status in the
+    /// export) leaves an existing entry's setting as it is, and a new one open.
+    pub comments_open: Option<bool>,
 }
 
 /// The page template an imported page is written with. Only a template WordPress names and
@@ -62,6 +66,7 @@ pub(super) async fn create(
                 status: Some(req.status.to_owned()),
                 block_tree: req.tree,
                 excerpt: Some(req.excerpt),
+                comments_open: req.comments_open,
                 featured_media: req.featured,
                 terms: Some(req.terms),
                 new_terms: None,
@@ -77,6 +82,7 @@ pub(super) async fn create(
                 status: Some(req.status.to_owned()),
                 block_tree: req.tree,
                 excerpt: Some(req.excerpt),
+                comments_open: req.comments_open,
                 featured_media: req.featured,
                 parent: req.parent,
                 menu_order: req.menu_order,
@@ -108,6 +114,7 @@ pub(super) async fn update(
                 status: req.status.to_owned(),
                 block_tree: req.tree,
                 excerpt: Some(req.excerpt),
+                comments_open: req.comments_open,
                 featured_media: req.featured,
                 terms: Some(req.terms),
                 new_terms: None,
@@ -124,6 +131,7 @@ pub(super) async fn update(
                 status: req.status.to_owned(),
                 block_tree: req.tree,
                 excerpt: Some(req.excerpt),
+                comments_open: req.comments_open,
                 featured_media: req.featured,
                 parent: req.parent,
                 menu_order: req.menu_order,
@@ -193,6 +201,8 @@ pub(super) struct Current {
     pub stamp: String,
     pub path: String,
     pub status: String,
+    /// Whether it takes new comments here.
+    pub comments_open: bool,
 }
 
 /// Read the entry `id` back, `None` when it is gone.
@@ -235,6 +245,7 @@ pub(super) async fn read_current(
         stamp,
         path: format!("/{key}"),
         status,
+        comments_open: comments_open(&obj),
     }))
 }
 
@@ -284,6 +295,11 @@ fn stamp(
         // Choosing another template here is an edit like any other.
         h.i64(order)
             .str(&str_field(obj, "template").unwrap_or_default());
+    }
+    // Closing or reopening comments here is an edit. Only a closed entry adds to the hash, so
+    // the stamps recorded before comments could be closed still match the open entries.
+    if !comments_open(obj) {
+        h.str("comments closed");
     }
     h.finish()
 }

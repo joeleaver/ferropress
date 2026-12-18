@@ -36,6 +36,10 @@ pub(super) struct CreatePage {
     /// the meta description use it; without one they use the start of the body.
     #[serde(default)]
     pub excerpt: Option<String>,
+    /// Whether the page takes new comments; absent means open. With `false`, visitors
+    /// can't comment or reply, and its approved comments still show.
+    #[serde(default)]
+    pub comments_open: Option<bool>,
     /// "draft" (the default), "pending" (submit for review), or "published".
     #[serde(default)]
     pub status: Option<String>,
@@ -75,6 +79,10 @@ pub(super) struct UpdatePage {
     /// A new excerpt (plain text, at most 1000 characters); "" removes it.
     #[serde(default)]
     pub excerpt: Option<String>,
+    /// `false` closes comments on the page, `true` reopens them. Approved comments stay
+    /// visible either way.
+    #[serde(default)]
+    pub comments_open: Option<bool>,
     /// A new status: draft, pending, published or private. Prefer the publish /
     /// schedule / unpublish tools, which say what they do; the trash has its own
     /// tools (delete_page, restore_page, delete_page_permanently).
@@ -301,6 +309,7 @@ async fn create(
         status: args.status,
         block_tree,
         excerpt: args.excerpt,
+        comments_open: args.comments_open,
         featured_media: args.featured_media,
         parent: args.parent,
         menu_order: args.menu_order,
@@ -341,6 +350,7 @@ async fn update(
         status: edit.status.unwrap_or(current.status),
         block_tree,
         excerpt: edit.excerpt,
+        comments_open: edit.comments_open,
         featured_media,
         parent,
         menu_order: edit.menu_order.unwrap_or(current.menu_order),

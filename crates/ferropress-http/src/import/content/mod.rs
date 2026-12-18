@@ -299,6 +299,24 @@ async fn restamp_if_written(
     Ok(Some(now.path))
 }
 
+/// Say so when WordPress closed comments on an entry this run leaves as it is (edited here
+/// since it was imported, say), and they are open here: visitors can still comment on it.
+fn warn_comments_left_open(
+    run: &mut Run<'_>,
+    entry: &Entry<'_>,
+    request: &write::Request,
+    current: &write::Current,
+) {
+    if request.comments_open == Some(false) && current.comments_open {
+        run.push(
+            Level::Warning,
+            "comments_left_open",
+            &entry.subject,
+            "WordPress closed its comments, but they are open here and this entry is left as it is; close them in its editor (or --overwrite to take the export's version)",
+        );
+    }
+}
+
 /// Whether a kept entry's links, resolving as `asked`, resolve as they did when it
 /// was last written.
 fn links_as_recorded(
@@ -358,6 +376,7 @@ async fn import_one(
             ),
         );
         run.ledger.count(ledger_kind, Did::Conflict);
+        warn_comments_left_open(run, entry, &d.request, c);
         let target = run
             .ledger
             .record(ledger_kind, &id_key)
@@ -393,16 +412,19 @@ async fn import_one(
         }
         Plan::Conflict => {
             match current {
-                Some(c) => place(
-                    run,
-                    paths,
-                    wp_id,
-                    kind,
-                    run.ledger
-                        .record(ledger_kind, &id_key)
-                        .map_or(0, |r| r.target_id),
-                    c.path,
-                ),
+                Some(c) => {
+                    warn_comments_left_open(run, entry, &d.request, &c);
+                    place(
+                        run,
+                        paths,
+                        wp_id,
+                        kind,
+                        run.ledger
+                            .record(ledger_kind, &id_key)
+                            .map_or(0, |r| r.target_id),
+                        c.path,
+                    );
+                }
                 None => {
                     paths.remove(&wp_id);
                 }

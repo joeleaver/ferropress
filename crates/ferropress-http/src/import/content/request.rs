@@ -194,6 +194,7 @@ pub(super) fn build_request(
         template,
         date: entry.date.clone(),
         author,
+        comments_open: item.comments_open(),
     };
     (request, issues)
 }

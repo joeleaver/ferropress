@@ -141,6 +141,11 @@
 //! that embed a form with one indexed traversal, so saving a form re-renders those pages. It
 //! is virtual, so no row changes. A remote server needs it added before this build connects.
 //!
+//! `Post.comments_open` and `Page.comments_open` (Bool) are added in the release after 0.13.0,
+//! the same additive way: `false` when an author closed comments on that entry
+//! (`ferropress_core::comments_open`). Rows written before have no value and read as open. A
+//! remote server needs `comments_open: Bool` added to both types before this build connects.
+//!
 //! Embedding model/dim: `all-MiniLM-L6-v2` @ 384 dims. This is a DEPLOY-TIME
 //! decision baked into every `@index(hnsw)` at first open and effectively
 //! immutable (changing it is a re-index migration): change it before the first
@@ -274,6 +279,7 @@ type Post {
     published_at: DateTime @indexed
     deleted_at: DateTime @indexed
     content_hash: String @indexed
+    comments_open: Bool
 
     search: Vector<384>
         @vectorize(source: "plaintext", model: "all-MiniLM-L6-v2")
@@ -304,6 +310,7 @@ type Page {
     published_at: DateTime @indexed
     deleted_at: DateTime @indexed
     content_hash: String @indexed
+    comments_open: Bool
 
     search: Vector<384>
         @vectorize(source: "plaintext", model: "all-MiniLM-L6-v2")

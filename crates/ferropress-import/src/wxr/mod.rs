@@ -96,7 +96,8 @@ pub struct Item {
     /// Non-empty when the post is password-protected.
     pub password: String,
     pub sticky: bool,
-    /// `open` / `closed`.
+    /// `open` / `closed` (`<wp:comment_status>`); empty when the export has none. See
+    /// [`Item::comments_open`].
     pub comment_status: String,
     /// The original file's URL, on an attachment.
     pub attachment_url: String,
@@ -107,6 +108,16 @@ pub struct Item {
 }
 
 impl Item {
+    /// Whether the item takes new comments, as WordPress decides from its `comment_status`:
+    /// open only for `open`, closed for any other value. `None` when the export has no
+    /// status, which says nothing either way.
+    pub fn comments_open(&self) -> Option<bool> {
+        match self.comment_status.trim() {
+            "" => None,
+            status => Some(status == "open"),
+        }
+    }
+
     /// The value of the first meta row with this key.
     pub fn meta(&self, key: &str) -> Option<&str> {
         self.meta

@@ -78,6 +78,9 @@ pub struct PostDetail {
     /// The author's hand-written summary (plain text); empty when none was written,
     /// and listings, feeds and the meta description then use the start of the body.
     pub excerpt: String,
+    /// Whether the entry takes new comments: `false` once its author closed them. An entry
+    /// that never had the setting is open (`ferropress_core::comments_open`).
+    pub comments_open: bool,
     /// The canonical block tree as JSON — the SPA converts it to the rinch editor
     /// model client-side.
     pub block_tree: serde_json::Value,
@@ -184,6 +187,10 @@ pub struct SaveRequest {
     /// clears it.
     #[serde(default)]
     pub excerpt: Option<String>,
+    /// Open (`true`) or close (`false`) comments on it (see [`PostDetail::comments_open`]). Absent
+    /// leaves the setting as it is.
+    #[serde(default)]
+    pub comments_open: Option<bool>,
     /// The featured image's Media id, or `null`/absent to clear it. The save
     /// reconciles the to-one `featured_media` relation to match.
     #[serde(default)]
@@ -251,6 +258,9 @@ pub struct CreateRequest {
     /// The excerpt (see [`PostDetail::excerpt`]); absent means none.
     #[serde(default)]
     pub excerpt: Option<String>,
+    /// Whether it takes comments (see [`PostDetail::comments_open`]); absent means open.
+    #[serde(default)]
+    pub comments_open: Option<bool>,
     /// An optional featured image (Media id) to attach to the new post.
     #[serde(default)]
     pub featured_media: Option<u64>,

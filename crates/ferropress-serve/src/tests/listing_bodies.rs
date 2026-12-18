@@ -279,6 +279,7 @@ async fn a_listing_envelope_from_before_bodies_is_rebuilt_not_served_bodiless() 
             author_id: None,
             term_ids: Vec::new(),
             featured: None,
+            comments_open: true,
         }],
         total: 1,
         page: 1,

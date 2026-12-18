@@ -1,6 +1,7 @@
 //! Envelope builders: read the store and produce the content-stable cached renders.
 
 use super::*;
+use ferropress_core::comments_open::comments_open;
 
 /// Build the [`CachedPage`] envelope for a permalink, or `None` if no PUBLISHED
 /// entity backs its slug. Resolves the entity, renders + media-rewrites its body,
@@ -140,6 +141,7 @@ pub(crate) async fn cached_page_from_object(
             Some(Value::String(s)) if !s.is_empty() => Some(s.clone()),
             _ => None,
         },
+        comments_open: comments_open(obj),
         summary,
         seo: obj
             .get("seo")
@@ -301,6 +303,7 @@ pub(super) async fn to_cached_home_posts(
             author_id: links.authors[i].first().map(|id| id.0),
             term_ids: links.terms[i].iter().map(|id| id.0).collect(),
             featured: links.featured[i].clone(),
+            comments_open: comments_open(obj),
         })
         .collect())
 }

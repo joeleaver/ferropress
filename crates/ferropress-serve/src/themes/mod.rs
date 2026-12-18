@@ -637,6 +637,8 @@ mod asset_tests;
 #[cfg(test)]
 mod budget_tests;
 #[cfg(test)]
+mod comments_open_tests;
+#[cfg(test)]
 mod files_tests;
 #[cfg(test)]
 mod host_failed_tests;

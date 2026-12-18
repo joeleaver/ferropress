@@ -5,6 +5,7 @@ use uuid::Uuid;
 
 use ferropress_core::PAGE_TYPE;
 use ferropress_core::block::BlockTree;
+use ferropress_core::comments_open::COMMENTS_OPEN_FIELD;
 use ferropress_core::id_fence::delete_retiring_id;
 use ferropress_core::role::Capability;
 use ferropress_core::value::{FieldMap, ObjectId, TypeName, Value};
@@ -34,6 +35,9 @@ pub struct CreateRequest {
     /// The excerpt (see [`super::PageDetail::excerpt`]); absent means none.
     #[serde(default)]
     pub excerpt: Option<String>,
+    /// Whether it takes comments (see [`super::PageDetail::comments_open`]); absent means open.
+    #[serde(default)]
+    pub comments_open: Option<bool>,
     #[serde(default)]
     pub featured_media: Option<u64>,
     #[serde(default)]
@@ -169,6 +173,9 @@ pub async fn create_by(
     fields.insert("block_tree".to_owned(), Value::Json(body.block_tree));
     fields.insert("plaintext".to_owned(), Value::String(tree.plaintext()));
     fields.insert("excerpt".to_owned(), Value::String(excerpt));
+    if let Some(open) = body.comments_open {
+        fields.insert(COMMENTS_OPEN_FIELD.to_owned(), Value::Bool(open));
+    }
     fields.insert("menu_order".to_owned(), Value::I32(body.menu_order));
     fields.insert("template".to_owned(), Value::String(template));
     fields.insert("created_at".to_owned(), Value::DateTime(now));

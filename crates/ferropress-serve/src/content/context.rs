@@ -77,6 +77,9 @@ pub(super) struct SingleCtx<'a> {
     /// only, name-sorted for a deterministic display order.
     pub(super) terms: Vec<TermChipCtx>,
     pub(super) body: &'a str,
+    /// Whether the entry takes new comments. A theme may say so near the comments island,
+    /// which itself shows "Comments are closed" instead of its form.
+    pub(super) comments_open: bool,
     /// The post listed after this one (published earlier), composed live from the content
     /// index; `None` on a page, and on the oldest post.
     pub(super) older: Option<NeighbourCtx>,
@@ -334,6 +337,8 @@ pub(super) struct PostSummary {
     /// Its displayed width and height in pixels, if on record.
     pub(super) featured_image_width: Option<u32>,
     pub(super) featured_image_height: Option<u32>,
+    /// Whether the post takes new comments — the galley twin of [`SingleCtx::comments_open`].
+    pub(super) comments_open: bool,
 }
 
 /// One resolved term chip: display name + canonical archive href (percent-encoded for

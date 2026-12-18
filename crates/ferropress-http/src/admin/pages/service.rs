@@ -6,6 +6,7 @@
 
 use ferropress_core::PAGE_TYPE;
 use ferropress_core::block::BlockTree;
+use ferropress_core::comments_open::{COMMENTS_OPEN_FIELD, comments_open};
 use ferropress_core::role::Capability;
 use ferropress_core::status::Status;
 use ferropress_core::value::{FieldMap, Object, ObjectId, TypeName, Value};
@@ -165,6 +166,7 @@ pub async fn get(state: &AppState, who: &AuthedUser, id: u64) -> Result<PageDeta
         path,
         status: str_field(&obj, "status").unwrap_or_default(),
         excerpt: str_field(&obj, "excerpt").unwrap_or_default(),
+        comments_open: comments_open(&obj),
         block_tree: json_field(&obj, "block_tree").unwrap_or_else(|| {
             BlockTree::from_blocks(Vec::new())
                 .to_json_value()
@@ -363,6 +365,9 @@ pub async fn save(
     patch.insert("plaintext".to_owned(), Value::String(tree.plaintext()));
     if let Some(excerpt) = excerpt {
         patch.insert("excerpt".to_owned(), Value::String(excerpt));
+    }
+    if let Some(open) = body.comments_open {
+        patch.insert(COMMENTS_OPEN_FIELD.to_owned(), Value::Bool(open));
     }
     patch.insert("menu_order".to_owned(), Value::I32(body.menu_order));
     patch.insert("template".to_owned(), Value::String(template));

@@ -33,7 +33,7 @@ impl Converter<'_, '_> {
     }
 
     /// Parse a fragment and convert it with `read`, then account for the font size of all
-    /// the text in it ([`Self::settle`]). `Err`: it was kept as plain text
+    /// the text in it ([`Self::settle`]) and the colours and fonts it loses ([`Self::text_looks`]). `Err`: it was kept as plain text
     /// ([`Parsed::Text`]).
     pub(crate) fn read_html<T>(
         &mut self,
@@ -45,6 +45,7 @@ impl Converter<'_, '_> {
                 let from = self.logged();
                 let out = read(self, &doc);
                 self.settle(&doc, from);
+                self.text_looks(&doc);
                 Ok(out)
             }
             Parsed::Text(text) => Err(text),

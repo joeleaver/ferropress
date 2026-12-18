@@ -12,6 +12,7 @@ use uuid::Uuid;
 
 use ferropress_core::POST_TYPE;
 use ferropress_core::block::BlockTree;
+use ferropress_core::comments_open::{COMMENTS_OPEN_FIELD, comments_open};
 use ferropress_core::id_fence::delete_retiring_id;
 use ferropress_core::query::Edge;
 use ferropress_core::role::Capability;
@@ -154,6 +155,7 @@ pub async fn get(state: &AppState, who: &AuthedUser, id: u64) -> Result<PostDeta
         slug,
         status: str_field(&obj, "status").unwrap_or_default(),
         excerpt: str_field(&obj, "excerpt").unwrap_or_default(),
+        comments_open: comments_open(&obj),
         block_tree: json_field(&obj, "block_tree").unwrap_or_else(|| {
             // A post with no body yet: hand back a valid empty tree so the editor
             // always loads a well-formed document.
@@ -335,6 +337,9 @@ pub async fn save(
     if let Some(excerpt) = excerpt {
         patch.insert("excerpt".to_owned(), Value::String(excerpt));
     }
+    if let Some(open) = body.comments_open {
+        patch.insert(COMMENTS_OPEN_FIELD.to_owned(), Value::Bool(open));
+    }
     // Refresh the @vectorize source so search tracks the edit.
     patch.insert("plaintext".to_owned(), Value::String(tree.plaintext()));
     patch.insert("updated_at".to_owned(), Value::DateTime(now));
@@ -458,6 +463,9 @@ pub async fn create_by(
     fields.insert("post_type".to_owned(), Value::String("post".to_owned()));
     fields.insert("block_tree".to_owned(), Value::Json(body.block_tree));
     fields.insert("excerpt".to_owned(), Value::String(excerpt));
+    if let Some(open) = body.comments_open {
+        fields.insert(COMMENTS_OPEN_FIELD.to_owned(), Value::Bool(open));
+    }
     // Derive the @vectorize source so a new post is immediately searchable.
     fields.insert("plaintext".to_owned(), Value::String(tree.plaintext()));
     fields.insert("created_at".to_owned(), Value::DateTime(now));

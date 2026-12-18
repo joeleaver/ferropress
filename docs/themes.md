@@ -88,7 +88,7 @@ max = 10
 | `id` | The theme's identity: the stored setting value, and part of its asset URLs. ASCII letters, digits, `-` and `_`; no dots. Must be unique across the themes dir. |
 | `name` | The label the admin shows. Defaults to `id`. |
 | `[menus]` | The nav locations the theme renders, as `key = "Label"`. The admin assigns a menu to each; templates read it as `nav.<key>`. Absent or empty means one location, `primary`. |
-| `[widget_areas]` | The widget areas the theme renders, as `key = "Label"`. Keys use ASCII letters, digits, `-` and `_`, and may not start with `_`. Templates read an area as `widgets.<key>` (or `widgets["below-post"]` for a key with a `-`). Absent means none. |
+| `[widget_areas]` | The widget areas the theme renders, as `key = "Label"`. Keys use ASCII letters, digits, `-` and `_`, and may not start with `_`. Templates read an area as `widgets.<key>` (or `widgets["below-post"]` for a key with a `-`). Every page gets `widgets`, so an area may be drawn in any template core renders: `base.html` (every page), `single.html`, `page-wide.html`, a declared page template's `page-<name>.html`, `home.html` (the front page and archives), `404.html` or `form.html`. The [contract check](#checking-a-theme-against-the-contract) passes an area that at least one of them shows; one drawn in none of them (only in a partial no page includes, say) fails. Absent means none. |
 | `[page_templates]` | The theme's own page templates, as `name = "Label"`, each rendered from `page-<name>.html`. See [Page templates](#page-templates). |
 | `[settings.<key>]` | An option the site owner can set in the admin, read by templates as `theme_settings.<key>`. See [Theme options](#theme-options). |
 | `[listing]` | How listings present their rows. `excerpt_chars` is the length of a row's derived excerpt. See [Listing excerpts](#listing-excerpts). |
@@ -457,6 +457,7 @@ custom menu link (`nav.<location>[].href`) is sent as the author wrote it.
 | `newer` | object or null | single | The post listed before this one, published after it. Null on a page and on the newest post. |
 | `newer.title` | string | single | Its title. Can be empty. |
 | `newer.url` | string | single | Its URL. |
+| `comments_open` | bool | single | The entry takes new comments. `false` once its author closed them; the comments island then lists the approved comments and says "Comments are closed" instead of showing its form. See [Closed comments](#closed-comments). |
 | `posts` | list | home | The posts on this page of the list. |
 | `posts[].title` | string | home | The post title. Can be empty (see below). |
 | `posts[].url` | string | home | The post's URL. |
@@ -468,6 +469,7 @@ custom menu link (`nav.<location>[].href`) is sent as the author wrote it.
 | `posts[].featured_image_srcset` | string or null | home | As `featured_image_srcset`. |
 | `posts[].featured_image_width` | number or null | home | As `featured_image_width`. |
 | `posts[].featured_image_height` | number or null | home | As `featured_image_height`. |
+| `posts[].comments_open` | bool | home | As `comments_open`. |
 | `posts[].terms` | list | home | Its categories and tags. |
 | `posts[].terms[].name` | string | home | As `terms[].name`. |
 | `posts[].terms[].href` | string | home | As `terms[].href`. |
@@ -970,6 +972,20 @@ They are filled in on every request from what is published now, as the nav menus
 publishing, unpublishing, trashing, redating, retitling or moving a post changes its
 neighbours' links at once, with no page rebuilt.
 
+## Closed comments
+
+An author can close comments on one post or page, in its editor's Discussion section or
+over MCP, and an import closes them where WordPress had. The public comment endpoint then
+refuses every new comment and reply on it, whatever the page shows, and the comments island
+lists the approved comments with a "Comments are closed." line where its form was. A theme
+needs nothing for that.
+
+`comments_open` (and `posts[].comments_open` on listing rows) is there for the rest of the
+page: a "Leave a comment" link on listing rows that leads to the island, say, as the
+example theme's `home.html` has, or a note beside the island. Closing or reopening is a save
+of the entry, so its own page and every listing showing it are rendered again with the new
+value.
+
 ## Hooks and islands
 
 A few attributes and ids let core's scripts and the interactive islands work with any theme's
@@ -982,7 +998,7 @@ markup. The contract checker verifies them.
 | `data-fp-next` | `home.html`: the link to `pager.older` | The page endless scroll fetches next. Only when `pager.older` is set. |
 | `id="fp-search"` | anywhere, only `{% if features.search %}` | The search island mounts here. |
 | `data-fp-island="search"` | rendered by core inside a Search widget | The same island, for each Search widget. |
-| `id="fp-comments"` | `single.html`, not when `preview_status` is set | The live comments island mounts here. |
+| `id="fp-comments"` | `single.html`, not when `preview_status` is set | The live comments island mounts here. Keep it when `comments_open` is false: the island still lists the approved comments. |
 
 Write each `data-fp-*` hook as a bare attribute right before the tag's closing `>`
 (`<ol class="rows" data-fp-rows>`), as the example does; the checker looks for it that way.
@@ -1253,7 +1269,7 @@ A whole-theme zip from another site's Export screen imports as the very same fil
 Ferropress ships a checker for the structural contract above: that every theme folder loads
 (including that templates read only declared [theme options](#theme-options), and that
 `[listing]` is valid), the pager and
-archive hooks, that terms, archive fields and every declared widget area reach the page, that search is not
+archive hooks, that terms and archive fields reach the page, that every declared widget area reaches some page that can show it (see `[widget_areas]` in [`theme.toml`](#themetoml)), that search is not
 mounted when `features.search` is false, that a listing row's body shown as markup is not
 escaped, that every page shape renders (every declared [page template](#page-templates)
 included, with a body of several `<h2>` sections), that every literal `asset_url` reference

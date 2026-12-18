@@ -136,3 +136,17 @@ fn https_export_namespaces_are_read() {
     assert_eq!(export.items.len(), parse(SAMPLE).unwrap().items.len());
     assert_eq!(item(&export, 10).excerpt, "A <em>night</em> train.");
 }
+
+#[test]
+fn comment_status_maps_as_wordpress_reads_it() {
+    let with = |status: &str| Item {
+        comment_status: status.to_owned(),
+        ..Item::default()
+    };
+    assert_eq!(with("open").comments_open(), Some(true));
+    assert_eq!(with("closed").comments_open(), Some(false));
+    // WordPress takes comments only on `open`; any other word closes them.
+    assert_eq!(with("registered_only").comments_open(), Some(false));
+    assert_eq!(with("").comments_open(), None, "no status says nothing");
+    assert_eq!(with(" open\n").comments_open(), Some(true));
+}

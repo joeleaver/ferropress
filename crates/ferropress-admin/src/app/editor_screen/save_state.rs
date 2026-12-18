@@ -26,6 +26,8 @@ pub(in crate::app) struct Fields {
     /// The publish-date control's value (`None` is "Immediately").
     pub(in crate::app) publish_date: Option<String>,
     pub(in crate::app) excerpt: String,
+    /// Whether the entry takes new comments.
+    pub(in crate::app) comments_open: bool,
     /// A post's assigned term ids, sorted.
     pub(in crate::app) terms: Vec<u64>,
     /// A post's new inline tags, and the text still in its tag inputs, sorted.
@@ -112,6 +114,7 @@ pub(in crate::app) fn fields(ectx: EditorCtx) -> Fields {
         featured: ectx.featured.get().map(|f| f.id),
         publish_date: ectx.publish.chosen.get(),
         excerpt: ectx.excerpt.get(),
+        comments_open: ectx.comments_open.get(),
         terms,
         new_tags,
         page: page.then(|| {
@@ -285,6 +288,9 @@ mod tests {
         assert_eq!(a, b);
         b.excerpt = "A summary".into();
         assert_ne!(a, b);
+        let mut c = a.clone();
+        c.comments_open = !a.comments_open;
+        assert_ne!(a, c, "closing comments is an unsaved change");
     }
 
     #[test]

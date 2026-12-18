@@ -227,6 +227,12 @@ fn fingerprint(item: &Item) -> String {
         .collect();
     meta.sort();
     h.strs(&meta);
+    // Only a closed item adds to the hash, so an open one keeps the fingerprint it had before
+    // comments could be closed, and a re-run updates (or, when edited here, reports) only the
+    // entries WordPress closed. No status is as good as open: it changes nothing here.
+    if item.comments_open() == Some(false) {
+        h.str("comments closed");
+    }
     h.finish()
 }
 

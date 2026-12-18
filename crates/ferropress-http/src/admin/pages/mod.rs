@@ -100,6 +100,9 @@ pub struct PageDetail {
     /// The author's hand-written summary (plain text); empty when none was written, and
     /// the meta description then uses the start of the body.
     pub excerpt: String,
+    /// Whether the entry takes new comments: `false` once its author closed them. An entry
+    /// that never had the setting is open (`ferropress_core::comments_open`).
+    pub comments_open: bool,
     pub block_tree: serde_json::Value,
     pub updated_at: Option<i64>,
     pub menu_order: i32,
@@ -186,6 +189,10 @@ pub struct SaveRequest {
     /// The excerpt (see [`PageDetail::excerpt`]). Absent leaves it as it is; `""` clears it.
     #[serde(default)]
     pub excerpt: Option<String>,
+    /// Open (`true`) or close (`false`) comments on it (see [`PageDetail::comments_open`]). Absent
+    /// leaves the setting as it is.
+    #[serde(default)]
+    pub comments_open: Option<bool>,
     #[serde(default)]
     pub featured_media: Option<u64>,
     /// The parent page id (hierarchy), or `null`/absent for a top-level page.
