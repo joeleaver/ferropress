@@ -42,7 +42,9 @@ impl Converter<'_, '_> {
             self.noteaser();
         }
         if self.breaks && self.layouts == 0 {
-            let text = self.more_text(b.attr_str("customText").unwrap_or_default());
+            // Tags in it are not words, as WordPress strips them.
+            let written = parse::plain_text(b.attr_str("customText").unwrap_or_default());
+            let text = self.more_text(&written);
             out.push(block(BlockKind::More { text }));
         } else {
             self.more_dropped(1);

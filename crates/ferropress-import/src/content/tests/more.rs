@@ -17,6 +17,21 @@ fn paragraphs(blocks: &[Block]) -> Vec<String> {
         .collect()
 }
 
+/// The text of every block with runs, at any depth.
+fn texts(blocks: &[Block]) -> Vec<String> {
+    let mut out = Vec::new();
+    for b in blocks {
+        match &b.kind {
+            BlockKind::Paragraph { runs, .. }
+            | BlockKind::Heading { runs, .. }
+            | BlockKind::Quote { runs } => out.push(text(runs)),
+            _ => {}
+        }
+        out.extend(texts(&b.children));
+    }
+    out
+}
+
 #[test]
 fn a_classic_break_between_paragraphs_is_kept() {
     let fx = Fixture::new();
@@ -63,7 +78,7 @@ fn a_break_mid_paragraph_ends_the_paragraph_there() {
 fn the_more_block_is_kept_with_its_text() {
     let fx = Fixture::new();
     let body = "<!-- wp:paragraph -->\n<p>Lead.</p>\n<!-- /wp:paragraph -->\n\n\
-                <!-- wp:more {\"customText\":\"Keep  reading\"} -->\n<!--more Keep reading-->\n\
+                <!-- wp:more {\"customText\":\"Keep  <em>reading</em>\"} -->\n<!--more Keep reading-->\n\
                 <!-- /wp:more -->\n\n<!-- wp:paragraph -->\n<p>Rest.</p>\n<!-- /wp:paragraph -->";
     let out = fx.convert_str(body, 1);
     assert_eq!(
@@ -101,12 +116,17 @@ fn a_second_break_or_one_inside_another_block_is_removed() {
     );
     assert_eq!(codes(&out), [MORE_DROPPED]);
 
-    for nested in [
-        "<ul><li>Item<!--more--> more</li></ul><p>After.</p>",
-        "<blockquote><p>Said<!--more--> so.</p></blockquote>",
-        "<h2>Title<!--more--></h2>",
-        "[caption id=\"\" width=\"300\"]<img src=\"https://elsewhere.example/a.jpg\"> \
-         Caption<!--more-->[/caption]",
+    // Each with the text the break was in, which stays whole: nothing split there.
+    for (nested, whole) in [
+        (
+            "<ul><li>Item<!--more--> more</li></ul><p>After.</p>",
+            "Item more",
+        ),
+        (
+            "<blockquote><p>Said<!--more--> so.</p></blockquote>",
+            "Said so.",
+        ),
+        ("<h2>Title<!--more--> here</h2>", "Title here"),
     ] {
         let out = fx.convert_str(nested, 1);
         assert_eq!(out.tree.more_at(), None, "{nested}: {:#?}", out.tree.blocks);
@@ -115,7 +135,14 @@ fn a_second_break_or_one_inside_another_block_is_removed() {
             "{nested}: {:?}",
             codes(&out)
         );
+        let texts = texts(&out.tree.blocks);
+        assert!(texts.iter().any(|t| t == whole), "{nested}: {texts:?}");
     }
+    let caption = "[caption id=\"\" width=\"300\"]<img src=\"https://elsewhere.example/a.jpg\"> \
+                   Caption<!--more-->[/caption]";
+    let out = fx.convert_str(caption, 1);
+    assert_eq!(out.tree.more_at(), None, "{:#?}", out.tree.blocks);
+    assert!(codes(&out).contains(&MORE_DROPPED), "{:?}", codes(&out));
 
     let columns = "<!-- wp:columns -->\n<div class=\"wp-block-columns\"><!-- wp:column -->\n\
                    <div class=\"wp-block-column\"><!-- wp:more -->\n<!--more-->\n<!-- /wp:more -->\n\

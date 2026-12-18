@@ -891,9 +891,11 @@ excerpt, which stays the post's own, as in WordPress.
 - **Its own link text** (`<!--more Read the whole story-->`, the block's *customText*) is
   kept, tags removed and spaces collapsed, for the theme to show; past 120 characters it is
   dropped (`more_text_dropped`) and the theme's own words show.
-- **One break a body**, between two of its top-level blocks, as WordPress counts only the
-  first. A second one, and one inside a list, quote, layout's column, caption or heading,
-  is removed and reported (`more_dropped`); so is one in a comment's text.
+- **One break a body**, between two of its top-level blocks: the first such break is kept.
+  A second one, and one inside a list, quote, layout's column, caption or heading, is
+  removed and reported (`more_dropped`); so is one in a comment's text. (WordPress cuts at
+  the first break wherever it is; where that one was inside another block, the listing
+  now stops at the next top-level break, or shows the whole post.)
 - `<!--noteaser-->` (show only what follows the break on the post's page) has no
   counterpart, and is reported (`more_noteaser_dropped`).
 
