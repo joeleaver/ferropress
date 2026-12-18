@@ -307,6 +307,7 @@ fn peek(block: &Block) -> PeekLine {
         BlockKind::Spacer { height } => ("\u{2195}".to_owned(), format!("Spacer, {height}")),
         BlockKind::Button { label, .. } => ("\u{25ad}".to_owned(), format!("Button, {label}")),
         BlockKind::Separator {} => ("\u{2014}".to_owned(), "Separator".to_owned()),
+        BlockKind::More { .. } => ("\u{2702}".to_owned(), "Read more".to_owned()),
         BlockKind::Embed { provider, .. } => ("\u{2197}".to_owned(), format!("Embed, {provider}")),
         BlockKind::Custom { .. } => ("\u{2726}".to_owned(), "Plugin block".to_owned()),
         BlockKind::Cell { .. } => ("".to_owned(), "Cell".to_owned()),

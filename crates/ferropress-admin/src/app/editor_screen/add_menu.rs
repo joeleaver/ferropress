@@ -1,12 +1,14 @@
 //! What the block handle's "+" menu adds below a block: the text blocks (made by
 //! an editor command on the empty paragraph opened for them), the figures a
-//! picker fills (an image, a gallery), a separator, a spacer, a button, and a layout in one
+//! picker fills (an image, a gallery), a separator, a spacer, a button, the read-more
+//! break (once, in the post's own document), and a layout in one
 //! of the [`Preset`] shapes, each drawn in the menu as its row of cells.
 
 use ferropress_core::LAYOUT_DEPTH_MAX;
 use ferropress_core::block::Block;
 use ferropress_editor_bridge::button_edit::button;
 use ferropress_editor_bridge::layout_edit::{Preset, layout_of, spacer};
+use ferropress_editor_bridge::more_edit::more;
 
 /// A kind of block the "+" menu adds below a block.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -23,12 +25,13 @@ pub(super) enum AddChoice {
     Separator,
     Spacer,
     Button,
+    More,
     Layout(Preset),
 }
 
 impl AddChoice {
     /// The menu's blocks, in order; the layouts follow under their own heading.
-    pub(super) const BLOCKS: [AddChoice; 12] = [
+    pub(super) const BLOCKS: [AddChoice; 13] = [
         AddChoice::Paragraph,
         AddChoice::Heading2,
         AddChoice::Heading3,
@@ -41,6 +44,7 @@ impl AddChoice {
         AddChoice::Separator,
         AddChoice::Spacer,
         AddChoice::Button,
+        AddChoice::More,
     ];
 
     /// The menu's layouts, one per preset.
@@ -62,6 +66,7 @@ impl AddChoice {
             AddChoice::Separator => "Separator",
             AddChoice::Spacer => "Spacer",
             AddChoice::Button => "Button",
+            AddChoice::More => "Read more",
             AddChoice::Layout(preset) => preset.label(),
         }
     }
@@ -76,6 +81,7 @@ impl AddChoice {
             | AddChoice::Gallery
             | AddChoice::Spacer
             | AddChoice::Button
+            | AddChoice::More
             | AddChoice::Layout(_) => None,
             AddChoice::Separator => Some("insertHorizontalRule"),
             AddChoice::Heading2 => Some("setHeading2"),
@@ -88,21 +94,28 @@ impl AddChoice {
     }
 
     /// The figure that takes the empty paragraph's place, made at once (no
-    /// picker): a spacer, a button (which asks for its link), or a layout of
-    /// empty cells.
+    /// picker): a spacer, a button (which asks for its link), the read-more break, or a
+    /// layout of empty cells.
     pub(super) fn figure(self) -> Option<Block> {
         match self {
             AddChoice::Spacer => Some(spacer()),
             AddChoice::Button => Some(button()),
+            AddChoice::More => Some(more()),
             AddChoice::Layout(preset) => Some(layout_of(preset)),
             _ => None,
         }
     }
 
     /// Whether it can go in an editor `depth` layouts deep (0: the document
-    /// itself): a layout only where it would not nest past `LAYOUT_DEPTH_MAX`.
+    /// itself): a layout only where it would not nest past `LAYOUT_DEPTH_MAX`, the
+    /// read-more break only in the document itself, between its top-level blocks (the
+    /// menu also offers no second one: `more_edit::holds_more`).
     pub(super) fn fits_at(self, depth: usize) -> bool {
-        !matches!(self, AddChoice::Layout(_)) || depth < LAYOUT_DEPTH_MAX
+        match self {
+            AddChoice::Layout(_) => depth < LAYOUT_DEPTH_MAX,
+            AddChoice::More => depth == 0,
+            _ => true,
+        }
     }
 }
 
@@ -141,6 +154,7 @@ mod tests {
                 None,
                 None,
                 Some("insertHorizontalRule"),
+                None,
                 None,
                 None,
             ]
@@ -187,6 +201,13 @@ mod tests {
             assert!(!choice.fits_at(LAYOUT_DEPTH_MAX));
         }
         assert!(AddChoice::Spacer.fits_at(LAYOUT_DEPTH_MAX));
+        // The break goes in whole, and only in the post's own document.
+        assert_eq!(
+            AddChoice::More.figure().map(|b| b.kind),
+            Some(ferropress_core::block::BlockKind::more())
+        );
+        assert!(AddChoice::More.fits_at(0));
+        assert!(!AddChoice::More.fits_at(1));
     }
 
     #[test]
