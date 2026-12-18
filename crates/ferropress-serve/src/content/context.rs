@@ -77,8 +77,9 @@ pub(super) struct SingleCtx<'a> {
     /// only, name-sorted for a deterministic display order.
     pub(super) terms: Vec<TermChipCtx>,
     pub(super) body: &'a str,
-    /// Whether the entry takes new comments. A theme may say so near the comments island,
-    /// which itself shows "Comments are closed" instead of its form.
+    /// Whether the entry takes new comments: its own setting and the site's both open
+    /// ([`ferropress_core::comments_open::takes_comments`]). A theme may say so near the
+    /// comments island, which itself shows "Comments are closed" instead of its form.
     pub(super) comments_open: bool,
     /// The post listed after this one (published earlier), composed live from the content
     /// index; `None` on a page, and on the oldest post.

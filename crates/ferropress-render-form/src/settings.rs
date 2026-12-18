@@ -8,6 +8,7 @@
 
 use crate::analytics::{AnalyticsProvider, ID_KEY, PROVIDER_KEY, PROVIDER_NONE};
 use crate::schema::{Choice, Condition, ControlKind, Field, FormSchema, FormSection, TextFormat};
+use ferropress_core::comments_open::SITE_COMMENTS_OPEN_KEY;
 use ferropress_core::typography::TEXTURIZE_SETTING_KEY;
 use serde_json::Value;
 
@@ -307,6 +308,7 @@ pub fn schema_for_settings(themes: &[Choice]) -> FormSchema {
                     typography_field(),
                 ],
             },
+            discussion_section(),
             analytics_section(),
         ],
     }
@@ -330,6 +332,33 @@ fn typography_field() -> Field {
             text: Some("Curl quotes and dashes".to_owned()),
         },
         visible_when: None,
+    }
+}
+
+/// The Discussion section: whether the site takes new comments at all. Closed, it closes
+/// comments on every post and page, old ones included, whatever each one's own setting says;
+/// open (the default) leaves each one's own setting in force (`ferropress_core::comments_open`).
+fn discussion_section() -> FormSection {
+    FormSection {
+        id: "discussion".to_owned(),
+        title: "Discussion".to_owned(),
+        help: None,
+        fields: vec![Field {
+            key: SITE_COMMENTS_OPEN_KEY.to_owned(),
+            label: "Comments".to_owned(),
+            help: Some(
+                "Turn it off to close comments on every post and page, old ones included: \
+                 visitors still see the approved comments, with no form, and you can still \
+                 moderate them. Turned on, each post and page takes comments unless its own \
+                 Discussion setting closes them."
+                    .to_owned(),
+            ),
+            default: Value::Bool(true),
+            widget: ControlKind::Toggle {
+                text: Some("Allow comments".to_owned()),
+            },
+            visible_when: None,
+        }],
     }
 }
 

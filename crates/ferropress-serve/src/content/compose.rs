@@ -167,7 +167,8 @@ pub(super) async fn compose_single(
         featured_image_height: page.featured.as_ref().and_then(|f| f.height),
         terms: resolve_chips(chrome.taxonomies, &page.term_ids),
         body: &page.body,
-        comments_open: page.comments_open,
+        // Closed site-wide closes every entry; open leaves the entry's own setting.
+        comments_open: chrome.settings.comments_open && page.comments_open,
         older: neighbour(neighbours.older),
         newer: neighbour(neighbours.newer),
     };
@@ -241,7 +242,7 @@ pub(super) fn post_summaries(
             featured_image_srcset: p.featured.as_ref().and_then(|f| f.srcset.clone()),
             featured_image_width: p.featured.as_ref().and_then(|f| f.width),
             featured_image_height: p.featured.as_ref().and_then(|f| f.height),
-            comments_open: p.comments_open,
+            comments_open: chrome.settings.comments_open && p.comments_open,
         })
         .collect()
 }

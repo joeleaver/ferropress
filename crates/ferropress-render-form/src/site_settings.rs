@@ -14,6 +14,7 @@
 use serde::Serialize;
 use serde_json::{Map, Value};
 
+use ferropress_core::comments_open::SITE_COMMENTS_OPEN_KEY;
 use ferropress_core::typography::TEXTURIZE_SETTING_KEY;
 
 use crate::analytics::Analytics;
@@ -82,6 +83,11 @@ pub struct SiteSettings {
     /// stored, so turning it on or off rebuilds every cached page. Off by default; a site
     /// imported from WordPress is switched on once (`ferropress_core::typography`).
     pub texturize: bool,
+    /// `discussion.comments_open`: whether the site takes new comments at all. Off closes
+    /// comments on every entry, whatever its own setting; on (the default) leaves each
+    /// entry's own (`ferropress_core::comments_open`). Read live, like the rest: the cached
+    /// envelopes hold each entry's own setting, and the theme's `comments_open` is both.
+    pub comments_open: bool,
     /// This server can't take form posts (it has no server secret), so every form on it is
     /// shown closed. Like `logo_url`, not projected from the values map: the server sets it
     /// on the first snapshot and the serve layer's settings handle keeps it.
@@ -157,6 +163,7 @@ impl SiteSettings {
             forms_unavailable: false,
             analytics: Analytics::from_values(values),
             texturize: boolean(TEXTURIZE_SETTING_KEY, false),
+            comments_open: boolean(SITE_COMMENTS_OPEN_KEY, true),
         }
     }
 
@@ -202,6 +209,7 @@ mod tests {
         assert_eq!(s.title_or_default(), "Ferropress");
         assert_eq!(s.theme, "letterpress");
         assert!(!s.texturize, "text is shown as typed by default");
+        assert!(s.comments_open, "a site takes comments by default");
     }
 
     #[test]
@@ -221,6 +229,7 @@ mod tests {
         m.insert("reading.search_engine_visible".into(), json!(false));
         m.insert("site.timezone".into(), json!("Europe/London"));
         m.insert(TEXTURIZE_SETTING_KEY.into(), json!(true));
+        m.insert(SITE_COMMENTS_OPEN_KEY.into(), json!(false));
 
         let s = SiteSettings::from_values(&m);
         assert_eq!(s.title, "The Composing Room");
@@ -230,6 +239,7 @@ mod tests {
         assert!(!s.search_engine_visible);
         assert_eq!(s.timezone, "Europe/London");
         assert!(s.texturize);
+        assert!(!s.comments_open);
     }
 
     #[test]
