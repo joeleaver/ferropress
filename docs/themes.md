@@ -451,6 +451,7 @@ custom menu link (`nav.<location>[].href`) is sent as the author wrote it.
 | `terms[].taxonomy` | string | single | The taxonomy's key (e.g. `category`). |
 | `terms[].hierarchical` | bool | single | The taxonomy is hierarchical (categories) rather than flat (tags). |
 | `body` | HTML | single | The rendered post body, sanitized; write it with `\| safe`. |
+| `comments_open` | bool | single | The entry takes new comments. `false` once its author closed them; the comments island then lists the approved comments and says "Comments are closed" instead of showing its form. See [Closed comments](#closed-comments). |
 | `posts` | list | home | The posts on this page of the list. |
 | `posts[].title` | string | home | The post title. Can be empty (see below). |
 | `posts[].url` | string | home | The post's URL. |
@@ -462,6 +463,7 @@ custom menu link (`nav.<location>[].href`) is sent as the author wrote it.
 | `posts[].featured_image_srcset` | string or null | home | As `featured_image_srcset`. |
 | `posts[].featured_image_width` | number or null | home | As `featured_image_width`. |
 | `posts[].featured_image_height` | number or null | home | As `featured_image_height`. |
+| `posts[].comments_open` | bool | home | As `comments_open`. |
 | `posts[].terms` | list | home | Its categories and tags. |
 | `posts[].terms[].name` | string | home | As `terms[].name`. |
 | `posts[].terms[].href` | string | home | As `terms[].href`. |
@@ -942,6 +944,20 @@ plugin whose block it uses change), so
 rendering it costs nothing extra per request. Write it with `| safe`; escaped, it would show as
 markup text, and the contract checker fails a theme that does that.
 
+## Closed comments
+
+An author can close comments on one post or page, in its editor's Discussion section or
+over MCP, and an import closes them where WordPress had. The public comment endpoint then
+refuses every new comment and reply on it, whatever the page shows, and the comments island
+lists the approved comments with a "Comments are closed." line where its form was. A theme
+needs nothing for that.
+
+`comments_open` (and `posts[].comments_open` on listing rows) is there for the rest of the
+page: a "Leave a comment" link on listing rows that leads to the island, say, as the
+example theme's `home.html` has, or a note beside the island. Closing or reopening is a save
+of the entry, so its own page and every listing showing it are rendered again with the new
+value.
+
 ## Hooks and islands
 
 A few attributes and ids let core's scripts and the interactive islands work with any theme's
@@ -954,7 +970,7 @@ markup. The contract checker verifies them.
 | `data-fp-next` | `home.html`: the link to `pager.older` | The page endless scroll fetches next. Only when `pager.older` is set. |
 | `id="fp-search"` | anywhere, only `{% if features.search %}` | The search island mounts here. |
 | `data-fp-island="search"` | rendered by core inside a Search widget | The same island, for each Search widget. |
-| `id="fp-comments"` | `single.html`, not when `preview_status` is set | The live comments island mounts here. |
+| `id="fp-comments"` | `single.html`, not when `preview_status` is set | The live comments island mounts here. Keep it when `comments_open` is false: the island still lists the approved comments. |
 
 Write each `data-fp-*` hook as a bare attribute right before the tag's closing `>`
 (`<ol class="rows" data-fp-rows>`), as the example does; the checker looks for it that way.

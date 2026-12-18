@@ -49,6 +49,7 @@ date (an unscheduled draft) is "no date".
 | `publish` / `future` / `draft` / `pending` / `private` / `trash` | Published / Scheduled / Draft / Pending / Private / Trashed | `auto-draft` and `inherit` revisions are skipped |
 | password-protected post | Private | Ferropress has no per-post passwords; reported |
 | sticky | — | reported (no sticky flag yet) |
+| `comment_status` | comments open or closed | `open` opens them, any other value closes them, as WordPress reads it; an export without it leaves them as they are (open on a new entry). See *Closed comments* |
 | `post_date_gmt` | publish date in the site's time zone | an unscheduled draft (zero GMT date) uses `post_date` as site wall-clock |
 | author | User | see *Authors* |
 | category (with parents), tag | Term (category hierarchy kept), Term | archive paths `/category/parent/child` and `/tag/slug` match WordPress's defaults |
@@ -143,6 +144,23 @@ after an upgrade* below). The editor's bookkeeping meta (`_edit_lock`, `_edit_la
 and are not listed in the report: they record who had the editor open and when, or
 cache what an embed's provider answered, not content. A Scheduled post that has gone
 live since the import still counts as unchanged.
+
+### Closed comments
+
+An entry's `<wp:comment_status>` says whether it takes comments, and the import sets the
+entry's setting from it: closed for anything but `open`. WordPress exports most pages
+closed, so most imported pages are too; open one in its editor (Discussion) to let visitors
+comment on it. WordPress's *Automatically close comments on posts older than N days* is a
+site setting, not in the export, so a post it closed by age arrives open.
+
+Ferropress 0.13.0 and older imported every entry open. A re-run follows the rules above:
+only a closed entry's fingerprint takes in its status, so the entries WordPress closed count
+as changed and every other entry stays unchanged. A closed one that is as the import left
+it is updated, and its comments closed. One edited in Ferropress since is left as it is
+(`edited_locally`), and when its comments are open here the report says so too
+(`comments_left_open`): close them in its editor, or re-run with `--overwrite` to take the
+export's version of the whole entry. Closing or reopening comments here is itself an edit,
+so a later re-run never undoes it.
 
 ### Re-running after an upgrade
 
@@ -595,6 +613,7 @@ object not imported; the rest were imported with what is said changed or left ou
 | `page_parent_missing` | Warning | a page whose parent was not imported → top level |
 | `excerpt_truncated` | Warning | an excerpt over 1000 characters → cut |
 | `page_template_unmatched` | Warning | a page's WordPress template names one the active theme does not declare (or no name a theme could declare) → not applied: a new page gets the default template, an updated one keeps its own |
+| `comments_left_open` | Warning | WordPress closed the entry's comments, but it is left as it is (edited here since the import, or its author was deleted here) and they are open here |
 | `comment_parent_missing` | Warning | a reply whose parent is not in the export → top level |
 | `comment_field_dropped` | Warning | an email, URL or IP Ferropress would not accept from a visitor, or a name over 100 characters → dropped |
 | `comment_as_text` | Note | a comment with links, formatting or images → its text |

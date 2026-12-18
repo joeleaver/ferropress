@@ -35,6 +35,10 @@ pub(super) struct CreatePost {
     /// the meta description use it; without one they use the start of the body.
     #[serde(default)]
     pub excerpt: Option<String>,
+    /// Whether the post takes new comments; absent means open. With `false`, visitors
+    /// can't comment or reply, and its approved comments still show.
+    #[serde(default)]
+    pub comments_open: Option<bool>,
     /// "draft" (the default), "pending" (submit for review), or "published".
     #[serde(default)]
     pub status: Option<String>,
@@ -71,6 +75,10 @@ pub(super) struct UpdatePost {
     /// A new excerpt (plain text, at most 1000 characters); "" removes it.
     #[serde(default)]
     pub excerpt: Option<String>,
+    /// `false` closes comments on the post, `true` reopens them. Approved comments stay
+    /// visible either way.
+    #[serde(default)]
+    pub comments_open: Option<bool>,
     /// A new status: draft, pending, published or private. Prefer the publish /
     /// schedule / unpublish tools, which say what they do; the trash has its own
     /// tools (delete_post, restore_post, delete_post_permanently).
@@ -278,6 +286,7 @@ async fn create(
         status: args.status,
         block_tree,
         excerpt: args.excerpt,
+        comments_open: args.comments_open,
         featured_media: args.featured_media,
         terms: args.terms,
         new_terms: args
@@ -311,6 +320,7 @@ async fn update(
         status: edit.status.unwrap_or(current.status),
         block_tree,
         excerpt: edit.excerpt,
+        comments_open: edit.comments_open,
         featured_media,
         terms: edit.terms,
         new_terms: edit

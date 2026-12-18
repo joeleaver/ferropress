@@ -23,6 +23,7 @@ async fn serve_with_cached_format(format: Option<serde_json::Value>) -> String {
         is_post: true,
         term_ids: Vec::new(),
         template: None,
+        comments_open: true,
         summary: String::new(),
         seo: None,
         body: STALE_BODY.to_owned(),

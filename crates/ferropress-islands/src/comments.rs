@@ -6,11 +6,16 @@
 //! replies carry the `.fp-reply` rail. The compose form posts a top-level comment
 //! (per-reply forms are a later refinement) and, on success, swaps itself for the
 //! "awaiting moderation" confirmation.
+//!
+//! When the entry's comments are closed (the list response says so), the island still lists
+//! its approved comments, and shows "Comments are closed." where the form would be. The form
+//! waits for the list, so a closed page never flashes it. A comment refused because the
+//! author closed comments after the page loaded swaps the form for the same line.
 
 use rinch::prelude::*;
 use wasm_bindgen_futures::spawn_local;
 
-use crate::api::{self, CommentDto, NewComment};
+use crate::api::{self, CommentDto, NewComment, PostError};
 
 /// Load state of the comment thread.
 #[derive(Clone, Copy, PartialEq)]
@@ -101,6 +106,9 @@ pub fn comments_island() -> NodeHandle {
 
     let comments = Signal::new(Vec::<CommentDto>::new());
     let load = Signal::new(if has_slug { Load::Loading } else { Load::Ready });
+    // Whether the entry takes new comments: open until the list says otherwise (and kept
+    // open when the list fails, so a visitor can still try to post, as before).
+    let open = Signal::new(true);
 
     // Compose-form state.
     let name = Signal::new(String::new());
@@ -114,8 +122,9 @@ pub fn comments_island() -> NodeHandle {
     if has_slug {
         spawn_local(async move {
             match api::fetch_comments(&slug.get()).await {
-                Ok(list) => {
-                    comments.set(list);
+                Ok(thread) => {
+                    comments.set(thread.comments);
+                    open.set(thread.open);
                     load.set(Load::Ready);
                 }
                 Err(_) => load.set(Load::Error),
@@ -155,11 +164,15 @@ pub fn comments_island() -> NodeHandle {
                 }
             }
 
-            if matches!(load.get(), Load::Ready) && comments.get().is_empty() {
+            if matches!(load.get(), Load::Ready) && open.get() && comments.get().is_empty() {
                 p { class: "fp-state", "No comments yet — start the conversation." }
             }
 
-            if submitted.get() {
+            if !open.get() {
+                p { class: "fp-closed", "Comments are closed." }
+            } else if matches!(load.get(), Load::Loading) {
+                ""
+            } else if submitted.get() {
                 div { class: "fp-confirm",
                     strong { "Thanks for your comment." }
                     "It's awaiting moderation and will appear once approved."
@@ -225,7 +238,8 @@ pub fn comments_island() -> NodeHandle {
                                 };
                                 match api::post_comment(&payload).await {
                                     Ok(()) => submitted.set(true),
-                                    Err(_) => form_error.set(
+                                    Err(PostError::Closed) => open.set(false),
+                                    Err(PostError::Failed(_)) => form_error.set(
                                         "Sorry — your comment couldn't be posted. Please try again."
                                             .to_owned(),
                                     ),

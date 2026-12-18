@@ -131,6 +131,8 @@ pub(super) fn quick_draft_request(title: &str, body: &str) -> Result<CreateReque
         terms: None,
         new_terms: None,
         publish_date: None,
+        // A quick draft takes comments, as a new post does.
+        comments_open: None,
     })
 }
 

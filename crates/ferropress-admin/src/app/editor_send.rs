@@ -56,6 +56,7 @@ pub(super) fn start_blank(ectx: EditorCtx) {
     ectx.status.set("draft".to_owned());
     ectx.featured.set(None);
     ectx.excerpt.set(String::new());
+    ectx.comments_open.set(true);
     ectx.publish.seed(None);
     ectx.current_id.set(None);
     let schema = Schema::starter_kit();
@@ -78,6 +79,7 @@ pub(super) struct Common {
     pub publish_date: Option<String>,
     pub timezone: String,
     pub excerpt: String,
+    pub comments_open: bool,
 }
 
 /// What the server said about a loaded or saved entry beyond its fields: when it
@@ -99,9 +101,11 @@ pub(super) fn seed_common(ectx: EditorCtx, loaded: Common) {
         publish_date,
         timezone,
         excerpt,
+        comments_open,
     } = loaded;
     ectx.invalid.set(None);
     ectx.excerpt.set(excerpt);
+    ectx.comments_open.set(comments_open);
     ectx.slug_follows
         .set(editor_fields::follows_title(&status, &slug, &title));
     ectx.title.set(title);

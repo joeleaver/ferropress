@@ -65,6 +65,11 @@
     display: grid; gap: 10px;
   }
   .fp-form-title { font-weight: 600; }
+  /* comments closed: one muted line where the form would be */
+  .fp-closed {
+    margin: 28px 0 0; padding-top: 16px; border-top: 1px solid var(--fp-border);
+    color: var(--fp-muted);
+  }
   .fp-row { display: grid; gap: 10px; grid-template-columns: 1fr 1fr; }
   .fp-field { display: grid; gap: 4px; }
   .fp-field label { font-size: 0.8rem; color: var(--fp-muted); }
@@ -178,6 +183,10 @@
       </div>
       <button class="fp-btn" type="submit">Post comment</button>
     </form>
+
+    <!-- comments closed (replaces the form; with no comments, the thread and the
+         "No comments yet" line are left out too): -->
+    <p class="fp-closed" hidden>Comments are closed.</p>
 
     <!-- post-submit state (replaces the form): -->
     <div class="fp-confirm" hidden>

@@ -327,6 +327,11 @@ async fn error_message(resp: Response) -> String {
 /// the site's time zone (`YYYY-MM-DDTHH:MM[:SS]`).
 pub type DateSend = Option<Option<String>>;
 
+/// What a post's or page's `comments_open` reads as when the server sends none: open.
+pub(crate) fn comments_open_default() -> bool {
+    true
+}
+
 /// The author-facing statuses, in ladder order: `(api value, label)`. Excludes
 /// `trashed` (the API already hides trashed posts from the list).
 pub const STATUSES: &[(&str, &str)] = &[

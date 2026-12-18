@@ -242,3 +242,83 @@ async fn comment_tools_refuse_low_roles_bad_input_and_missing_comments() {
         "nothing changed"
     );
 }
+
+/// `update_post` and `update_page` close and reopen comments on one entry (parity with the
+/// editor's Discussion section); an update that leaves it out keeps it, and a visitor is
+/// refused while they are closed.
+#[tokio::test]
+async fn update_tools_close_and_reopen_comments() {
+    let dir = tempfile::tempdir().unwrap();
+    let (store, state) = boot(dir.path());
+    let token = token_for(&store, "ann", "editor").await;
+    let made = ok(
+        &state,
+        &token,
+        "create_post",
+        json!({ "title": "Open thread", "markdown": "Say hello.", "status": "published" }),
+    )
+    .await;
+    let (id, slug) = (
+        made["id"].as_u64().unwrap(),
+        made["slug"].as_str().unwrap().to_owned(),
+    );
+    let got = ok(&state, &token, "get_post", json!({ "id": id })).await;
+    assert_eq!(got["comments_open"], true, "{got}");
+
+    ok(
+        &state,
+        &token,
+        "update_post",
+        json!({ "id": id, "comments_open": false }),
+    )
+    .await;
+    ok(
+        &state,
+        &token,
+        "update_post",
+        json!({ "id": id, "title": "Renamed" }),
+    )
+    .await;
+    let got = ok(&state, &token, "get_post", json!({ "id": id })).await;
+    assert_eq!(got["comments_open"], false, "{got}");
+    let refused = Request::builder()
+        .method("POST")
+        .uri("/api/comments")
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(Body::from(
+            json!({ "slug": slug, "author_name": "V", "body": "hello?" }).to_string(),
+        ))
+        .unwrap();
+    let resp = router(state.clone()).oneshot(refused).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::FORBIDDEN);
+
+    ok(
+        &state,
+        &token,
+        "update_post",
+        json!({ "id": id, "comments_open": true }),
+    )
+    .await;
+    visitor_comment(&state, &slug, "V", "made it").await;
+
+    let page = ok(
+        &state,
+        &token,
+        "create_page",
+        json!({ "title": "Colophon", "markdown": "Set in type.", "comments_open": false }),
+    )
+    .await["id"]
+        .as_u64()
+        .unwrap();
+    let got = ok(&state, &token, "get_page", json!({ "id": page })).await;
+    assert_eq!(got["comments_open"], false, "{got}");
+    ok(
+        &state,
+        &token,
+        "update_page",
+        json!({ "id": page, "comments_open": true }),
+    )
+    .await;
+    let got = ok(&state, &token, "get_page", json!({ "id": page })).await;
+    assert_eq!(got["comments_open"], true, "{got}");
+}
