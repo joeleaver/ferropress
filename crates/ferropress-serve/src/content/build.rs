@@ -280,6 +280,7 @@ pub(super) async fn to_cached_home_posts(
                 page_path: Some(&permalink),
                 id_prefix: &id_prefix,
                 typography: bake.typography,
+                frames: EmbedFrames::Shown,
             };
             tree.as_ref()
                 .map(|tree| render_embeds(tree, RenderMode::Publish, &embeds).into_string())

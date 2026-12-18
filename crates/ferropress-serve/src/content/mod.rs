@@ -42,7 +42,7 @@ use ferropress_core::{
     TERM_TYPE, encode_path, is_media_token, media_srcset, media_url, variant_source,
 };
 use ferropress_render::{
-    CustomBlockRenderer, EmbeddedForm, Embeds, RenderMode, Typography, render_embeds, render_shown,
+    CustomBlockRenderer, EmbedFrames, EmbeddedForm, Embeds, RenderMode, Typography, render_embeds,
 };
 use ferropress_render_form::SiteSettings;
 use ferropress_theme::{ThemeEngine, ThemeError};

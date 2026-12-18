@@ -219,6 +219,7 @@ pub async fn filled_form(
         page_path: from,
         id_prefix: "",
         typography: crate::content::typography(settings),
+        frames: ferropress_render::EmbedFrames::Shown,
     };
     let html = render_form(&embedded, "r", RenderMode::Publish, &embeds, Some(&fill));
     Html(crate::content::with_media_urls(store, html.as_str()).await)

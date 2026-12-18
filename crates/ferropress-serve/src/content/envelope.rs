@@ -15,7 +15,10 @@ use super::*;
 /// * 3 (0.13.0): a body is baked with the site's typography setting (quotes and dashes
 ///   curled, or as typed), and a feed item records its body format too.
 /// * 4 (the release after 0.13.0): an embedded form is its markup, where it was nothing.
-pub(crate) const BODY_FORMAT: u32 = 4;
+/// * 5 (the release after 0.13.0): a YouTube video's embed is its player's frame, where it
+///   was a link to the video; in a feed, every embed is its link (a Kindle card was its
+///   frame there too).
+pub(crate) const BODY_FORMAT: u32 = 5;
 
 /// Deserialize a `body_format`, refusing any value but [`BODY_FORMAT`].
 pub(crate) fn current_body_format<'de, D: serde::Deserializer<'de>>(d: D) -> Result<u32, D::Error> {
