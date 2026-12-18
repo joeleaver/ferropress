@@ -104,6 +104,12 @@ impl LiveSite {
         }
     }
 
+    /// Render with `theme` instead of the built-in one.
+    pub(super) fn with_theme(mut self, theme: ThemeEngine) -> Self {
+        self.theme = Arc::new(theme);
+        self
+    }
+
     /// Start the regen loop the way the composition root does: await
     /// [`start_regen`](ServeEngine::start_regen) (subscribed, live state loaded), then
     /// spawn [`run_regen`](ServeEngine::run_regen). Every store write after this returns

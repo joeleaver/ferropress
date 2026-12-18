@@ -95,9 +95,10 @@ pub(crate) struct CachedPage {
     /// NO re-render.
     #[serde(default)]
     pub template: Option<String>,
-    /// Whether the entry takes new comments ([`ferropress_core::comments_open`]), for the
-    /// theme's `comments_open`. Closing or reopening is a Post or Page save, which rebuilds
-    /// this envelope. `#[serde(default)]` to open: an envelope baked before this field was
+    /// Whether the entry's own setting takes new comments ([`ferropress_core::comments_open`]),
+    /// for the theme's `comments_open`, which also needs the site's setting (read live, so
+    /// closing the site rebuilds nothing). Closing or reopening the entry is a Post or Page
+    /// save, which rebuilds this envelope. `#[serde(default)]` to open: an envelope baked before this field was
     /// baked when no entry could be closed, so it is served as is.
     #[serde(default = "comments_open_default")]
     pub comments_open: bool,
@@ -199,7 +200,8 @@ pub(crate) struct CachedHomePost {
     /// re-render): choosing an image is a Post save whose settling update evicts every
     /// listing that shows this row.
     pub featured: Option<FeaturedImage>,
-    /// Whether the post takes new comments, for the theme's `posts[].comments_open`. Closing
+    /// Whether the post's own setting takes new comments, for the theme's
+    /// `posts[].comments_open` (with the site's, read live, as on the page). Closing
     /// or reopening is a Post save, which evicts every listing that shows the row. Defaults to
     /// open for an envelope baked before the field, as [`CachedPage::comments_open`] does.
     #[serde(default = "comments_open_default")]
