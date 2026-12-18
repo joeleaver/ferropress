@@ -269,6 +269,7 @@ pub(crate) fn load_theme_detailed_within(
         crate::block_styles::from_manifest(manifest.block_styles).map_err(manifest_error)?;
     let font_sizes =
         crate::font_sizes::from_manifest(manifest.font_sizes).map_err(manifest_error)?;
+    let colors = crate::colors::from_manifest(manifest.colors).map_err(manifest_error)?;
     let mut take = |file: &'static str| -> Result<String, LoadError> {
         texts.remove(file).ok_or_else(|| {
             LoadError::new(
@@ -299,6 +300,7 @@ pub(crate) fn load_theme_detailed_within(
         page_templates,
         block_styles,
         font_sizes,
+        colors,
         not_found: texts.remove(NOT_FOUND_TEMPLATE),
         form_result: texts.remove(FORM_RESULT_TEMPLATE),
         locations,

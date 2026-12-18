@@ -14,7 +14,7 @@
 //! gathered in a [`Scope`], which whoever set the size reads afterwards
 //! ([`Converter::under_block`], [`Converter::under_shortcode`]).
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::rc::Rc;
 
 use ego_tree::{NodeId, NodeRef};
@@ -88,6 +88,9 @@ impl Flow<'_> {
     }
 }
 
+/// Whether a text node's words are in the runs of a block that keeps them.
+type InRuns = bool;
+
 /// What became of a text node (or of a shortcode's placeholder).
 #[derive(Debug, Clone)]
 enum Became {
@@ -150,9 +153,11 @@ struct Scope {
 pub(crate) struct Sizes {
     /// The sizes reported so far with the reasons, each once per body.
     reported: BTreeSet<(String, &'static str)>,
-    /// What became of the text of the documents being read. A document read inside
-    /// another is settled, and its part of the log gone, before the outer one goes on.
-    log: Vec<(NodeId, Became)>,
+    /// What became of the text of the documents being read, and whether it is now in the
+    /// runs of a block that keeps them (a paragraph, heading, quote or caption), so keeps
+    /// its colour ([`super::super::text_color`]). A document read inside another is
+    /// settled, and its part of the log gone, before the outer one goes on.
+    log: Vec<(NodeId, Became, InRuns)>,
     scope: Scope,
 }
 
@@ -207,7 +212,7 @@ impl Converter<'_, '_> {
     pub(crate) fn wear(&mut self, text: Text) -> (Vec<InlineRun>, Option<String>) {
         let name = text.size.as_ref().map(|s| s.name.clone());
         let became = name.clone().map_or(Became::Bare, Became::Worn);
-        self.log_text(text.nodes, became);
+        self.log_text(text.nodes, became, true);
         if text.unplaced {
             self.sizes.scope.reach.count(name.is_some(), false);
         }
@@ -226,7 +231,7 @@ impl Converter<'_, '_> {
 
     /// `text`, for something that has no font size (a quote, a picture's caption).
     pub(crate) fn bare(&mut self, text: Text) -> Vec<InlineRun> {
-        self.log_text(text.nodes, Became::Bare);
+        self.log_text(text.nodes, Became::Bare, true);
         if text.unplaced && !text.runs.is_empty() {
             self.shown_bare();
         }
@@ -235,13 +240,13 @@ impl Converter<'_, '_> {
 
     /// `text`, which is a URL that was something else on the page.
     pub(crate) fn not_words(&mut self, text: Text) -> Vec<InlineRun> {
-        self.log_text(text.nodes, Became::NotWords);
+        self.log_text(text.nodes, Became::NotWords, false);
         text.runs
     }
 
     /// The text in `el` is a URL that was something else on the page.
     pub(crate) fn not_words_in(&mut self, el: ElementRef) {
-        self.log_text(text_nodes(el), Became::NotWords);
+        self.log_text(text_nodes(el), Became::NotWords, false);
     }
 
     /// The text in `link`, a button's, became a paragraph of `f`: the size that wears.
@@ -250,7 +255,8 @@ impl Converter<'_, '_> {
             Some(own) => self.theme_size(&own),
             None => f.size.as_ref().map(|s| s.name.to_string()),
         }?;
-        self.log_text(text_nodes(link), Became::Worn(size.as_str().into()));
+        // A button's label is a string: its words keep no colour.
+        self.log_text(text_nodes(link), Became::Worn(size.as_str().into()), false);
         Some(size)
     }
 
@@ -259,10 +265,24 @@ impl Converter<'_, '_> {
         self.sizes.scope.reach.lost = true;
     }
 
-    fn log_text(&mut self, nodes: impl IntoIterator<Item = NodeId>, became: Became) {
+    fn log_text(
+        &mut self,
+        nodes: impl IntoIterator<Item = NodeId>,
+        became: Became,
+        in_runs: InRuns,
+    ) {
         self.sizes
             .log
-            .extend(nodes.into_iter().map(|n| (n, became.clone())));
+            .extend(nodes.into_iter().map(|n| (n, became.clone(), in_runs)));
+    }
+
+    /// The text nodes logged from `from` on whose words are in a block's runs.
+    pub(crate) fn in_runs_since(&self, from: usize) -> HashSet<NodeId> {
+        self.sizes.log[from..]
+            .iter()
+            .filter(|(_, _, in_runs)| *in_runs)
+            .map(|(n, _, _)| *n)
+            .collect()
     }
 
     /// Where the log is, for [`Self::discarded_since`].
@@ -273,7 +293,8 @@ impl Converter<'_, '_> {
     /// The blocks made since the log was at `at` are not used: nothing in them wears
     /// anything.
     pub(crate) fn discarded_since(&mut self, at: usize) {
-        for (_, became) in self.sizes.log.iter_mut().skip(at) {
+        for (_, became, in_runs) in self.sizes.log.iter_mut().skip(at) {
+            *in_runs = false;
             match became {
                 Became::Worn(_) => *became = Became::Bare,
                 Became::Code(reach, _) => reach.lost |= std::mem::take(&mut reach.worn),
@@ -383,7 +404,9 @@ impl Converter<'_, '_> {
         convert(self, f);
         let reach = std::mem::replace(&mut self.sizes.scope, outer).reach;
         let size = f.size.as_ref().map(|s| s.name.clone());
-        self.sizes.log.push((el.id(), Became::Code(reach, size)));
+        self.sizes
+            .log
+            .push((el.id(), Became::Code(reach, size), false));
     }
 
     /// `doc` was read, its text logged from `from` on: report each size set in it that
@@ -393,7 +416,7 @@ impl Converter<'_, '_> {
     pub(crate) fn settle(&mut self, doc: &Html, from: usize) {
         let (mut sources, mut places) = self.sized_text(doc);
         let mut outside = Reach::default();
-        for (node, became) in self.sizes.log.split_off(from) {
+        for (node, became, _) in self.sizes.log.split_off(from) {
             let Some(place) = places.get_mut(&node) else {
                 continue;
             };
@@ -489,7 +512,8 @@ impl Converter<'_, '_> {
             let outer = std::mem::take(&mut self.sizes.scope);
             self.settle(&doc, self.sizes.log.len());
             self.sizes.scope = outer;
-            self.text_looks(&doc);
+            // Kept as plain text: no colour is kept.
+            self.text_looks(&doc, &HashSet::new());
         }
         plain_text(html)
     }

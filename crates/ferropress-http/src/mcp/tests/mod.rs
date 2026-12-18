@@ -21,6 +21,7 @@ mod appearance;
 mod block_styles;
 mod blocks;
 mod buttons;
+mod colors;
 mod comments;
 mod content;
 mod font_sizes;

@@ -13,7 +13,7 @@
 //! Figures, images, tables and media elements are in [`super::figures`]; lists,
 //! quotes and preformatted text in [`super::structure`].
 
-use ego_tree::{NodeId, NodeRef};
+use ego_tree::NodeRef;
 use scraper::{ElementRef, Node};
 
 use ferropress_core::{BlockKind, media_url};
@@ -385,7 +385,7 @@ impl Converter<'_, '_> {
     fn inline_element(&mut self, node: NodeRef<Node>, style: &Style, f: &mut Flow) {
         let Some(el) = ElementRef::wrap(node) else {
             match node.value() {
-                Node::Text(t) => self.text(node.id(), t, style, f),
+                Node::Text(t) => self.text(node, t, style, f),
                 Node::Comment(c) => self.comment(c, f),
                 _ => {}
             }
@@ -464,7 +464,7 @@ impl Converter<'_, '_> {
                 }
             };
             match node.value() {
-                Node::Text(t) => self.text(node.id(), t, style, f),
+                Node::Text(t) => self.text(node, t, style, f),
                 Node::Element(e) => {
                     let name = e.name();
                     if DROPPED.contains(&name) {
@@ -488,8 +488,17 @@ impl Converter<'_, '_> {
         }
     }
 
-    /// A text node, by the flow's rules.
-    fn text(&mut self, node: NodeId, text: &str, style: &Style, f: &mut Flow) {
+    /// A text node, by the flow's rules, in the colour it keeps.
+    fn text(&mut self, node: NodeRef<Node>, text: &str, style: &Style, f: &mut Flow) {
+        let colored;
+        let style = match self.colors.of(node) {
+            Some(color) => {
+                colored = style.with_color(Some(color.clone()));
+                &colored
+            }
+            None => style,
+        };
+        let node = node.id();
         if f.pre {
             f.runs.at_node(node);
             f.runs.preformatted(style, text);

@@ -1,7 +1,9 @@
-//! Building inline runs (text with marks and links) from HTML text, the way a
+//! Building inline runs (text with marks, links and colours) from HTML text, the way a
 //! browser lays it out: runs of whitespace are one space, a `<br>` is a line
 //! break (`\n` in a run), and the space around a line break or at either end of a
 //! block is not shown.
+
+use std::rc::Rc;
 
 use ego_tree::NodeId;
 use ferropress_core::InlineRun;
@@ -9,13 +11,15 @@ use ferropress_core::InlineRun;
 /// The marks Ferropress renders, in the order a run lists them.
 pub(crate) const MARKS: [&str; 5] = ["bold", "italic", "underline", "strikethrough", "code"];
 
-/// The marks and link in effect at a point in the HTML.
+/// The marks, link and colour in effect at a point in the HTML.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct Style {
     marks: Vec<&'static str>,
     pub(crate) href: Option<String>,
     /// Whether the link opens a new window.
     new_window: bool,
+    /// The text colour its words keep ([`super::text_color`]).
+    color: Option<Rc<str>>,
 }
 
 impl Style {
@@ -36,6 +40,15 @@ impl Style {
             marks: self.marks.clone(),
             new_window: new_window && href.is_some(),
             href,
+            color: self.color.clone(),
+        }
+    }
+
+    /// This style, in the text colour `color` (`None`: the theme's).
+    pub(crate) fn with_color(&self, color: Option<Rc<str>>) -> Style {
+        Style {
+            color,
+            ..self.clone()
         }
     }
 }
@@ -166,6 +179,7 @@ impl Runs {
                 marks: style.marks.iter().map(|m| (*m).to_owned()).collect(),
                 href: style.href,
                 new_window: style.new_window,
+                color: style.color.map(|c| c.to_string()),
             })
             .collect()
     }

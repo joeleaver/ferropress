@@ -26,7 +26,7 @@ use crate::report::{Issue, Level};
 /// The style a decorated container maps to.
 pub const CARD: &str = "card";
 
-/// What the active theme declares: its font sizes, and whether it has the style `name` for a block of kind
+/// What the active theme declares: its font sizes and text colours, and whether it has the style `name` for a block of kind
 /// `kind` (a [`ferropress_core::BlockKind::type_name`], from
 /// [`ferropress_core::STYLED_KINDS`]).
 pub trait Styles {
@@ -37,9 +37,16 @@ pub trait Styles {
     fn font_size(&self, _slug: &str) -> Option<String> {
         None
     }
+
+    /// The name of the theme's text colour that WordPress's colour `slug` is
+    /// ([`super::matching_color`]), if the theme declares it.
+    fn color(&self, _slug: &str) -> Option<String> {
+        None
+    }
 }
 
-/// A theme that declares no styles and no font sizes: every look is reported, none kept.
+/// A theme that declares no styles, font sizes or colours: every look is reported, none
+/// kept.
 pub struct NoStyles;
 
 impl Styles for NoStyles {

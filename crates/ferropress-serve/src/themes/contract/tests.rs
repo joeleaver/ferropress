@@ -15,7 +15,7 @@ pub(super) fn example_theme_dir() -> PathBuf {
 }
 
 /// The bundled example theme, loaded through the registry as production loads it.
-fn minimal() -> ThemeUnderCheck {
+pub(super) fn minimal() -> ThemeUnderCheck {
     let registry = ThemeRegistry::load_dir(example_theme_dir().parent().unwrap());
     ThemeUnderCheck::from_registry(&registry, "minimal").expect("the example theme loads")
 }
@@ -295,6 +295,7 @@ fn bare_theme_declaring(page_wide: &str, declared: &[(&str, &str)]) -> ThemeUnde
             .collect(),
         block_styles: Vec::new(),
         font_sizes: Vec::new(),
+        colors: Vec::new(),
         templates: Vec::new(),
         asset_paths: BTreeSet::new(),
         stylesheets: Vec::new(),

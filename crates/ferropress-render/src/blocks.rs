@@ -7,7 +7,7 @@
 //! media id to a URL or executes a plugin block. Those blocks emit a typed
 //! placeholder carrying the data a later pass (serve layer / plugin host) needs.
 
-use ferropress_core::{Block, BlockKind, InlineRun, TEXT_ALIGNMENTS};
+use ferropress_core::{Block, BlockKind, InlineRun, TEXT_ALIGNMENTS, TextColor};
 
 use crate::{Ctx, Html};
 
@@ -382,10 +382,12 @@ fn render_button(
     format!("<div class=\"{class}{style}\">{inner}</div>")
 }
 
-/// Render a sequence of inline runs (escaping text, applying marks and links).
+/// Render a sequence of inline runs (escaping text, applying marks, colours and links).
 ///
 /// Unknown marks are dropped rather than emitted, so a hostile or unrecognized
-/// mark name can never inject a tag.
+/// mark name can never inject a tag. A colour is checked again here ([`TextColor`]): a
+/// theme colour becomes the class `fp-color-<name>`, an exact one an inline
+/// `color:#…`, and any other value nothing.
 fn render_runs(runs: &[InlineRun]) -> String {
     let mut out = String::new();
     for run in runs {
@@ -402,6 +404,17 @@ fn render_runs(runs: &[InlineRun]) -> String {
                 _ => piece,
             };
         }
+        // Inside the link, so the author's colour wins over the theme's link colour.
+        piece = match run.color.as_deref().and_then(TextColor::parse) {
+            // The name is lowercase letters only, so it can't leave the class.
+            Some(TextColor::Theme(name)) => {
+                format!("<span class=\"fp-color-{name}\">{piece}</span>")
+            }
+            // `#` and hex digits only, so it can't leave the declaration.
+            Some(TextColor::Exact(hex)) => format!("<span style=\"color:{hex}\">{piece}</span>"),
+            // Not a colour (a tree saved without validation): the theme's own colour.
+            None => piece,
+        };
         if let Some(href) = &run.href {
             // Only a present, script-safe URL becomes a live link (see
             // `is_renderable_href`). A rejected href — empty, or a `javascript:` /

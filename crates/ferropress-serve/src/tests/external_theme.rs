@@ -190,6 +190,11 @@ fn external_theme_draws_its_font_sizes() {
     assert_every_theme_passes(Check::FontSizes);
 }
 
+#[test]
+fn external_theme_draws_its_colors() {
+    assert_every_theme_passes(Check::Colors);
+}
+
 /// The endless-scroll script lives in the SHARED base chrome (present on every page, matching
 /// where the APG disclosure-nav controller already lives), so a single-post permalink page —
 /// which has no pager at all — still ships the script text, but the DOM hooks it depends on

@@ -44,6 +44,12 @@ pub(super) const EDITOR_CSS: &str = r#"
 .tool--italic i { font-family: var(--ff-display); font-size: 1rem; }
 .tool--mono { font-family: var(--ff-mono); font-size: .8rem; font-weight: 600; }
 .tool .icon { width: 16px; height: 16px; stroke-width: 1.8; }
+/* The text-colour button: an A over a bar in the colour of the text at the caret. */
+.colorpick { display: contents; }
+.tool--color { gap: 1px; align-content: center; }
+.tool--color b { font-weight: 600; font-size: .9rem; }
+.tool__bar { display: block; width: 14px; height: 3px; border-radius: 1px; box-shadow: inset 0 0 0 1px var(--rule-strong); }
+.tool__bar--none { background: transparent; }
 .blocktype {
   height: 2rem; padding: 0 1.6rem 0 .55rem; flex: none; border: 1px solid transparent; border-radius: var(--radius);
   background: transparent; color: var(--ink); font: inherit; font-size: .86rem; cursor: pointer;

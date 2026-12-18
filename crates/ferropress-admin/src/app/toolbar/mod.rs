@@ -5,7 +5,7 @@
 //! button, and a picture pasted or dropped) go through [`super::image_insert`].
 //!
 //! The row reads: the block type (Paragraph, a heading, code), the theme's text sizes
-//! ([`font_size`]), the marks, the link;
+//! ([`font_size`]), the marks, the text colour ([`color`]), the link;
 //! the alignment of paragraphs and headings ([`text_align`]); then the lists, quote,
 //! code block and image; undo and redo at the right.
 //!
@@ -22,6 +22,8 @@ use super::image_insert::image_insert;
 use super::link_popover::link_popover;
 use super::{Icon, icon};
 
+pub(super) mod color;
+mod color_edit;
 pub(super) mod font_size;
 #[cfg(test)]
 mod test_doc;
@@ -213,6 +215,7 @@ pub(super) fn editor_toolbar(
                     onclick: move || run("toggleCode"),
                     {icon(__scope, Icon::Code)}
                 }
+                {color::color_menu(__scope, editor, tick, cells.colors)}
                 {link_popover(__scope, editor, notice, tick)}
                 span { class: "tb__sep" }
                 // The theme's own alignment shows none pressed; pressing the one that

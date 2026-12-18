@@ -94,6 +94,7 @@ max = 10
 | `[listing]` | How listings present their rows. `excerpt_chars` is the length of a row's derived excerpt. See [Listing excerpts](#listing-excerpts). |
 | `[block_styles.<name>]` | A named look an author can give a block, drawn by the theme's CSS. See [Block styles](#block-styles). |
 | `[[font_sizes]]` | A named text size an author can give a paragraph or heading, drawn by the theme's CSS. See [Font sizes](#font-sizes). |
+| `[[colors]]` | A named text colour an author can give words, drawn by the theme's CSS. See [Text colours](#text-colours). |
 
 ### Listing excerpts
 
@@ -525,6 +526,7 @@ window is `<a href="…" target="_blank" rel="noopener">`; any other is `<a href
 | Button | `<div class="fp-button-wrap fp-button-center"><a class="fp-button" href="/contact">Book a call</a></div>`: a link drawn as a button. `fp-button-*` is one of `left`, `center`, `right`, or absent for the theme's default (the start of the line). A button that opens a new window adds `target="_blank" rel="noopener"` to its `<a>`. Buttons side by side are a layout of `auto` cells, one button each. |
 | Text alignment | `<p class="fp-text-center">`, `<h3 class="fp-text-justify">`: a paragraph or heading the author aligned. `fp-text-*` is one of `left`, `center`, `right`, `justify`; with no class, the theme decides. (`fp-text-*`, not `fp-align-*`, which places images.) |
 | Font size | `<p class="fp-size-large">`, `<h2 class="fp-text-center fp-size-x-large">`: a paragraph or heading the author gave a [font size](#font-sizes) (new in 0.13.0). With no class, the theme decides. |
+| Text colour | `<span class="fp-color-accent">…</span>`: words the author gave one of the theme's [text colours](#text-colours); `<span style="color:#33cccc">…</span>`: words in an exact colour, as an import keeps them (new in the release after 0.13.0). Inside a link, the `<span>` is inside the `<a>`, so the words' colour wins over the link's. |
 | Line break | `<br>` inside a paragraph, heading, quote or caption. |
 | Block style | `<div class="fp-cell fp-style-card">`, `<div class="fp-button-wrap fp-style-outline">`: a layout, cell, image, gallery or button the author gave a [block style](#block-styles). The class is on the block's outermost element. |
 | Embed | `<div class="fp-embed" data-provider="youtube">` holding a link to the embedded page (`<a href rel="noopener">`, its URL as the text). A Kindle Instant Preview card is its frame instead: `<div class="fp-embed fp-embed-frame" data-provider="kindle">` holding an `<iframe width="336" height="550" style="max-width:100%;border:0" sandbox="allow-scripts allow-same-origin allow-popups" loading="lazy" title="Kindle Instant Preview">` of `https://read.amazon.com/kp/card?asin=…`. Any embed whose URL is such a card shows this way, whatever provider it was saved with (`data-provider` is then `kindle`). |
@@ -705,6 +707,69 @@ names its content uses, commonly `small`, `medium`, `large` and `x-large`
 The [contract check](#checking-a-theme-against-the-contract) runs one step for them,
 `font-sizes`: each declared size needs a rule naming `.fp-size-<name>`. A theme that declares
 none passes, so themes written before font sizes pass unchanged.
+
+### Text colours
+
+New in the release after 0.13.0. A text colour is a named colour, such as `accent`, that the
+theme declares and draws. The author picks one for some words in the editor's colour menu
+(the **A** in the toolbar, or over MCP), and the content stores only its name.
+
+Declare the colours in `theme.toml`, in the order the menu should list them:
+
+```toml
+[[colors]]
+name = "accent"
+label = "Accent"         # what the editor's colour menu shows; defaults to the name
+swatch = "#1f4e5f"       # the colour the editor shows the words and the menu entry in
+
+[[colors]]
+name = "rust"
+label = "Rust"
+swatch = "#a1260d"
+```
+
+- **A name is lowercase ASCII letters only** (`accent`, `deepsea`): no digits, hyphens or
+  spaces, at most 40 bytes. The rule keeps a name apart from every other colour value: a
+  run's colour is either such a name or an exact `#rrggbb`, and a letters-only value always
+  means a theme colour, never a CSS colour keyword (`red` is your theme's `red`, if it
+  declares one, not CSS's).
+- `swatch` is required, `#rrggbb` (six hex digits). It should match what your CSS draws: the
+  editor can't read the CSS, so it shows the words in the swatch.
+- A theme declares at most 32. A name that breaks the rule, the same name twice, a bad swatch or
+  any other key stops the theme from loading, with an error naming the name and the rule.
+
+Words in a colour render inside `fp-color-<name>`:
+
+```html
+<p>Plain, then <span class="fp-color-accent">in the accent</span>.</p>
+<p><a href="/x"><span class="fp-color-rust">a rust link</span></a></p>
+```
+
+The example theme's rules:
+
+```css
+.fp-color-accent { color: var(--accent); }
+.fp-color-muted { color: var(--muted); }
+.fp-color-rust { color: #a1260d; }
+```
+
+Words can also hold an **exact colour**, `#rrggbb` or `#rrggbbaa`: what an import keeps
+of the colour the old site showed ([docs/import.md](import.md#text-colour)). It renders as an
+inline `style="color:#…"` and needs no rule; under a dark theme, choose whether to restyle
+it (`.body [style*="color"]`) knowing it was the author's choice.
+
+Words keep their colour's name when the site switches to a theme that doesn't declare it: the
+class is still rendered and draws nothing, so they show as normal text, and the editor lists
+the colour as "forest (not in this theme)". Both forms are checked when a post is saved and
+again when it is rendered: anything else renders as plain text.
+
+An import maps a WordPress palette colour (`has-vivid-red-color`) to the theme's colour of the
+same name, case and hyphens aside (`vividred`), so a theme for a migrated site can declare the
+names its content uses; a slug it doesn't declare is kept as WordPress's own colour for it.
+
+The [contract check](#checking-a-theme-against-the-contract) runs one step for them,
+`colors`: each declared colour needs a rule naming `.fp-color-<name>`. A theme that declares
+none passes, so themes written before text colours pass unchanged.
 
 ### Responsive images
 
@@ -1231,7 +1296,7 @@ escaped, that every page shape renders (every declared [page template](#page-tem
 included, with a body of several `<h2>` sections), that every literal `asset_url` reference
 resolves, that a [layout](#layouts) and a spacer reach the page and the theme's
 stylesheets use their hooks, that every declared [block style](#block-styles) and
-[font size](#font-sizes) has a rule, and, when the theme ships `form.html`, that it shows every
+[font size](#font-sizes) and [text colour](#text-colours) has a rule, and, when the theme ships `form.html`, that it shows every
 [form](#forms) result's message and, on an invalid one, the form unescaped (`form-result`).
 It asserts nothing about your copy, class names or styling.
 

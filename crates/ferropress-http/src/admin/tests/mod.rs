@@ -106,6 +106,7 @@ mod pages;
 
 /// Theme-declared block styles: listed, and kept on a block through a save.
 pub(crate) mod block_styles;
+mod colors;
 mod font_sizes;
 /// Theme-declared page templates: listed, validated, kept and flagged.
 pub(crate) mod page_templates;

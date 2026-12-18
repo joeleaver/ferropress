@@ -136,6 +136,11 @@ h1 { font-size: clamp(1.9rem, 4vw, 2.6rem); line-height: 1.15; margin: 0 0 0.5re
 .body .fp-size-medium { font-size: 1.25rem; }
 .body .fp-size-large { font-size: 1.6rem; line-height: 1.4; }
 .body .fp-size-x-large { font-size: clamp(1.9rem, 5vw, 2.6rem); line-height: 1.2; }
+/* Text colours (theme.toml's [[colors]]): words in one are `fp-color-<name>`. An exact
+   colour kept from an import is an inline `color:` and needs no rule. */
+.fp-color-accent { color: var(--accent); }
+.fp-color-muted { color: var(--muted); }
+.fp-color-rust { color: #a1260d; }
 
 /* Block styles (theme.toml's [block_styles]): a block wears one as `fp-style-<name>`. */
 .fp-style-card {

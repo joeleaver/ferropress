@@ -6,6 +6,7 @@ fn run(text: &str) -> InlineRun {
         marks: Vec::new(),
         href: None,
         new_window: false,
+        color: None,
     }
 }
 /// A block with a uid of its own (validation refuses two blocks sharing one).

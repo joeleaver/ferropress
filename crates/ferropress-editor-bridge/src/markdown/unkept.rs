@@ -6,10 +6,18 @@ use rinch_editor_core::serialize::{DocNode, JsonAttr};
 use crate::{SENTINEL_CUSTOM, SENTINEL_EMBED, SENTINEL_FORM};
 
 /// `doc` with what doesn't change its meaning taken out: a numbered list's
-/// `start` of 1, which the reader writes and the bridge leaves to its default, and
-/// the spacing, key order and string escapes of an embed's or plugin block's JSON
+/// `start` of 1, which the reader writes and the bridge leaves to its default, the
+/// spelling of a text colour (`#3CC`, `rgb(51,204,204)` are `#33cccc`), and the
+/// spacing, key order and string escapes of an embed's or plugin block's JSON
 /// ([`super::canon_json`]).
 pub(super) fn normal(mut doc: DocNode) -> DocNode {
+    for mark in doc.marks.iter_mut().filter(|m| m.mark_type == "text_color") {
+        if let Some(JsonAttr::Str(c)) = mark.attrs.get_mut("color")
+            && let Some(kept) = crate::color::run_color(c)
+        {
+            *c = kept;
+        }
+    }
     if doc.node_type == "ordered_list" && doc.attrs.get("start") == Some(&JsonAttr::Int(1)) {
         doc.attrs.remove("start");
     }
@@ -215,8 +223,12 @@ fn describe(node: &DocNode, kept: Option<&DocNode>) -> String {
             match foreign_mark(node) {
                 Some(Foreign::Mark(mark)) => format!(
                     "`{mark}` formatting: posts and pages keep bold, italic, underline, \
-                     strikethrough, code and links only"
+                     strikethrough, code, links and text colour only"
                 ),
+                Some(Foreign::Color) => "a text colour that is neither a theme colour's \
+                                         name (lowercase letters only) nor an exact colour \
+                                         (`#rrggbb`)"
+                    .to_owned(),
                 _ => "a link title: links keep their URL only".to_owned(),
             }
         }
@@ -285,6 +297,8 @@ enum Foreign<'a> {
     Mark(&'a str),
     /// A link with more than its `href` (a title).
     LinkAttrs,
+    /// A text colour that is no colour a run keeps.
+    Color,
 }
 
 fn foreign_mark(node: &DocNode) -> Option<Foreign<'_>> {
@@ -292,6 +306,14 @@ fn foreign_mark(node: &DocNode) -> Option<Foreign<'_>> {
         if mark.mark_type == "link" {
             if mark.attrs.keys().any(|k| k != "href") {
                 return Some(Foreign::LinkAttrs);
+            }
+        } else if mark.mark_type == "text_color" {
+            let color = match mark.attrs.get("color") {
+                Some(JsonAttr::Str(c)) => crate::color::run_color(c),
+                _ => None,
+            };
+            if color.is_none() {
+                return Some(Foreign::Color);
             }
         } else if crate::to_doc::simple_mark(&mark.mark_type).is_none() {
             return Some(Foreign::Mark(&mark.mark_type));

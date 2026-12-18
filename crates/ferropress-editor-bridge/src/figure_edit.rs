@@ -51,6 +51,7 @@ pub fn recaption(runs: &[InlineRun], text: &str) -> Vec<InlineRun> {
             marks: style.map(|r| r.marks.clone()).unwrap_or_default(),
             href: style.and_then(|r| r.href.clone()),
             new_window: style.is_some_and(|r| r.new_window),
+            color: style.and_then(|r| r.color.clone()),
         });
     }
     out.extend(slice(runs, old.len() - suffix, old.len()));
@@ -103,6 +104,7 @@ fn slice(runs: &[InlineRun], from: usize, to: usize) -> Vec<InlineRun> {
                 marks: run.marks.clone(),
                 href: run.href.clone(),
                 new_window: run.new_window,
+                color: run.color.clone(),
             });
         }
         start = end;
@@ -110,7 +112,7 @@ fn slice(runs: &[InlineRun], from: usize, to: usize) -> Vec<InlineRun> {
     out
 }
 
-/// Drop empty runs and join neighbours with the same marks and link.
+/// Drop empty runs and join neighbours with the same marks, link and colour.
 fn join(runs: Vec<InlineRun>) -> Vec<InlineRun> {
     let mut out: Vec<InlineRun> = Vec::new();
     for run in runs.into_iter().filter(|r| !r.text.is_empty()) {
@@ -118,7 +120,8 @@ fn join(runs: Vec<InlineRun>) -> Vec<InlineRun> {
             Some(last)
                 if last.marks == run.marks
                     && last.href == run.href
-                    && last.new_window == run.new_window =>
+                    && last.new_window == run.new_window
+                    && last.color == run.color =>
             {
                 last.text.push_str(&run.text);
             }
@@ -138,6 +141,7 @@ mod tests {
             marks: marks.iter().map(|m| (*m).to_owned()).collect(),
             href: href.map(str::to_owned),
             new_window: false,
+            color: None,
         }
     }
 

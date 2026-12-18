@@ -23,6 +23,7 @@
 //! - every block style the theme declares (`[block_styles]`) has a rule naming its class
 //!   (`.fp-style-<name>`) in the theme's CSS, so a style the editor offers draws something;
 //! - every font size the theme declares (`[[font_sizes]]`) has one naming `.fp-size-<name>`;
+//! - every text colour the theme declares (`[[colors]]`) has one naming `.fp-color-<name>`;
 //! - a theme's `form.html`, when shipped, shows every form result's message, and on an
 //!   invalid result the form again, unescaped.
 //!
@@ -45,11 +46,15 @@ use serde::Serialize;
 
 use super::{ThemeRegistry, ThemeSources, register_engine};
 use crate::block_styles::BlockStyleOption;
+use crate::colors::ColorOption;
 use crate::font_sizes::FontSizeOption;
 
 mod asset_refs;
 mod block_styles;
 mod checks;
+mod colors;
+#[cfg(test)]
+mod colors_tests;
 mod font_sizes;
 mod form_result;
 mod layout;
@@ -92,6 +97,9 @@ pub enum Check {
     /// Every declared font size has a rule naming `.fp-size-<name>` in the theme's CSS. A
     /// theme that declares none passes.
     FontSizes,
+    /// Every declared text colour has a rule naming `.fp-color-<name>` in the theme's CSS.
+    /// A theme that declares none passes.
+    Colors,
     /// A shipped `form.html` renders every form result's status, shows its message, and on
     /// `invalid` writes the form again unescaped.
     FormResult,
@@ -99,7 +107,7 @@ pub enum Check {
 
 impl Check {
     /// Every check, in the order [`check`] runs them.
-    pub const ALL: [Check; 12] = [
+    pub const ALL: [Check; 13] = [
         Check::AssetUrlsResolve,
         Check::WidgetAreasRender,
         Check::PagerHooks,
@@ -111,6 +119,7 @@ impl Check {
         Check::LayoutBlocks,
         Check::BlockStyles,
         Check::FontSizes,
+        Check::Colors,
         Check::FormResult,
     ];
 
@@ -128,6 +137,7 @@ impl Check {
             Check::LayoutBlocks => "layout-blocks",
             Check::BlockStyles => "block-styles",
             Check::FontSizes => "font-sizes",
+            Check::Colors => "colors",
             Check::FormResult => "form-result",
         }
     }
@@ -311,6 +321,8 @@ pub struct ThemeUnderCheck {
     pub block_styles: Vec<BlockStyleOption>,
     /// The font sizes the theme declares (`[[font_sizes]]`).
     pub font_sizes: Vec<FontSizeOption>,
+    /// The text colours the theme declares (`[[colors]]`).
+    pub colors: Vec<ColorOption>,
     /// The theme's template sources, `(template name, source)`, for the static scans.
     pub templates: Vec<(String, String)>,
     /// Every asset path the theme ships (relative to its `assets/`).
@@ -376,6 +388,7 @@ impl ThemeUnderCheck {
             page_templates: sources.declared_page_templates(),
             block_styles: sources.block_styles.clone(),
             font_sizes: sources.font_sizes.clone(),
+            colors: sources.colors.clone(),
             templates: sources.template_sources(),
             asset_paths: sources.assets.paths().map(str::to_owned).collect(),
             stylesheets: sources
@@ -426,6 +439,7 @@ fn run(theme: &ThemeUnderCheck, check: Check) -> Vec<Finding> {
         Check::LayoutBlocks => layout::layout_blocks(theme),
         Check::BlockStyles => block_styles::block_styles(theme),
         Check::FontSizes => font_sizes::font_sizes(theme),
+        Check::Colors => colors::colors(theme),
         Check::FormResult => form_result::form_result(theme),
     }
 }

@@ -39,6 +39,7 @@ use super::figure_card::{self, Nesting};
 use super::figure_store::{self, Nested};
 use super::media_picker::Picker;
 use super::modal::close_on_escape;
+use super::toolbar::color::Colors;
 use super::toolbar::font_size::FontSizes;
 use super::toolbar::{change_tick, editor_toolbar};
 use super::{AuthCtx, dom};
@@ -86,6 +87,8 @@ pub(super) struct CellEditor {
     pub(super) styles: BlockStyles,
     /// The active theme's font sizes, for the toolbar of each of those editors.
     pub(super) sizes: FontSizes,
+    /// The active theme's text colours, for the same toolbars.
+    pub(super) colors: Colors,
 }
 
 impl CellEditor {
@@ -95,6 +98,7 @@ impl CellEditor {
         auth: AuthCtx,
         styles: BlockStyles,
         sizes: FontSizes,
+        colors: Colors,
     ) -> Self {
         CellEditor {
             sessions: Signal::new(Vec::new()),
@@ -103,6 +107,7 @@ impl CellEditor {
             auth,
             styles,
             sizes,
+            colors,
         }
     }
 

@@ -15,6 +15,7 @@ fn paragraph(text: &str) -> serde_json::Value {
                 marks: Vec::new(),
                 href: None,
                 new_window: false,
+                color: None,
             }],
             align: None,
             font_size: None,

@@ -18,6 +18,7 @@ use web_sys::RequestCredentials;
 use gloo_net::http::{Request, Response};
 
 mod block_styles;
+mod colors;
 mod comments;
 mod font_sizes;
 mod import;
@@ -36,6 +37,7 @@ mod users;
 mod widgets;
 
 pub use block_styles::*;
+pub use colors::*;
 pub use comments::*;
 pub use font_sizes::*;
 pub use import::*;

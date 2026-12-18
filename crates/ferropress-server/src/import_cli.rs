@@ -414,6 +414,8 @@ mod theme_tests {
             .map(|s| s.name)
             .collect();
         assert_eq!(sizes, ["small", "medium", "large", "x-large"]);
+        let colors: Vec<String> = state.theme.colors().into_iter().map(|c| c.name).collect();
+        assert_eq!(colors, ["accent", "muted", "rust"]);
 
         // A themes dir without it: the built-in theme, as the server falls back to.
         let state = app_state(&store, blobs.path(), &blobs.path().join("none"))
@@ -421,5 +423,6 @@ mod theme_tests {
             .expect("the app state");
         assert!(state.theme.block_styles().is_empty());
         assert!(state.theme.font_sizes().is_empty());
+        assert!(state.theme.colors().is_empty());
     }
 }

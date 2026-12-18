@@ -17,11 +17,13 @@ fn convert(body: &str) -> Converted {
 }
 
 #[test]
-fn the_classic_editors_text_colour_is_reported_once_per_body() {
+fn the_classic_editors_text_colour_on_a_background_is_reported_once_per_body() {
+    // A colour on a background keeps neither (`content::text_color`); one without is kept.
     let out = convert(
-        "<p>Before <span style=\"color: #ff0000;\">a red note</span> after</p>\n\n\
-         <h2 style=\"text-align:center\"><span style=\"color: #33cccc;\">A heading</span></h2>\n\n\
-         <p>Again <span style=\"color: #FF0000\">red</span>.</p>",
+        "<p>Before <span style=\"color: #ff0000; background: #000\">a red note</span> after</p>\n\n\
+         <h2 style=\"text-align:center\"><mark style=\"color: #33cccc;\">A heading</mark></h2>\n\n\
+         <p>Again <span style=\"color: #FF0000;background-color:#000\">red</span> \
+         <span style=\"color:#00f\">kept</span>.</p>",
     );
     let BlockKind::Paragraph { runs, .. } = &out.tree.blocks[0].kind else {
         panic!("{:?}", out.tree.blocks[0]);
@@ -31,11 +33,11 @@ fn the_classic_editors_text_colour_is_reported_once_per_body() {
     assert_eq!(found.len(), 1, "{found:?}");
     let (message, detail) = found[0];
     assert!(
-        message.ends_with("text colour in 3 places (#33cccc, #ff0000)"),
+        message.contains("text colour in 3 places (#33cccc, #ff0000)"),
         "{message}"
     );
     assert!(
-        detail.contains("<span style=\"color: #33cccc;\">"),
+        detail.contains("<mark style=\"color: #33cccc;\">"),
         "{detail}"
     );
 }
@@ -54,13 +56,14 @@ fn every_form_of_inline_colour_and_font_is_counted() {
     assert_eq!(found.len(), 1, "{found:?}");
     let message = found[0].0;
     for part in [
-        "text colour in 2 places (#00f, vivid-red)",
         "background colour in 2 places (#ffff00, highlight)",
         "font in 2 places ('comic sans ms', georgia)",
         "font size in 1 place (5)",
     ] {
         assert!(message.contains(part), "{part}: {message}");
     }
+    // Its text colours are kept (`content::text_color`).
+    assert!(!message.contains("text colour"), "{message}");
 }
 
 #[test]
@@ -109,18 +112,18 @@ fn a_containers_text_colour_is_read_from_its_settings() {
 #[test]
 fn what_shows_no_text_or_changes_nothing_is_not_a_place() {
     let out = convert(
-        "<p><span style=\"color:red\"> </span>Plain \
-         <span style=\"color:inherit\">inherit</span> \
-         <span style=\"color:#123\"><span style=\"color:#123\">same</span></span> \
-         <span style=\"color:#abc\"><b style=\"color:#def\">inner</b></span>\
+        "<p><span style=\"font-family:red\"> </span>Plain \
+         <span style=\"font-family:inherit\">inherit</span> \
+         <span style=\"font-family:a\"><span style=\"font-family:a\">same</span></span> \
+         <span style=\"font-family:b\"><b style=\"font-family:c\">inner</b></span>\
          <mark style=\"background-color:transparent\">clear</mark> \
-         <span style=\"color:#fed\"><script>x</script></span></p>",
+         <span style=\"font-family:d\"><script>x</script></span></p>",
     );
     let found = looks(&out);
     assert_eq!(found.len(), 1);
-    // `#abc` shows no text of its own: `#def` sets the only words under it.
+    // `b` shows no text of its own: `c` sets the only words under it.
     assert!(
-        found[0].0.ends_with("text colour in 2 places (#123, #def)"),
+        found[0].0.ends_with("font in 2 places (a, c)"),
         "{}",
         found[0].0
     );
@@ -165,18 +168,22 @@ fn a_buttons_own_colours_are_reported_with_the_button_only() {
 fn a_shortcodes_caption_kept_as_text_is_counted() {
     let out = convert(
         "[caption id=\"attachment_20\" width=\"300\"]<img src=\"http://example.com/x.jpg\"> \
-         A <span style=\"color:#0a0\">green</span> caption[/caption]",
+         A <span style=\"font-family:mono\">fixed</span> caption[/caption]",
     );
+    // (Its text colour is kept, so only a font shows what a caption's looks count.)
     let found = looks(&out);
     assert_eq!(found.len(), 1, "{:?}", out.issues);
-    assert!(found[0].0.contains("(#0a0)"), "{}", found[0].0);
+    assert!(found[0].0.contains("(mono)"), "{}", found[0].0);
 }
 
 #[test]
 fn the_note_lists_a_few_values_and_cuts_long_ones() {
     let mut body = String::from("<p>");
     for i in 1..=8 {
-        body.push_str(&format!("<span style=\"color:#00000{i}\">a</span> "));
+        // On a background, so neither colour is kept and each is reported.
+        body.push_str(&format!(
+            "<span style=\"color:#00000{i};background:#fff\">a</span> "
+        ));
     }
     body.push_str(&format!(
         "<span style=\"font-family:{}\">b</span></p>",

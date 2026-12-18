@@ -14,6 +14,7 @@ fn run(text: &str, marks: &[&str], href: Option<&str>) -> InlineRun {
         marks: marks.iter().map(|m| (*m).to_owned()).collect(),
         href: href.map(str::to_owned),
         new_window: false,
+        color: None,
     }
 }
 
@@ -207,9 +208,9 @@ fn what_a_block_tree_cant_hold_is_refused_not_dropped() {
         ("- [ ] todo\n", "block 1", "a task list"),
         ("x <mark>hi</mark>\n", "block 1", "`highlight` formatting"),
         (
-            "x <span style=\"color:red\">hi</span>\n",
+            "x <span style=\"color:Red\">hi</span>\n",
             "block 1",
-            "`text_color` formatting",
+            "a text colour that is neither",
         ),
         ("H<sub>2</sub>O\n", "block 1", "`subscript` formatting"),
         ("[a](https://e.com \"title\")\n", "block 1", "a link title"),

@@ -32,9 +32,10 @@ impl Converter<'_, '_> {
         }
     }
 
-    /// Parse a fragment and convert it with `read`, then account for the font size of all
-    /// the text in it ([`Self::settle`]) and the colours and fonts it loses ([`Self::text_looks`]). `Err`: it was kept as plain text
-    /// ([`Parsed::Text`]).
+    /// Parse a fragment and convert it with `read`, its words in the colours they keep
+    /// ([`Self::text_colors`]), then account for the font size of all the text in it
+    /// ([`Self::settle`]) and the colours and fonts it loses ([`Self::text_looks`]). `Err`:
+    /// it was kept as plain text ([`Parsed::Text`]).
     pub(crate) fn read_html<T>(
         &mut self,
         html: &str,
@@ -43,9 +44,14 @@ impl Converter<'_, '_> {
         match self.parse_html(html) {
             Parsed::Tree(doc) => {
                 let from = self.logged();
+                let colors = self.text_colors(&doc);
+                let outer = std::mem::replace(&mut self.colors, colors);
                 let out = read(self, &doc);
+                let colors = std::mem::replace(&mut self.colors, outer);
+                let mut kept = self.in_runs_since(from);
+                kept.retain(|n| colors.has(*n));
                 self.settle(&doc, from);
-                self.text_looks(&doc);
+                self.text_looks(&doc, &kept);
                 Ok(out)
             }
             Parsed::Text(text) => Err(text),
