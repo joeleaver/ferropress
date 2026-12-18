@@ -98,8 +98,8 @@ pub(crate) struct CachedPage {
     /// Whether the entry's own setting takes new comments ([`ferropress_core::comments_open`]),
     /// for the theme's `comments_open`, which also needs the site's setting (read live, so
     /// closing the site rebuilds nothing). Closing or reopening the entry is a Post or Page
-    /// save, which rebuilds this envelope. `#[serde(default)]` to open: an envelope baked before this field was
-    /// baked when no entry could be closed, so it is served as is.
+    /// save, which rebuilds this envelope. `#[serde(default)]` to open: an envelope baked
+    /// before this field was baked when no entry could be closed, so it is served as is.
     #[serde(default = "comments_open_default")]
     pub comments_open: bool,
     /// The auto-summary of the body ([`tree_summary`]) — the meta/Open Graph description when

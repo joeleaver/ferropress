@@ -463,7 +463,7 @@ custom menu link (`nav.<location>[].href`) is sent as the author wrote it.
 | `posts[].featured_image_srcset` | string or null | home | As `featured_image_srcset`. |
 | `posts[].featured_image_width` | number or null | home | As `featured_image_width`. |
 | `posts[].featured_image_height` | number or null | home | As `featured_image_height`. |
-| `posts[].comments_open` | bool | home | As `comments_open`. |
+| `posts[].comments_open` | bool | home | As `comments_open`, for that row's entry: `false` once its author closed comments, or while the site's are closed. |
 | `posts[].terms` | list | home | Its categories and tags. |
 | `posts[].terms[].name` | string | home | As `terms[].name`. |
 | `posts[].terms[].href` | string | home | As `terms[].href`. |

@@ -26,10 +26,10 @@
 //! ([`ferropress_core::comments_open`]: closed site-wide closes every entry, open leaves each
 //! entry's own setting). [`create`] then refuses every new comment on a closed entry, replies
 //! included, with a 403, whatever the page in front of the visitor shows. Both read the
-//! site's setting from the store on every request, never from a cached copy. [`list`] still returns its approved comments, and
-//! says whether the entry takes new ones in the [`COMMENTS_OPEN_HEADER`] response header, so
-//! the island can show "Comments are closed" instead of the form. The body stays the bare
-//! array it always was.
+//! site's setting from the store on every request, never from a cached copy. [`list`] still
+//! returns its approved comments, and says whether the entry takes new ones in the
+//! [`COMMENTS_OPEN_HEADER`] response header, so the island can show "Comments are closed"
+//! instead of the form. The body stays the bare array it always was.
 //!
 //! ## Threading
 //!
