@@ -207,55 +207,6 @@ fn a_line_break_is_br_after_escaping_in_every_prose_block() {
     );
 }
 
-fn embed(provider: &str, url: &str) -> Block {
-    block(
-        BlockKind::Embed {
-            provider: provider.to_owned(),
-            url: url.to_owned(),
-        },
-        Vec::new(),
-    )
-}
-
-#[test]
-fn a_kindle_card_is_its_frame() {
-    let out = html(vec![embed(
-        "kindle",
-        "https://read.amazon.com/kp/card?asin=B00EXAMPLE&preview=inline",
-    )]);
-    assert_eq!(
-        out,
-        "<div class=\"fp-embed fp-embed-frame\" data-provider=\"kindle\">\
-         <iframe src=\"https://read.amazon.com/kp/card?asin=B00EXAMPLE&amp;preview=inline\" \
-         width=\"336\" height=\"550\" style=\"max-width:100%;border:0\" \
-         sandbox=\"allow-scripts allow-same-origin allow-popups\" loading=\"lazy\" \
-         title=\"Kindle Instant Preview\"></iframe></div>"
-    );
-}
-
-#[test]
-fn a_kindle_card_shows_only_its_own_parameters() {
-    // Imported before cards were named `kindle`, with an affiliate tag and an
-    // attribute-breaking extra: the card shows, rebuilt from asin and preview alone.
-    let out = html(vec![embed(
-        "read.amazon.com",
-        "https://read.amazon.com/kp/card?asin=B0X&tag=a-20&x=%22%3E%3Cscript%3E",
-    )]);
-    assert!(
-        out.contains("src=\"https://read.amazon.com/kp/card?asin=B0X\""),
-        "{out}"
-    );
-    assert!(!out.contains("tag=") && !out.contains("%3Cscript"), "{out}");
-}
-
-#[test]
-fn a_look_alike_host_stays_a_link() {
-    let url = "https://read.amazon.com.example.net/kp/card?asin=B0X";
-    let out = html(vec![embed("kindle", url)]);
-    assert!(!out.contains("<iframe"), "{out}");
-    assert!(out.contains(&format!("<a href=\"{url}\"")), "{out}");
-}
-
 #[test]
 fn a_paragraphs_or_headings_font_size_is_a_class_beside_its_alignment() {
     let p = |align: Option<&str>, size: &str| {

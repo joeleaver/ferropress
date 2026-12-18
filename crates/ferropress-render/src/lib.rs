@@ -126,6 +126,19 @@ pub struct Embeds<'a> {
     /// ([`texturize`]). Only the text of blocks an author writes in is affected (see
     /// [`blocks`]); the stored tree never is.
     pub typography: Typography,
+    /// Whether an embed of a provider Ferropress frames (a YouTube video, a Kindle card:
+    /// [`ferropress_core::embed`]) shows as that frame, or as the link every other embed is.
+    pub frames: EmbedFrames,
+}
+
+/// How an embed Ferropress can show as the provider's own frame is shown.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EmbedFrames {
+    /// As its frame: a page of the site, and its preview.
+    Shown,
+    /// As a link to the embedded page, as every other embed is: a syndication feed, whose
+    /// readers drop or refuse frames, and where a player is not the reader's to load.
+    AsLinks,
 }
 
 impl Embeds<'static> {
@@ -137,6 +150,7 @@ impl Embeds<'static> {
             page_path: None,
             id_prefix: "",
             typography: Typography::AsTyped,
+            frames: EmbedFrames::Shown,
         }
     }
 }
@@ -216,6 +230,8 @@ mod block_tests;
 mod button_tests;
 #[cfg(test)]
 mod color_tests;
+#[cfg(test)]
+mod embed_tests;
 #[cfg(test)]
 mod form_tests;
 #[cfg(test)]
