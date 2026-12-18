@@ -325,6 +325,12 @@ pub(super) struct PostSummary {
     /// The post's full rendered body, sanitized like [`SingleCtx::body`] (a theme emits it
     /// with `| safe`), for a theme that expands some rows in full.
     pub(super) body: String,
+    /// The body before its read-more break, sanitized like `body`; empty without one.
+    pub(super) lead: String,
+    /// Whether the post has a read-more break.
+    pub(super) has_more: bool,
+    /// The break's own link text, when the author gave one.
+    pub(super) more_text: Option<String>,
     pub(super) dateline: Option<String>,
     pub(super) author: Option<String>,
     /// This row's term chips — the galley twin of [`SingleCtx::terms`].

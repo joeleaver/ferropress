@@ -281,6 +281,7 @@ mod home_rebuild;
 mod hook_bridge;
 mod listing_bodies;
 mod listing_excerpts;
+mod listing_leads;
 mod live_regen;
 mod live_site;
 mod live_terms;

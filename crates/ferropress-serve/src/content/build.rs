@@ -268,6 +268,7 @@ pub(super) async fn to_cached_home_posts(
         .iter()
         .map(|obj| format!("/{}", str_field(obj, "slug")))
         .collect();
+    let mut raw_leads: Vec<Option<String>> = Vec::with_capacity(posts.len());
     let raw_bodies: Vec<String> = trees
         .iter()
         .zip(posts.iter().zip(&urls))
@@ -281,6 +282,12 @@ pub(super) async fn to_cached_home_posts(
                 id_prefix: &id_prefix,
                 typography: bake.typography,
             };
+            // The body before its break, rendered alone: whole blocks, every tag closed.
+            raw_leads.push(
+                tree.as_ref()
+                    .and_then(BlockTree::lead)
+                    .map(|lead| render_embeds(&lead, RenderMode::Publish, &embeds).into_string()),
+            );
             tree.as_ref()
                 .map(|tree| render_embeds(tree, RenderMode::Publish, &embeds).into_string())
                 .unwrap_or_default()
@@ -291,13 +298,23 @@ pub(super) async fn to_cached_home_posts(
     Ok(posts
         .iter()
         .zip(trees.iter().zip(raw_bodies.iter().zip(urls)))
+        .zip(raw_leads)
         .enumerate()
-        .map(|(i, (obj, (tree, (raw, url))))| CachedHomePost {
+        .map(|(i, ((obj, (tree, (raw, url))), lead))| CachedHomePost {
             title: str_field(obj, "title"),
             url,
             own_excerpt: str_field(obj, "excerpt"),
             summary_head: tree.as_ref().map(summary_head).unwrap_or_default(),
             body: rewrite_media_srcs(raw, &sizes),
+            has_more: lead.is_some(),
+            // The lead's images are the body's, so `sizes` holds them.
+            lead: lead
+                .map(|raw| rewrite_media_srcs(&raw, &sizes))
+                .unwrap_or_default(),
+            more_text: tree
+                .as_ref()
+                .and_then(BlockTree::more_text)
+                .map(str::to_owned),
             body_format: BODY_FORMAT,
             published_at: obj.get("published_at").and_then(Value::as_datetime),
             author_id: links.authors[i].first().map(|id| id.0),

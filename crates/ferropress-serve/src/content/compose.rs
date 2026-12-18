@@ -225,6 +225,10 @@ pub(super) fn post_summaries(
                 excerpt_chars,
             )),
             body: p.body.clone(),
+            lead: p.lead.clone(),
+            has_more: p.has_more,
+            // Shown as the author wrote it, curled like the title.
+            more_text: p.more_text.as_deref().map(|t| typography.text(t)),
             dateline: p.published_at.map(|ms| {
                 datefmt::format_datetime(
                     ms,

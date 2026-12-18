@@ -61,7 +61,7 @@ swatch = "#a1260d"
 [settings.home_full_posts]
 type = "integer"
 label = "Posts shown in full"
-help = "How many of the newest posts the first page of a listing shows in full. The rest show their excerpt."
+help = "How many of the newest posts the first page of a listing shows in full, or up to their read-more break. The rest show their excerpt."
 default = 2
 min = 0
 max = 10

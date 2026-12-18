@@ -45,6 +45,12 @@ h1 { font-size: clamp(1.9rem, 4vw, 2.6rem); line-height: 1.15; margin: 0 0 0.5re
 .posts { list-style: none; padding: 0; margin: 0; }
 .posts > li { padding: 1.25rem 0; border-bottom: 1px solid var(--rule); }
 .posts h2 { margin: 0; font-size: 1.4rem; }
+/* A post shown up to its read-more break, and the link to the rest. */
+.posts .more { margin: 0.75rem 0 0; font-weight: 600; }
+.posts .more a { text-decoration: none; }
+.posts .more a:hover { text-decoration: underline; }
+/* Where "Continue reading" lands on the post's page: just above the text after the break. */
+.body .fp-more { display: block; scroll-margin-top: 1.5rem; }
 /* The older / newer post links under a post: older on the left, newer on the right. */
 .post-nav { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; margin: 2.5rem 0 1rem; padding-top: 1.25rem; border-top: 1px solid var(--rule); }
 .post-nav a { display: flex; flex-direction: column; gap: 0.2rem; text-decoration: none; font-weight: 600; }
