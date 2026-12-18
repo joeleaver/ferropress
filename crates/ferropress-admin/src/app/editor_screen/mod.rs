@@ -33,7 +33,7 @@ use super::page_editor::{PageMeta, preview_page, save_page};
 use super::post_editor::{preview_post, save_post};
 use super::publish_date::{PublishDate, save_label_now};
 use super::taxonomy::{TermsCtx, before_leaving_editor};
-use super::toolbar::{change_tick, editor_toolbar, font_size};
+use super::toolbar::{change_tick, color, editor_toolbar, font_size};
 use super::{AuthCtx, EntityKind, Icon, Load, View, api, dom, editor_send, icon};
 use crate::api::PostSummary;
 use doc_stats::doc_stats;
@@ -154,7 +154,14 @@ pub(super) fn editor_view(
     let tick = change_tick(editor);
     // Figures (images, galleries, layouts, spacers) are drawn as cards while the
     // editor shows; a layout's cells open in cell editors over the view.
-    let cells = CellEditor::new(picker, auth, style_menu::load(auth), font_size::load(auth));
+    let colors = color::load(auth);
+    let cells = CellEditor::new(
+        picker,
+        auth,
+        style_menu::load(auth),
+        font_size::load(auth),
+        colors,
+    );
     figure_card::register(editor, picker, Nesting { cells, depth: 0 });
     let hover = BlockHover::new();
     let shown = move || {
@@ -170,7 +177,9 @@ pub(super) fn editor_view(
         EntityKind::Page => "page",
     };
     rsx! {
-        div { class: "ed",
+        // The theme's colours, for the text of every editor in the view (the post's own
+        // and each cell's) to draw in.
+        div { class: "ed", style: {move || color::color_vars(&colors.get())},
             div { class: "ed__work",
                 div { class: "ed__top",
                 header { class: "masthead",

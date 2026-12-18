@@ -17,6 +17,7 @@ fn para(text: &str) -> Block {
                 marks: Vec::new(),
                 href: None,
                 new_window: false,
+                color: None,
             }],
             align: None,
             font_size: None,

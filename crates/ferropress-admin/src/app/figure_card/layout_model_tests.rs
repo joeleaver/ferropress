@@ -16,6 +16,7 @@ fn text_block(kind: BlockKind, text: &str) -> Block {
             marks: Vec::new(),
             href: None,
             new_window: false,
+            color: None,
         });
     }
     Block {

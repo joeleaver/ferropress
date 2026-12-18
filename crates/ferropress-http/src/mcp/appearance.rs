@@ -4,8 +4,10 @@
 //! theme the site uses is a site setting (`appearance.theme`), covered by
 //! `get_settings`/`update_settings`. `list_block_styles` lists the styles the active theme
 //! declares (`[block_styles]`), as the editor's Style menu does
-//! ([`crate::admin::block_styles`]), and `list_font_sizes` its font sizes
-//! (`[[font_sizes]]`), as the Size menu does ([`crate::admin::font_sizes`]).
+//! ([`crate::admin::block_styles`]), `list_font_sizes` its font sizes
+//! (`[[font_sizes]]`), as the Size menu does ([`crate::admin::font_sizes`]), and
+//! `list_colors` its text colours (`[[colors]]`), as the colour menu does
+//! ([`crate::admin::colors`]).
 
 use axum::http::request::Parts;
 use rmcp::handler::server::wrapper::Parameters;
@@ -16,7 +18,7 @@ use serde::Deserialize;
 use serde_json::json;
 
 use crate::admin::theme_settings::service;
-use crate::admin::{block_styles, font_sizes};
+use crate::admin::{block_styles, colors, font_sizes};
 
 use super::FerropressMcp;
 use super::reply::{caller, reply};
@@ -74,6 +76,18 @@ impl FerropressMcp {
     ) -> Result<CallToolResult, ErrorData> {
         let who = caller(&parts)?;
         reply(font_sizes::list(&self.state, &who).map(|sizes| json!({ "sizes": sizes })))
+    }
+
+    #[tool(
+        description = "List the text colours the active theme declares, in its order: each colour's `name` (lowercase letters only), `label` and `swatch` (`#rrggbb`, how it looks). A run of text takes one by name as its `color` in block-tree JSON (`{\"text\": \"word\", \"color\": \"accent\"}`), or in Markdown as `<span style=\"color:accent\">word</span>`, and renders with the class `fp-color-<name>`, which the theme's CSS draws. A run may instead hold an exact colour, `#rrggbb` or `#rrggbbaa` in lowercase (as an import keeps the colour the old site showed), rendered as that colour whatever the theme. A letters-only value is always a theme colour, never a CSS colour keyword; a name the theme doesn't declare is kept but shows as normal text under this theme. Leave `color` out for the theme's own text colour.",
+        annotations(read_only_hint = true)
+    )]
+    async fn list_colors(
+        &self,
+        Extension(parts): Extension<Parts>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let who = caller(&parts)?;
+        reply(colors::list(&self.state, &who).map(|colors| json!({ "colors": colors })))
     }
 
     #[tool(

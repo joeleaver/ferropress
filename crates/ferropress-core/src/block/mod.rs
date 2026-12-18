@@ -20,6 +20,8 @@
 use std::collections::BTreeSet;
 use std::ops::RangeInclusive;
 
+mod color;
+mod css_color;
 mod form;
 mod form_budget;
 mod form_validate;
@@ -27,6 +29,8 @@ mod size;
 mod style;
 mod validate;
 
+pub use color::{COLOR_NAME_MAX, TextColor, is_color_name, is_hex_color, is_text_color};
+pub use css_color::exact_css_color;
 pub use form::{
     CHOICE_OPTIONS_MAX, CHOICE_VALUE_MAX, ChoiceDisplay, ChoiceOption, DATE_MAX_LEN, EMAIL_MAX_LEN,
     FIELD_HELP_MAX, FIELD_LABEL_MAX, FIELD_NAME_MAX, FIELD_PLACEHOLDER_MAX, FieldControl,
@@ -515,10 +519,17 @@ pub struct InlineRun {
     /// existed reads and writes back unchanged.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub new_window: bool,
+    /// The text's colour: a theme colour's name or an exact `#rrggbb[aa]` colour (see
+    /// [`TextColor`]). `None`: the theme's own. Serde-defaulted and left out when
+    /// `None`, so a run written before it existed reads and writes back unchanged.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub color: Option<String>,
 }
 
 #[cfg(test)]
 mod button_tests;
+#[cfg(test)]
+mod color_tests;
 #[cfg(test)]
 mod font_size_tests;
 #[cfg(test)]

@@ -45,6 +45,16 @@ pub(super) const RINCH_SKIN_CSS: &str = r#"
 .popform__error { margin: 0; font-size: .82rem; color: var(--minium-deep); }
 .popform__actions { display: flex; align-items: center; gap: .4rem; }
 .popform__spacer { flex: 1; }
+/* The text-colour menu, inside a Popover (design/revamp/color.html). */
+.colormenu { display: flex; flex-direction: column; }
+.colormenu button { display: flex; align-items: center; gap: .55rem; padding: .38rem .5rem; border: 0; background: none; border-radius: var(--radius); font: .86rem var(--ff-ui); color: var(--ink-2); text-align: left; cursor: pointer; }
+.colormenu button:hover, .colormenu button:focus-visible { background: var(--paper-hover); color: var(--ink); outline: none; }
+.colormenu button[aria-checked="true"] { color: var(--ink); font-weight: 600; }
+.colormenu button[aria-checked="true"]::after { content: "\2713"; margin-left: auto; color: var(--minium); }
+.colormenu button[data-missing="true"] { color: var(--minium-deep); }
+.colormenu__chip { flex: none; width: 1rem; height: 1rem; border-radius: 3px; box-shadow: inset 0 0 0 1px rgb(0 0 0 / .18); }
+.colormenu__chip--none { background: linear-gradient(135deg, transparent 45%, var(--steel-2) 45% 55%, transparent 55%), var(--paper); }
+.colormenu__note { margin: .3rem 0 0; padding: .3rem .5rem 0; border-top: 1px solid var(--rule); font-size: .76rem; color: var(--steel); }
 
 /* ── field labels wear `.field > label` ─────────────────────────────── */
 .fp-admin :is(.rinch-text-input__label, .rinch-password-input__label, .rinch-textarea__label,

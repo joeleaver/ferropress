@@ -14,6 +14,7 @@ use super::assets::ThemeAsset;
 use super::live::{FailureLog, FallbackEngine, LiveStatus, ServedAsset, ServedTheme, Serving};
 use super::settings::ThemeSettings;
 use crate::block_styles::BlockStyleOption;
+use crate::colors::ColorOption;
 use crate::font_sizes::FontSizeOption;
 use crate::page_templates::PageTemplateOption;
 
@@ -42,6 +43,7 @@ struct ThemeState {
     /// `locations`, so the styles the editor offers are the ones its CSS draws.
     block_styles: Vec<BlockStyleOption>,
     font_sizes: Vec<FontSizeOption>,
+    colors: Vec<ColorOption>,
     /// The `theme_settings` values `engine` was built with (the rendered theme's options,
     /// resolved from the stored values), so a stored-value change rebuilds only when it
     /// changes what the rendered theme sees.
@@ -97,6 +99,7 @@ impl ThemeState {
             page_templates: registry.page_templates(id),
             block_styles: registry.block_styles(id),
             font_sizes: registry.font_sizes(id),
+            colors: registry.colors(id),
             values: rendered_values(registry, id, stored),
             fallback,
             revision,
@@ -595,5 +598,11 @@ impl ThemeHandle {
     /// the importer, the admin API and MCP.
     pub fn font_sizes(&self) -> Vec<FontSizeOption> {
         self.state.read().font_sizes.clone()
+    }
+
+    /// The text colours the currently-rendered theme declares, for the editor's colour
+    /// menu, the importer, the admin API and MCP.
+    pub fn colors(&self) -> Vec<ColorOption> {
+        self.state.read().colors.clone()
     }
 }

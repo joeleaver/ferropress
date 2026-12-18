@@ -23,6 +23,7 @@ mod picture;
 mod pixels;
 mod styles;
 mod text_align;
+mod text_color;
 mod text_look;
 mod version;
 

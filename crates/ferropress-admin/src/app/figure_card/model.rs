@@ -286,6 +286,7 @@ mod tests {
                 marks: vec!["bold".into()],
                 href: None,
                 new_window: false,
+                color: None,
             }];
         }
         let b = edit_image(&b, ImageEdit::Caption("Anna".into())).unwrap();

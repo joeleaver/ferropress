@@ -15,6 +15,7 @@ fn run(text: &str, marks: &[&str], href: Option<&str>) -> InlineRun {
         marks: marks.iter().map(|m| (*m).to_owned()).collect(),
         href: href.map(str::to_owned),
         new_window: false,
+        color: None,
     }
 }
 
@@ -40,6 +41,7 @@ fn norm_runs(runs: &[InlineRun]) -> Vec<InlineRun> {
                 marks,
                 href: r.href.clone(),
                 new_window: false,
+                color: None,
             }
         })
         .collect()

@@ -75,7 +75,17 @@ use super::Converted;
 ///   `<font size>`) are reported, once per body, as `style_dropped`, where version 13
 ///   dropped them without a word. Nothing more is carried over, so an entry is not
 ///   converted again for it.
-pub const CONVERTER_VERSION: u64 = 14;
+/// - **15**: the colour words are drawn in is kept, as the active theme's colour of the
+///   slug's name or as the exact colour (`super::text_color`), where version 14 reported
+///   it as `style_dropped` with the fonts and backgrounds (see [`TEXT_COLOR_LOST`]).
+pub const CONVERTER_VERSION: u64 = 15;
+
+/// What a converter before version 15 lost when it dropped the colour of words. Version 14
+/// reported it as `style_dropped`, which this converter still reports for a font or a
+/// background in the same body, so that code can't tell (and older ones never reported
+/// it); [`earlier_codes`] assumes this one for a body this converter keeps a text colour
+/// in, so a re-run converts that entry again.
+pub const TEXT_COLOR_LOST: &str = "text_color_lost";
 
 /// What a converter before version 13 did with an image whose caption or block names
 /// another attachment than the image itself: it showed the other one. It never reported
@@ -172,6 +182,8 @@ pub struct Summary {
     pub holds_font_size: bool,
     /// An image showing another picture than a converter before version 13 showed.
     pub holds_repicked_image: bool,
+    /// Words in a colour.
+    pub holds_text_color: bool,
 }
 
 impl Summary {
@@ -212,6 +224,9 @@ impl Summary {
                 )
             }),
             holds_repicked_image: converted.image_repicked,
+            holds_text_color: holds(&converted.tree.blocks, &|k| {
+                text_runs(k).iter().any(|r| r.color.is_some())
+            }),
         }
     }
 }
@@ -221,7 +236,8 @@ impl Summary {
 /// it never reported (a re-run reads those as reported, beside a record's own codes:
 /// [`BUTTON_FLATTENED`], [`TEXT_ALIGN_DROPPED`], [`STYLE_LOST`], [`DIVI_FLATTENED`],
 /// [`LINK_WINDOW_DROPPED`], [`MEDIA_TEXT_FLATTENED`], [`LAYOUT_WIDTH_DROPPED`],
-/// [`FONT_SIZE_LOST`], [`DIVI_PAGE_MISREAD`], [`IMAGE_ID_OVERRIDDEN`]). `stored` is the tree
+/// [`FONT_SIZE_LOST`], [`DIVI_PAGE_MISREAD`], [`IMAGE_ID_OVERRIDDEN`],
+/// [`TEXT_COLOR_LOST`]). `stored` is the tree
 /// that conversion wrote, when it is still as written (the record's stamp matches): it tells
 /// a version-0 record made by 0.9.0 (already holding layouts) from one made by an older
 /// converter. `None` predicts the most an older converter can have lost.
@@ -264,6 +280,9 @@ pub fn earlier_codes(
     }
     if version < 13 && now.holds_repicked_image {
         codes.insert(IMAGE_ID_OVERRIDDEN);
+    }
+    if version < 15 && now.holds_text_color {
+        codes.insert(TEXT_COLOR_LOST);
     }
     codes
 }

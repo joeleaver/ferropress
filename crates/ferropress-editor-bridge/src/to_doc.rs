@@ -6,6 +6,8 @@ use std::collections::BTreeMap;
 use ferropress_core::block::{Block, BlockKind, InlineRun};
 use rinch_editor_core::serialize::{DocMark, DocNode, JsonAttr};
 
+use crate::color::mark_color;
+
 use super::{FONT_SIZE_ATTR, SENTINEL_CUSTOM, SENTINEL_EMBED, SENTINEL_FORM, TEXT_ALIGN_ATTR};
 use crate::figures::Figures;
 
@@ -71,6 +73,7 @@ fn with_text_look(
 /// alignment, a link, the gallery or layout itself, the space, the button) is left out,
 /// and the Markdown reports it (`markdown_omits`).
 pub(crate) fn block_to_doc(block: &Block, mut figures: Option<&mut Figures>) -> Vec<DocNode> {
+    let editor = figures.is_some();
     if let Some(figures) = figures.as_deref_mut()
         && let Some(embed) = figures.embed_for(block)
     {
@@ -84,7 +87,7 @@ pub(crate) fn block_to_doc(block: &Block, mut figures: Option<&mut Figures>) -> 
         } => branch(
             "paragraph",
             with_text_look(BTreeMap::new(), align, font_size),
-            runs_to_inline(runs),
+            runs_to_inline(runs, editor),
         ),
 
         BlockKind::Heading {
@@ -97,7 +100,7 @@ pub(crate) fn block_to_doc(block: &Block, mut figures: Option<&mut Figures>) -> 
             branch(
                 "heading",
                 with_text_look(attrs1("level", JsonAttr::Int(level)), align, font_size),
-                runs_to_inline(runs),
+                runs_to_inline(runs, editor),
             )
         }
 
@@ -106,7 +109,11 @@ pub(crate) fn block_to_doc(block: &Block, mut figures: Option<&mut Figures>) -> 
         BlockKind::Quote { runs } => branch(
             "blockquote",
             BTreeMap::new(),
-            vec![branch("paragraph", BTreeMap::new(), runs_to_inline(runs))],
+            vec![branch(
+                "paragraph",
+                BTreeMap::new(),
+                runs_to_inline(runs, editor),
+            )],
         ),
 
         BlockKind::List { ordered } => {
@@ -182,12 +189,16 @@ pub(crate) fn block_to_doc(block: &Block, mut figures: Option<&mut Figures>) -> 
         BlockKind::Button { label, href, .. } => branch(
             "paragraph",
             BTreeMap::new(),
-            runs_to_inline(&[InlineRun {
-                text: label.clone(),
-                marks: Vec::new(),
-                href: Some(href.clone()),
-                new_window: false,
-            }]),
+            runs_to_inline(
+                &[InlineRun {
+                    text: label.clone(),
+                    marks: Vec::new(),
+                    href: Some(href.clone()),
+                    new_window: false,
+                    color: None,
+                }],
+                editor,
+            ),
         ),
 
         BlockKind::Embed { provider, url } => sentinel(
@@ -266,23 +277,23 @@ fn list_items(children: &[Block], mut figures: Option<&mut Figures>) -> Vec<DocN
 
 /// Inline runs as the editor's inline content. A newline in a run is a line break
 /// (`hard_break`), which is what [`crate::from_doc`] reads a `hard_break` back as.
-pub(crate) fn runs_to_inline(runs: &[InlineRun]) -> Vec<DocNode> {
+pub(crate) fn runs_to_inline(runs: &[InlineRun], editor: bool) -> Vec<DocNode> {
     let mut out = Vec::new();
     for run in runs {
         for (i, piece) in run.text.split('\n').enumerate() {
             if i > 0 {
                 out.push(branch("hard_break", BTreeMap::new(), Vec::new()));
             }
-            out.extend(run_to_text(run, piece));
+            out.extend(run_to_text(run, piece, editor));
         }
     }
     out
 }
 
 /// `text` (a piece of `run` with no newline) as a `text` node carrying the run's
-/// marks, or `None` when it's empty (an empty text node is invalid in the editor
-/// model).
-fn run_to_text(run: &InlineRun, text: &str) -> Option<DocNode> {
+/// marks and colour (in the admin editor's form when `editor`: [`crate::color`]), or
+/// `None` when it's empty (an empty text node is invalid in the editor model).
+fn run_to_text(run: &InlineRun, text: &str, editor: bool) -> Option<DocNode> {
     if text.is_empty() {
         return None;
     }
@@ -303,6 +314,12 @@ fn run_to_text(run: &InlineRun, text: &str) -> Option<DocNode> {
         marks.push(DocMark {
             mark_type: "link".to_owned(),
             attrs,
+        });
+    }
+    if let Some(color) = run.color.as_deref().and_then(|c| mark_color(c, editor)) {
+        marks.push(DocMark {
+            mark_type: "text_color".to_owned(),
+            attrs: attrs1("color", JsonAttr::Str(color)),
         });
     }
     Some(text_node(text.to_owned(), marks))

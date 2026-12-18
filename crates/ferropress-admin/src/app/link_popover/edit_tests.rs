@@ -15,6 +15,7 @@ fn run(text: &str, href: Option<&str>, new_window: bool) -> InlineRun {
         marks: Vec::new(),
         href: href.map(str::to_owned),
         new_window,
+        color: None,
     }
 }
 

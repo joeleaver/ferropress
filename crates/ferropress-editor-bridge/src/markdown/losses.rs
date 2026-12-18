@@ -230,6 +230,11 @@ fn lost(want: &Block, got: Option<&Block>) -> String {
         )
     } else if let Some(mark) = foreign_mark(&want.kind) {
         format!("the `{mark}` formatting (the text is kept)")
+    } else if let Some(color) = runs_of(&want.kind)
+        .and_then(|runs| runs.iter().find_map(|r| r.color.as_deref()))
+        .filter(|c| !ferropress_core::is_text_color(c))
+    {
+        format!("the colour {color:?}, which is no text colour (the text is kept)")
     } else {
         match (&want.kind, got.map(|b| &b.kind)) {
             (BlockKind::Heading { level, .. }, _) if !(1..=6).contains(level) => {
@@ -444,13 +449,13 @@ fn same(a: &Block, b: &Block) -> bool {
         && a.children.iter().zip(&b.children).all(|(x, y)| same(x, y))
 }
 
-/// A run as what it shows: its text, its marks, and its link with whether that opens a
-/// new window.
-type NormalRun = (String, Vec<String>, Option<(String, bool)>);
+/// A run as what it shows: its text, its marks, its link with whether that opens a
+/// new window, and its colour.
+type NormalRun = (String, Vec<String>, Option<(String, bool)>, Option<String>);
 
 /// Runs as what they show: each line break a run of its own with no marks (a mark
 /// on a line break shows nothing), marks spelled one way and in one order, empty
-/// runs gone, and neighbours with the same marks and link joined.
+/// runs gone, and neighbours with the same marks, link and colour joined.
 fn normal_runs(runs: &[InlineRun]) -> Vec<NormalRun> {
     let mut out: Vec<NormalRun> = Vec::new();
     for run in runs {
@@ -463,7 +468,7 @@ fn normal_runs(runs: &[InlineRun]) -> Vec<NormalRun> {
         marks.dedup();
         for (i, piece) in run.text.split('\n').enumerate() {
             if i > 0 {
-                push_run(&mut out, "\n", Vec::new(), None);
+                push_run(&mut out, "\n", Vec::new(), None, None);
             }
             if !piece.is_empty() {
                 push_run(
@@ -471,6 +476,7 @@ fn normal_runs(runs: &[InlineRun]) -> Vec<NormalRun> {
                     piece,
                     marks.clone(),
                     run.href.clone().map(|href| (href, run.new_window)),
+                    run.color.clone(),
                 );
             }
         }
@@ -483,13 +489,15 @@ fn push_run(
     text: &str,
     marks: Vec<String>,
     link: Option<(String, bool)>,
+    color: Option<String>,
 ) {
     if let Some(last) = out.last_mut()
         && last.1 == marks
         && last.2 == link
+        && last.3 == color
     {
         last.0.push_str(text);
     } else {
-        out.push((text.to_owned(), marks, link));
+        out.push((text.to_owned(), marks, link, color));
     }
 }

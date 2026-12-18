@@ -62,12 +62,13 @@ pub mod users;
 pub mod value;
 
 pub use block::{
-    BLOCK_SCHEMA_VERSION, BUTTON_ALIGNMENTS, Block, BlockKind, BlockTree, CssSize, FORM_BODY_MAX,
-    FORM_KEYS_MAX, FieldControl, FormBodyBudget, GALLERY_COLUMNS_RANGE, IMAGE_ALIGNMENTS,
-    IMAGE_WIDTH_RANGE, InlineRun, LAYOUT_ALIGN, LAYOUT_CELLS_RANGE, LAYOUT_DEPTH_MAX,
-    LAYOUT_JUSTIFY, LAYOUT_STACK, LAYOUT_STACK_DEFAULT, LAYOUT_WIDTHS, STYLE_NAME_MAX,
-    STYLED_KINDS, SizeUse, TEXT_ALIGNMENTS, form_body_worst_case, is_font_size_name, is_style_name,
-    takes_style,
+    BLOCK_SCHEMA_VERSION, BUTTON_ALIGNMENTS, Block, BlockKind, BlockTree, COLOR_NAME_MAX, CssSize,
+    FORM_BODY_MAX, FORM_KEYS_MAX, FieldControl, FormBodyBudget, GALLERY_COLUMNS_RANGE,
+    IMAGE_ALIGNMENTS, IMAGE_WIDTH_RANGE, InlineRun, LAYOUT_ALIGN, LAYOUT_CELLS_RANGE,
+    LAYOUT_DEPTH_MAX, LAYOUT_JUSTIFY, LAYOUT_STACK, LAYOUT_STACK_DEFAULT, LAYOUT_WIDTHS,
+    STYLE_NAME_MAX, STYLED_KINDS, SizeUse, TEXT_ALIGNMENTS, TextColor, exact_css_color,
+    form_body_worst_case, is_color_name, is_font_size_name, is_hex_color, is_style_name,
+    is_text_color, takes_style,
 };
 pub use entity::*;
 pub use error::{CoreError, Result};

@@ -41,7 +41,9 @@ pub(super) struct ContentInput {
     /// right; buttons side by side are a layout of cells, one button each); a paragraph or
     /// heading takes `"align"`: left, center, right or justify, and `"font_size"`: a name
     /// `list_font_sizes` lists; a run with an `"href"`
-    /// takes `"new_window":true` to open the link in a new window. Sizes
+    /// takes `"new_window":true` to open the link in a new window, and any run takes
+    /// `"color"`: a theme colour's name `list_colors` lists, or an exact `#rrggbb` (in
+    /// Markdown, `<span style="color:NAME">` or `<span style="color:#rrggbb">`). Sizes
     /// are a number and a unit (`2fr`, `33.33%`, `240px`, `auto`), never free CSS.
     #[serde(default)]
     pub block_tree: Option<Value>,

@@ -484,6 +484,7 @@ impl Converter<'_, '_> {
                     marks: Vec::new(),
                     href: None,
                     new_window: false,
+                    color: None,
                 };
                 Text::unplaced(vec![run], f.size.clone())
             }
@@ -590,6 +591,7 @@ impl Converter<'_, '_> {
                     marks: Vec::new(),
                     href: None,
                     new_window: false,
+                    color: None,
                 }]
             };
             images.push(block(BlockKind::Image {

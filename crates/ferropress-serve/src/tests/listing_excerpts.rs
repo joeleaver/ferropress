@@ -121,6 +121,7 @@ async fn seed(store: &Arc<dyn RhypeStore>, slug: &str, text: &str, excerpt: &str
                 marks: Vec::new(),
                 href: None,
                 new_window: false,
+                color: None,
             }],
             align: None,
             font_size: None,

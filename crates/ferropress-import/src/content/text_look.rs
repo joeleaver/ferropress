@@ -19,9 +19,9 @@
 //! one (a group, a column) saves its colours on a wrapper with no text of its own: those are
 //! read from its attributes ([`Converter::container_text_look`]).
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashSet};
 
-use ego_tree::NodeRef;
+use ego_tree::{NodeId, NodeRef};
 use scraper::{ElementRef, Html, Node};
 
 use super::Converter;
@@ -58,6 +58,33 @@ impl Kind {
 
 /// The values one element sets, by [`Kind`]. `Some("")` resets to the page's default.
 type Set = [Option<String>; 4];
+
+/// What one element sets for its text: the values, and the colour a run keeps for the
+/// text colour it sets ([`super::text_color`]), if it can keep one.
+#[derive(Debug, Default)]
+pub(crate) struct Look {
+    set: Set,
+    pub(crate) kept: Option<String>,
+}
+
+impl Look {
+    /// Whether it sets a text colour, or resets it.
+    pub(crate) fn set_color(&self) -> bool {
+        self.set[Kind::Color.index()].is_some()
+    }
+
+    /// The background it sets: `Some("")` resets it, `None` leaves it as it is.
+    pub(crate) fn background(&self) -> Option<&str> {
+        self.set[Kind::Background.index()].as_deref()
+    }
+
+    fn color(&mut self, value: Option<String>, kept: impl FnOnce(&str) -> Option<String>) {
+        if let Some(v) = value {
+            self.kept = if v.is_empty() { None } else { kept(&v) };
+            self.set[Kind::Color.index()] = Some(v);
+        }
+    }
+}
 
 /// What a body's text lost so far, by [`Kind`].
 #[derive(Debug, Default)]
@@ -102,8 +129,9 @@ type Around = [Option<usize>; 4];
 
 impl Converter<'_, '_> {
     /// Count the places in `doc`, a document the conversion read, that set a look its text
-    /// loses.
-    pub(crate) fn text_looks(&mut self, doc: &Html) {
+    /// loses. The text nodes in `kept` kept their colour ([`super::text_color`]): a colour
+    /// is lost only on the rest.
+    pub(crate) fn text_looks(&mut self, doc: &Html, kept: &HashSet<NodeId>) {
         let mut open: Vec<Open> = Vec::new();
         // Each step carries, by kind, the value in effect and the place that set it.
         let mut left: Vec<(NodeRef<Node>, Around)> =
@@ -111,8 +139,11 @@ impl Converter<'_, '_> {
         while let Some((node, mut around)) = left.pop() {
             match node.value() {
                 Node::Text(t) if !t.trim().is_empty() => {
-                    for &i in around.iter().flatten() {
-                        open[i].shown = true;
+                    let colored = kept.contains(&node.id());
+                    for (kind, i) in KINDS.into_iter().zip(around) {
+                        if let Some(i) = i.filter(|_| !(colored && kind == Kind::Color)) {
+                            open[i].shown = true;
+                        }
                     }
                 }
                 Node::Element(e) if DROPPED.contains(&e.name()) => {}
@@ -120,7 +151,7 @@ impl Converter<'_, '_> {
                     let Some(el) = ElementRef::wrap(node) else {
                         continue;
                     };
-                    for (kind, value) in KINDS.into_iter().zip(self.looks_of(el)) {
+                    for (kind, value) in KINDS.into_iter().zip(self.looks_of(el).set) {
                         let Some(value) = value else { continue };
                         let now = &mut around[kind.index()];
                         if now.is_some_and(|i| open[i].value == value) {
@@ -153,26 +184,32 @@ impl Converter<'_, '_> {
 
     /// What `el` sets for its text, by kind. The link of a `core/button` block is left
     /// out: that block's colours are reported with it.
-    fn looks_of(&self, el: ElementRef) -> Set {
+    pub(crate) fn looks_of(&self, el: ElementRef) -> Look {
         let e = el.value();
-        let mut set: Set = Default::default();
+        let mut look = Look::default();
         if self.in_button_block && e.classes().any(|c| c == "wp-block-button__link") {
-            return set;
+            return look;
         }
         if e.name() == "font" {
-            set[Kind::Color.index()] = e.attr("color").and_then(css_value);
-            set[Kind::Font.index()] = e.attr("face").and_then(css_value);
-            set[Kind::Size.index()] = e.attr("size").and_then(css_value);
+            look.color(e.attr("color").and_then(css_value), |v| self.css_color(v));
+            look.set[Kind::Font.index()] = e.attr("face").and_then(css_value);
+            look.set[Kind::Size.index()] = e.attr("size").and_then(css_value);
         }
         if e.name() == "mark" {
             // A browser draws a `<mark>` on yellow unless it says otherwise.
-            set[Kind::Background.index()] = Some("highlight".to_owned());
+            look.set[Kind::Background.index()] = Some("highlight".to_owned());
         }
         for class in e.classes() {
-            if let Some((kind, slug)) = class_look(class) {
-                set[kind.index()] = Some(slug.to_owned());
+            match class_look(class) {
+                Some((Kind::Color, slug)) => {
+                    look.color(Some(slug.to_owned()), |v| self.slug_color(v));
+                }
+                Some((kind, slug)) => look.set[kind.index()] = Some(slug.to_owned()),
+                None => {}
             }
         }
+        let set = &mut look.set;
+        let mut style_color = None;
         if let Some(style) = e.attr("style") {
             for decl in style.split(';') {
                 let Some((key, value)) = decl.split_once(':') else {
@@ -189,12 +226,14 @@ impl Converter<'_, '_> {
                     Some(v) if kind == Kind::Background && is_transparent(&v) => {
                         set[kind.index()] = None;
                     }
+                    v @ Some(_) if kind == Kind::Color => style_color = v,
                     v @ Some(_) => set[kind.index()] = v,
                     None => {}
                 }
             }
         }
-        set
+        look.color(style_color, |v| self.css_color(v));
+        look
     }
 
     /// Count a container block's own text colour and font, from its attributes: what it

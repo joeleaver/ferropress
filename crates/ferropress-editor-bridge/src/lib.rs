@@ -82,6 +82,7 @@ use rinch_editor_core::{Node, Schema};
 pub mod button_edit;
 #[cfg(test)]
 mod button_tests;
+pub mod color;
 pub mod figure_clipboard;
 pub mod figure_edit;
 pub mod figure_place;
@@ -271,6 +272,8 @@ pub fn editor_doc_to_block_tree(
     if missing > 0 {
         return Err(BridgeError::MissingFigures(missing));
     }
+    let mut doc = doc.clone();
+    color::editor_marks_to_runs(&mut doc);
     let blocks = doc
         .content
         .iter()

@@ -206,7 +206,10 @@ around them: an entry they made whose body holds such markers counts as having r
 `divi_page_misread`. Converter 13 shows the picture an image names itself where a
 caption or block names another attachment, where converter 12 and older showed the other
 one ([Content conversion](#content-conversion)): an entry they made whose body now shows
-another picture counts as having reported `image_id_overridden`. For a version-0
+another picture counts as having reported `image_id_overridden`. Converter 15 keeps the
+[colour](#text-colour) of words, which converter 14 reported (`style_dropped`) and older ones
+dropped without a word: an entry they made whose body now holds a coloured word counts as
+having reported `text_color_lost`. For a version-0
 record, which kept no codes, what it reported is worked out from what each version
 changed: a body that now holds a layout or a spacer was flattened
 (`layout_flattened`), unless its stored body already holds one (it was imported by
@@ -644,10 +647,12 @@ URL) and handles blocks with no HTML.
   reported: `link_target_dropped`, `link_rel_dropped`).
   Links and images pointing at the old site are rewritten to the new paths and to
   `/media/<token>`.
-- **Colours and fonts set on text** are not kept: the words stay, in the theme's colour and
-  font. That is a text colour (a `color` style, `<font color>`, the block editor's
-  `<mark class="has-inline-color has-vivid-red-color">`, a block's `has-<name>-color` class
-  or a group's or column's `textColor`), a background colour (`background-color`, a
+- **Text colour** is kept, on the words that become a paragraph, heading, quote or picture
+  caption ([Text colour](#text-colour)).
+- **Other colours and fonts set on text** are not kept: the words stay, in the theme's colour and
+  font. That is a text colour that can't be kept ([Text colour](#text-colour): an old theme's
+  palette slug, a `var(…)`, a colour on a background, a group's or column's `textColor`, words
+  that became code or a button's label), a background colour (`background-color`, a
   `has-<name>-background-color` class, a `<mark>`, which browsers highlight), a font
   (`font-family`, `<font face>`, `has-<name>-font-family`, a group's or column's
   `fontFamily`) and `<font size>`. A body that loses any is reported once (`style_dropped`),
@@ -804,6 +809,44 @@ to it and run the import again. A plain re-run converts an entry again when its 
 conversion reported `style_dropped` and this one reports none (the theme now declares every
 style it needs). One that still drops some look, such as a button's colours, is converted
 again only with `--reconvert`.
+
+### Text colour
+
+The colour words are drawn in is kept (converter 15, the release after 0.13.0), on the runs of
+the paragraph, heading, quote or picture caption they become, as one of two values a body
+holds ([Text colours](themes.md#text-colours)):
+
+- **A WordPress palette colour** (the block editor's `<mark class="has-inline-color
+  has-vivid-red-color">`, a paragraph's or heading's `has-<slug>-color` class, or
+  `var(--wp--preset--color--<slug>)`) is the **active theme's** colour of that name, case and
+  hyphens aside (`vivid-red` is `vividred`). A slug the theme doesn't declare is WordPress's
+  own default palette's colour for it (`vivid-red` is `#cf2e2e`), as an exact colour. A slug
+  that is neither (the old theme's own palette) can't be known, and is reported.
+- **Any other colour** (an inline `color`, `<font color>`) is kept as the **exact colour**
+  the old site showed, `#rrggbb` (or `#rrggbbaa` when partly transparent): hex, `rgb()`,
+  `hsl()` and CSS's colour names (`red` is `#ff0000`). A CSS colour name never becomes a theme
+  colour of the same name, so the words look as they did whatever theme is active.
+
+What the words are drawn in is the nearest colour around them, as in a browser: a paragraph's
+or heading's own colour is on all its words, unless some set their own. These are reported
+with the other colours and fonts (`style_dropped`), not kept:
+
+- **A colour on a real background.** The two were chosen together, and the theme draws no
+  background, so neither is kept: a colour is reported, with the background, when the words
+  have a background of their own or from an element around them up to their block (a
+  `background-color` or `background`, a `has-<slug>-background-color` or `has-background`
+  class, a `<mark>`, which browsers highlight). A transparent background (`transparent`,
+  `rgba(…, 0)`, as the block editor writes on every inline colour) is none.
+- **A group's, column's or cover's text colour.** It is not passed down to the blocks in
+  it.
+- **Words that became something without colours**: code, a button's label, text kept plain
+  (a shortcode's caption).
+- **A colour that is no colour**: an unknown palette slug, a `var(--…)` of the old theme,
+  `inherit`, a value CSS would ignore.
+
+A re-run converts an entry again when converter 14 or older made it and its body now keeps a
+colour ([Re-running after an upgrade](#re-running-after-an-upgrade)), under the usual rules:
+an entry edited in Ferropress since is left alone.
 
 ### Font sizes
 
@@ -962,9 +1005,10 @@ could not be imported).
 | `layout_setting_dropped` | Note | a column width, block size, gap or spacer height outside the size grammar (`calc()`, a theme spacing preset) → that setting dropped (the cell takes an equal share, the theme's gap is used; a spacer is removed), the layout kept. A [media-and-text](#columns-rows-and-spacers) block's unusable media width (half the row is used), its picture's crop and its link's new window, and that its right-hand picture stacks after the text |
 | `media_text_flattened`, `layout_width_dropped` | Note | never reported by this converter: what converter 9 and older did with a media-and-text block (its content in order) and with a layout's wide or full width (dropped it), named so a re-run converts those entries again ([Re-running after an upgrade](#re-running-after-an-upgrade)) |
 | `button_unlinked` | Warning | a button with no usable link (none, or an unsafe one) → its label as a paragraph |
-| `style_dropped` | Note | a button's own colours, gradient, border or width → dropped, the button kept and drawn by the theme; a block's style or boxed look that maps to no style the active theme declares ([Block styles](#block-styles)) → dropped, the block kept; colours and fonts set on text (a text or background colour, a font, `<font size>`: see *Inline* under [Content conversion](#content-conversion)) → dropped, the words kept; reported once per body, with how many places of each kind, their values, and each place's start tag in the report |
+| `style_dropped` | Note | a button's own colours, gradient, border or width → dropped, the button kept and drawn by the theme; a block's style or boxed look that maps to no style the active theme declares ([Block styles](#block-styles)) → dropped, the block kept; colours and fonts set on text that aren't kept (a background colour, a font, `<font size>`, a text colour [Text colour](#text-colour) can't keep: see *Inline* under [Content conversion](#content-conversion)) → dropped, the words kept; reported once per body, with how many places of each kind, their values, and each place's start tag in the report |
 | `style_lost` | Note | never reported by this converter: what converter 6 and older did with a look the active theme now has a style for (dropped it), named so a re-run converts those entries again ([Re-running after an upgrade](#re-running-after-an-upgrade)) |
 | `font_size_dropped` | Note | a font size the active theme doesn't declare, a custom one (`22px`), or one on text that did not become a paragraph or heading of that size ([Font sizes](#font-sizes)) → dropped, the text kept at the theme's size; reported once per body for each size and reason |
+| `text_color_lost` | Note | never reported by this converter: what converter 14 and older did with the colour of words this one keeps (dropped it), named so a re-run converts those entries again ([Re-running after an upgrade](#re-running-after-an-upgrade)) |
 | `font_size_lost` | Note | never reported by this converter: what converter 10 and older did with a font size the active theme declares (dropped it), named so a re-run converts those entries again ([Re-running after an upgrade](#re-running-after-an-upgrade)) |
 | `button_flattened` | Note | never reported by this converter: what converter 4 and older did with a button (its link in a paragraph), named so a re-run converts those entries again ([Re-running after an upgrade](#re-running-after-an-upgrade)) |
 | `text_align_dropped` | Note | never reported by this converter: what converter 5 and older did with a paragraph's or heading's alignment (dropped it), named so a re-run converts those entries again ([Re-running after an upgrade](#re-running-after-an-upgrade)) |

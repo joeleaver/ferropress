@@ -27,6 +27,7 @@ fn runs(text: &str) -> Vec<InlineRun> {
         marks: Vec::new(),
         href: None,
         new_window: false,
+        color: None,
     }]
 }
 

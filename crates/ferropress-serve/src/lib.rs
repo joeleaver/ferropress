@@ -38,6 +38,7 @@ pub mod authors;
 pub mod block_styles;
 mod cache;
 mod clock;
+pub mod colors;
 pub mod content;
 pub mod content_index;
 pub mod datefmt;

@@ -15,11 +15,12 @@
 
 use std::collections::HashMap;
 
+use super::color::COLOR_RULE;
 use super::{
     BUTTON_ALIGNMENTS, Block, BlockKind, BlockTree, GALLERY_COLUMNS_RANGE, IMAGE_ALIGNMENTS,
-    IMAGE_WIDTH_RANGE, LAYOUT_ALIGN, LAYOUT_CELLS_RANGE, LAYOUT_DEPTH_MAX, LAYOUT_JUSTIFY,
-    LAYOUT_STACK, LAYOUT_WIDTHS, STYLE_NAME_MAX, STYLED_KINDS, SizeUse, TEXT_ALIGNMENTS,
-    is_font_size_name, is_style_name, takes_style,
+    IMAGE_WIDTH_RANGE, InlineRun, LAYOUT_ALIGN, LAYOUT_CELLS_RANGE, LAYOUT_DEPTH_MAX,
+    LAYOUT_JUSTIFY, LAYOUT_STACK, LAYOUT_WIDTHS, STYLE_NAME_MAX, STYLED_KINDS, SizeUse,
+    TEXT_ALIGNMENTS, is_font_size_name, is_style_name, is_text_color, takes_style,
 };
 use crate::error::{CoreError, Result};
 
@@ -46,6 +47,8 @@ impl BlockTree {
     /// - a `paragraph`'s or `heading`'s `align`, when set, is one of
     ///   [`TEXT_ALIGNMENTS`], and its `font_size`, when set, a
     ///   [font size's name](is_font_size_name);
+    /// - every inline run's `color` (in a paragraph, heading, quote or image caption),
+    ///   when set, is a [text colour](is_text_color);
     /// - no two blocks anywhere in the tree share a `uid`.
     /// - a `form_field` or `form_submit` is refused: they belong only in a form's body,
     ///   which [`Self::validate_form_body`] checks; a `form_embed` names a form by a
@@ -108,6 +111,29 @@ fn size(path: &str, what: &str, field: &str, value: &str, use_: SizeUse) -> Resu
 }
 
 impl Block {
+    /// Every inline run's `color`, when set, is a [text colour](is_text_color).
+    fn validate_run_colors(&self, path: &str) -> Result<()> {
+        let runs: &[InlineRun] = match &self.kind {
+            BlockKind::Paragraph { runs, .. }
+            | BlockKind::Heading { runs, .. }
+            | BlockKind::Quote { runs } => runs,
+            BlockKind::Image { caption, .. } => caption,
+            _ => return Ok(()),
+        };
+        match runs
+            .iter()
+            .filter_map(|r| r.color.as_deref())
+            .find(|c| !is_text_color(c))
+        {
+            Some(color) => Err(invalid(
+                path,
+                self.kind.type_name(),
+                format!("color {color:?} is not a text colour: {COLOR_RULE}"),
+            )),
+            None => Ok(()),
+        }
+    }
+
     /// A style, when set, is a [style name](is_style_name) on a kind that
     /// [takes one](takes_style).
     fn validate_style(&self, path: &str) -> Result<()> {
@@ -174,6 +200,7 @@ impl Block {
         }
         self.validate_form_block(path, within)?;
         self.validate_style(path)?;
+        self.validate_run_colors(path)?;
         match &self.kind {
             BlockKind::Image {
                 align, href, width, ..

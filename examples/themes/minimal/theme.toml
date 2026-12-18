@@ -38,6 +38,24 @@ label = "Large"
 name = "x-large"
 label = "Extra large"
 
+# Text colours the editor offers for words, in this order. `name` is lowercase letters
+# only; `swatch` is the colour the editor shows, and should match the CSS's
+# `.fp-color-<name>` rule (assets/css/site.css).
+[[colors]]
+name = "accent"
+label = "Accent"
+swatch = "#1f4e5f"
+
+[[colors]]
+name = "muted"
+label = "Muted"
+swatch = "#5d6b73"
+
+[[colors]]
+name = "rust"
+label = "Rust"
+swatch = "#a1260d"
+
 # The theme's own options, edited under Admin → Appearance. Templates read each one as
 # `theme_settings.<key>`.
 [settings.home_full_posts]

@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ferropress admin · text colour</title>
+<link rel="stylesheet" href="layout.css">
+<link rel="stylesheet" href="editor.css">
+<link rel="stylesheet" href="color.css">
+<style>body{background:var(--paper)} .sheet__col{max-width:42rem;margin:0 auto;display:grid;gap:1.4rem;padding:2rem 0} p.doc{font:1.1rem/1.65 var(--ff-display);color:var(--ink-2);margin:0}
+.row{display:flex;gap:2rem;align-items:flex-start;flex-wrap:wrap}
+.mock-switch{position:fixed;right:1rem;top:1rem;z-index:100}</style>
+</head>
+<body>
+<button class="btn mock-switch" onclick="const r=document.documentElement;r.dataset.theme=r.dataset.theme==='dark'?'light':'dark'">Light / dark</button>
+<main class="sheet"><div class="sheet__col">
+<!-- The button sits after Link in the toolbar. Its bar shows the colour of the selection's
+     words: the theme's colour, an imported exact colour, or none (the theme's own text
+     colour). Left out when the theme declares no colours and the text has none. -->
+<p class="doc">The toolbar button: no colour, a theme colour, an imported exact colour.</p>
+<div class="row">
+  <button class="tool tool--color" type="button" title="Text colour" aria-haspopup="menu"><b>A</b><span class="tool__bar tool__bar--none"></span></button>
+  <button class="tool tool--color" type="button" title="Text colour: Accent" aria-haspopup="menu"><b>A</b><span class="tool__bar" style="background:#b23a48"></span></button>
+  <button class="tool tool--color" type="button" title="Text colour: #33cccc" aria-haspopup="menu"><b>A</b><span class="tool__bar" style="background:#33cccc"></span></button>
+</div>
+
+<p class="doc">The menu, over words <span style="color:#b23a48">in the theme's Accent</span>. The swatches are the theme's own, by label.</p>
+<div class="row">
+<div class="colormenu" role="menu" aria-label="Text colour">
+  <button role="menuitemradio" aria-checked="false"><span class="colormenu__chip colormenu__chip--none"></span>Default colour</button>
+  <span class="colormenu__sep"></span>
+  <button role="menuitemradio" aria-checked="true"><span class="colormenu__chip" style="background:#b23a48"></span>Accent</button>
+  <button role="menuitemradio" aria-checked="false"><span class="colormenu__chip" style="background:#2f5e8c"></span>Sea</button>
+  <button role="menuitemradio" aria-checked="false"><span class="colormenu__chip" style="background:#6b6f76"></span>Muted</button>
+</div>
+
+<!-- An imported exact colour is shown, checked, and kept; it isn't offered for other words.
+     Choosing a theme colour or Default replaces it. -->
+<div class="colormenu" role="menu" aria-label="Text colour">
+  <button role="menuitemradio" aria-checked="false"><span class="colormenu__chip colormenu__chip--none"></span>Default colour</button>
+  <span class="colormenu__sep"></span>
+  <button role="menuitemradio" aria-checked="false"><span class="colormenu__chip" style="background:#b23a48"></span>Accent</button>
+  <button role="menuitemradio" aria-checked="false"><span class="colormenu__chip" style="background:#2f5e8c"></span>Sea</button>
+  <button role="menuitemradio" aria-checked="false"><span class="colormenu__chip" style="background:#6b6f76"></span>Muted</button>
+  <span class="colormenu__sep"></span>
+  <button role="menuitemradio" aria-checked="true"><span class="colormenu__chip" style="background:#33cccc"></span>#33cccc (imported)</button>
+  <p class="colormenu__note">Kept as the post had it.</p>
+</div>
+
+<!-- A name the active theme doesn't declare: the words show in the theme's own colour,
+     and the name stays in the post until changed. -->
+<div class="colormenu" role="menu" aria-label="Text colour">
+  <button role="menuitemradio" aria-checked="false"><span class="colormenu__chip colormenu__chip--none"></span>Default colour</button>
+  <span class="colormenu__sep"></span>
+  <button role="menuitemradio" aria-checked="false"><span class="colormenu__chip" style="background:#b23a48"></span>Accent</button>
+  <button role="menuitemradio" aria-checked="false"><span class="colormenu__chip" style="background:#2f5e8c"></span>Sea</button>
+  <span class="colormenu__sep"></span>
+  <button role="menuitemradio" aria-checked="true" data-missing="true"><span class="colormenu__chip colormenu__chip--none"></span>forest (not in this theme)</button>
+</div>
+</div>
+</div></main>
+</body>
+</html>

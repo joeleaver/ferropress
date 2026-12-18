@@ -215,6 +215,8 @@ mod block_tests;
 #[cfg(test)]
 mod button_tests;
 #[cfg(test)]
+mod color_tests;
+#[cfg(test)]
 mod form_tests;
 #[cfg(test)]
 mod layout_tests;
@@ -232,6 +234,7 @@ mod tests {
             marks: Vec::new(),
             href: None,
             new_window: false,
+            color: None,
         }
     }
 
@@ -241,6 +244,7 @@ mod tests {
             marks: Vec::new(),
             href: Some(href.to_owned()),
             new_window: false,
+            color: None,
         }
     }
 

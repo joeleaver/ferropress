@@ -53,6 +53,7 @@ use self::files::{MANIFEST, ThemeFiles};
 use self::listing::ListingOptions;
 use self::settings::{THEME_SETTINGS_GLOBAL, ThemeSettings};
 use crate::block_styles::{self, BlockStyleOption};
+use crate::colors::{self, ColorOption};
 use crate::font_sizes::{self, FontSizeOption};
 use crate::page_templates::{self, PageTemplateOption};
 use crate::templates::{
@@ -95,6 +96,8 @@ struct ThemeSources {
     block_styles: Vec<BlockStyleOption>,
     /// The font sizes the theme declares (`[[font_sizes]]`), in the order written.
     font_sizes: Vec<FontSizeOption>,
+    /// The text colours the theme declares (`[[colors]]`), in the order written.
+    colors: Vec<ColorOption>,
     /// The OPTIONAL not-found template (`404.html`). `None` when a disk theme ships none; the
     /// 404 path then serves core's minimal fallback page instead of erroring.
     not_found: Option<String>,
@@ -214,6 +217,9 @@ struct ThemeManifest {
     /// The font sizes the theme declares, as `[[font_sizes]]` tables (see
     /// [`crate::font_sizes`]). Absent → none.
     font_sizes: Option<Vec<font_sizes::RawFontSize>>,
+    /// The text colours the theme declares, as `[[colors]]` tables (see
+    /// [`crate::colors`]). Absent → none.
+    colors: Option<Vec<colors::RawColor>>,
     /// How the theme's listings present their rows, as a `[listing]` table (see [`listing`]).
     /// Absent → the defaults.
     listing: Option<listing::RawListing>,
@@ -234,6 +240,7 @@ fn builtin_sources() -> ThemeSources {
         // The built-in's stylesheet draws no block styles.
         block_styles: Vec::new(),
         font_sizes: Vec::new(),
+        colors: Vec::new(),
         not_found: Some(NOT_FOUND_SRC.to_owned()),
         form_result: Some(FORM_RESULT_SRC.to_owned()),
         // The built-in renders a masthead (`primary`) + a colophon footer (`footer`).
@@ -520,6 +527,12 @@ impl ThemeRegistry {
     /// [`locations`](Self::locations).
     pub fn font_sizes(&self, id: &str) -> Vec<FontSizeOption> {
         self.resolve(id).1.font_sizes.clone()
+    }
+
+    /// The text colours the theme `id` declares, resolved like
+    /// [`locations`](Self::locations).
+    pub fn colors(&self, id: &str) -> Vec<ColorOption> {
+        self.resolve(id).1.colors.clone()
     }
 
     /// The sources for `id`, falling back to the always-seeded built-in default for an

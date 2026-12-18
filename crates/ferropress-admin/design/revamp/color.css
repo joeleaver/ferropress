@@ -1,0 +1,15 @@
+/* The toolbar's text-colour button and its menu. Port to src/styles/rinch_skin.rs. */
+.tool--color { flex-direction: column; gap: 1px; }
+.tool--color b { font: 600 .9rem/1 var(--ff-ui); }
+.tool__bar { display: block; width: 14px; height: 3px; border-radius: 1px; background: var(--ink); box-shadow: inset 0 0 0 1px var(--rule-strong); }
+.tool__bar--none { background: transparent; }
+.colormenu { width: 15rem; background: var(--paper-raise); border: 1px solid var(--rule); border-radius: var(--radius); box-shadow: var(--shadow); padding: .35rem; display: flex; flex-direction: column; }
+.colormenu button { display: flex; align-items: center; gap: .55rem; padding: .38rem .5rem; border: 0; background: none; border-radius: var(--radius); font: .86rem var(--ff-ui); color: var(--ink-2); text-align: left; cursor: pointer; }
+.colormenu button:hover, .colormenu button:focus-visible { background: var(--paper-hover); color: var(--ink); outline: none; }
+.colormenu button[aria-checked="true"] { color: var(--ink); font-weight: 600; }
+.colormenu button[aria-checked="true"]::after { content: "✓"; margin-left: auto; color: var(--minium); }
+.colormenu__chip { flex: none; width: 1rem; height: 1rem; border-radius: 3px; box-shadow: inset 0 0 0 1px rgb(0 0 0 / .18); }
+.colormenu__chip--none { background: linear-gradient(135deg, transparent 45%, var(--steel-2) 45% 55%, transparent 55%), var(--paper); }
+.colormenu__sep { height: 1px; background: var(--rule); margin: .3rem .2rem; }
+.colormenu__note { margin: 0; padding: .2rem .5rem .3rem; font-size: .76rem; color: var(--steel); }
+.colormenu button[data-missing="true"] { color: var(--minium-deep); }

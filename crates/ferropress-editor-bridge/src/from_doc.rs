@@ -7,6 +7,7 @@ use rinch_editor_core::serialize::{DocMark, DocNode, JsonAttr};
 use uuid::Uuid;
 
 use super::{FONT_SIZE_ATTR, SENTINEL_CUSTOM, SENTINEL_EMBED, SENTINEL_FORM, TEXT_ALIGN_ATTR};
+use crate::color::run_color;
 use crate::figures::Figures;
 
 // ── DocNode → BlockTree ────────────────────────────────────────────────────────────
@@ -307,6 +308,7 @@ pub(crate) fn inline_node_to_run(node: &DocNode) -> Option<InlineRun> {
             marks: Vec::new(),
             href: None,
             new_window: false,
+            color: None,
         });
     }
     text_to_run(node)
@@ -322,6 +324,7 @@ pub(crate) fn text_to_run(node: &DocNode) -> Option<InlineRun> {
     let mut marks = Vec::new();
     let mut href = None;
     let mut new_window = false;
+    let mut color = None;
     for m in &node.marks {
         match m.mark_type.as_str() {
             "bold" => marks.push("bold".to_owned()),
@@ -337,8 +340,11 @@ pub(crate) fn text_to_run(node: &DocNode) -> Option<InlineRun> {
                     && mark_attr_str(m, "target")
                         .is_some_and(|t| t.trim().eq_ignore_ascii_case("_blank"));
             }
-            // subscript / superscript / highlight / text_color: not in Ferropress's
-            // rendered vocabulary — drop the mark, keep the text.
+            "text_color" if color.is_none() => {
+                color = mark_attr_str(m, "color").as_deref().and_then(run_color);
+            }
+            // subscript / superscript / highlight: not in Ferropress's rendered
+            // vocabulary — drop the mark, keep the text.
             _ => {}
         }
     }
@@ -347,6 +353,7 @@ pub(crate) fn text_to_run(node: &DocNode) -> Option<InlineRun> {
         marks,
         href,
         new_window,
+        color,
     })
 }
 
