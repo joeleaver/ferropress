@@ -475,6 +475,7 @@ fn legacy_envelope_without_template_deserializes_to_none() {
     // `None` — so a legacy envelope loads cleanly with `template: None` and renders the
     // default, with NO re-render herd.
     let json = serde_json::json!({
+        "id": 1,
         "title": "Legacy",
         "excerpt": "",
         "published_at": null,
@@ -498,7 +499,7 @@ fn legacy_envelope_without_template_deserializes_to_none() {
 #[test]
 fn a_pre_responsive_image_envelope_is_rejected_so_it_rebuilds() {
     let page = serde_json::json!({
-        "title": "Legacy", "excerpt": "", "published_at": null, "author_id": null,
+        "id": 1, "title": "Legacy", "excerpt": "", "published_at": null, "author_id": null,
         "featured_image": "/media/00000000-0000-4000-8000-000000000000",
         "is_post": true, "summary": "", "seo": null, "body": "<p>x</p>"
     });
@@ -513,7 +514,7 @@ fn a_pre_responsive_image_envelope_is_rejected_so_it_rebuilds() {
 
     // The current shape, with every featured-image field set, still round-trips.
     let current = serde_json::json!({
-        "title": "Now", "excerpt": "", "published_at": null, "author_id": null,
+        "id": 1, "title": "Now", "excerpt": "", "published_at": null, "author_id": null,
         "featured": {
             "url": "/media/00000000-0000-4000-8000-000000000000", "width": 800, "height": 600,
             "srcset": "/media/00000000-0000-4000-8000-000000000000.320w 320w"
@@ -533,6 +534,7 @@ fn a_pre_responsive_image_envelope_is_rejected_so_it_rebuilds() {
 #[test]
 fn a_pre_summary_envelope_is_rejected_so_it_rebuilds() {
     let json = serde_json::json!({
+        "id": 1,
         "title": "Legacy",
         "excerpt": "",
         "published_at": null,

@@ -49,7 +49,7 @@ use ferropress_theme::{ThemeEngine, ThemeError};
 use serde::{Deserialize, Serialize};
 
 use crate::authors::AuthorDirectory;
-use crate::content_index::ContentIndex;
+use crate::content_index::{ContentEntry, ContentIndex, PostNeighbours};
 use crate::datefmt;
 use crate::menus::{MenuItemCtx, MenuSet};
 use crate::page_templates::template_name_for;

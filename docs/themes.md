@@ -451,6 +451,12 @@ custom menu link (`nav.<location>[].href`) is sent as the author wrote it.
 | `terms[].taxonomy` | string | single | The taxonomy's key (e.g. `category`). |
 | `terms[].hierarchical` | bool | single | The taxonomy is hierarchical (categories) rather than flat (tags). |
 | `body` | HTML | single | The rendered post body, sanitized; write it with `\| safe`. |
+| `older` | object or null | single | The post listed after this one, published before it: what a "previous post" link points at. Null on a page and on the oldest post. See [Older and newer posts](#older-and-newer-posts). |
+| `older.title` | string | single | Its title. Can be empty. |
+| `older.url` | string | single | Its URL. |
+| `newer` | object or null | single | The post listed before this one, published after it. Null on a page and on the newest post. |
+| `newer.title` | string | single | Its title. Can be empty. |
+| `newer.url` | string | single | Its URL. |
 | `comments_open` | bool | single | The entry takes new comments. `false` once its author closed them; the comments island then lists the approved comments and says "Comments are closed" instead of showing its form. See [Closed comments](#closed-comments). |
 | `posts` | list | home | The posts on this page of the list. |
 | `posts[].title` | string | home | The post title. Can be empty (see below). |
@@ -943,6 +949,28 @@ listing page is built, and rebuilds every listing that shows a post when the pos
 plugin whose block it uses change), so
 rendering it costs nothing extra per request. Write it with `| safe`; escaped, it would show as
 markup text, and the contract checker fails a theme that does that.
+
+### Older and newer posts
+
+`single.html` gets the posts on either side of the one it shows, in the listing's own order:
+newest first, and among posts published at the same instant, the one with the higher id (normally
+the one created later) first.
+`older` is the next post down the listing, `newer` the next one up. Each is `{title, url}`, or
+null on a page, on the oldest post (`older`) and on the newest (`newer`). Only published posts
+with a URL count; a draft, a scheduled post, a trashed one and a page never appear.
+
+```jinja
+{% if older or newer %}
+<nav aria-label="More posts">
+  {% if older %}<a href="{{ older.url }}" rel="prev">{{ older.title | trim or "(no title)" }}</a>{% endif %}
+  {% if newer %}<a href="{{ newer.url }}" rel="next">{{ newer.title | trim or "(no title)" }}</a>{% endif %}
+</nav>
+{% endif %}
+```
+
+They are filled in on every request from what is published now, as the nav menus are, so
+publishing, unpublishing, trashing, redating, retitling or moving a post changes its
+neighbours' links at once, with no page rebuilt.
 
 ## Closed comments
 
