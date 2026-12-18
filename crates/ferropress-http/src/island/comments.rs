@@ -22,9 +22,11 @@
 //!
 //! ## Closed comments
 //!
-//! An author can close comments on one post or page ([`ferropress_core::comments_open`]).
-//! [`create`] then refuses every new comment on it, replies included, with a 403, whatever
-//! the page in front of the visitor shows. [`list`] still returns its approved comments, and
+//! An author can close comments on one post or page, and the owner on the whole site
+//! ([`ferropress_core::comments_open`]: closed site-wide closes every entry, open leaves each
+//! entry's own setting). [`create`] then refuses every new comment on a closed entry, replies
+//! included, with a 403, whatever the page in front of the visitor shows. Both read the
+//! site's setting from the store on every request, never from a cached copy. [`list`] still returns its approved comments, and
 //! says whether the entry takes new ones in the [`COMMENTS_OPEN_HEADER`] response header, so
 //! the island can show "Comments are closed" instead of the form. The body stays the bare
 //! array it always was.
@@ -45,7 +47,7 @@ use axum::extract::State;
 use axum::http::{HeaderMap, StatusCode, header};
 use serde::{Deserialize, Serialize};
 
-use ferropress_core::comments_open::comments_open;
+use ferropress_core::comments_open::{site_comments_open, takes_comments};
 use ferropress_core::error::CoreError;
 use ferropress_core::hook::{HookEvent, HookKind};
 use ferropress_core::query::Edge;
@@ -175,7 +177,7 @@ async fn approved_comments(
     let (entity_type, entity) = ferropress_serve::resolve_published_entity(&state.store, &key)
         .await?
         .ok_or(ApiError::NotFound)?;
-    let open = comments_open(&entity);
+    let open = takes_comments(site_comments_open(state.store.as_ref()).await?, &entity);
 
     // 1. Gather this entity's comment ids via the inverse-edge traversal.
     let links = state
@@ -341,8 +343,9 @@ pub async fn create(
         .await?
         .ok_or(ApiError::NotFound)?;
 
-    // A closed entry takes no new comment, a reply included, whatever page the visitor has.
-    if !comments_open(&entity) {
+    // A closed entry, or any entry on a site closed to comments, takes no new comment, a reply
+    // included, whatever page the visitor has.
+    if !takes_comments(site_comments_open(state.store.as_ref()).await?, &entity) {
         return Err(ApiError::Forbidden(COMMENTS_CLOSED_MESSAGE.to_owned()));
     }
 

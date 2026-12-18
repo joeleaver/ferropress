@@ -486,3 +486,4 @@ async fn malformed_or_missing_content_type_post_is_uniform_json_400() {
 mod closed_comments;
 mod comment_create;
 mod search_double;
+mod site_closed_comments;

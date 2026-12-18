@@ -322,3 +322,42 @@ async fn update_tools_close_and_reopen_comments() {
     let got = ok(&state, &token, "get_page", json!({ "id": page })).await;
     assert_eq!(got["comments_open"], true, "{got}");
 }
+
+/// MCP parity for Settings › Discussion: `update_settings` closes comments on the whole
+/// site (a visitor's comment on an open post is refused) and reopens them.
+#[tokio::test]
+async fn update_settings_closes_and_reopens_comments_site_wide() {
+    let dir = tempfile::tempdir().unwrap();
+    let (store, state) = boot(dir.path());
+    let admin = token_for(&store, "root", "administrator").await;
+    let slug = ok(
+        &state,
+        &admin,
+        "create_post",
+        json!({ "title": "Open thread", "markdown": "Say hello.", "status": "published" }),
+    )
+    .await["slug"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let site = |open: bool| json!({ "values": { "discussion.comments_open": open } });
+
+    let saved = ok(&state, &admin, "update_settings", site(false)).await;
+    assert_eq!(
+        saved["values"]["discussion.comments_open"], false,
+        "{saved}"
+    );
+    let refused = Request::builder()
+        .method("POST")
+        .uri("/api/comments")
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(Body::from(
+            json!({ "slug": slug, "author_name": "V", "body": "hello?" }).to_string(),
+        ))
+        .unwrap();
+    let resp = router(state.clone()).oneshot(refused).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::FORBIDDEN);
+
+    ok(&state, &admin, "update_settings", site(true)).await;
+    visitor_comment(&state, &slug, "V", "made it").await;
+}
