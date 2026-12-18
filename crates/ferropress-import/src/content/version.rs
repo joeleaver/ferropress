@@ -71,7 +71,11 @@ use super::Converted;
 ///   `[caption]`'s, a `wp:image`'s, a media-and-text block's `mediaId`, an old gallery's
 ///   `data-id`) first and showed that picture without a word (see [`IMAGE_ID_OVERRIDDEN`]).
 ///   A disagreement is reported, as `image_id_mismatch`.
-pub const CONVERTER_VERSION: u64 = 13;
+/// - **14**: the colours and fonts set on text (a text or background colour, a font,
+///   `<font size>`) are reported, once per body, as `style_dropped`, where version 13
+///   dropped them without a word. Nothing more is carried over, so an entry is not
+///   converted again for it.
+pub const CONVERTER_VERSION: u64 = 14;
 
 /// What a converter before version 13 did with an image whose caption or block names
 /// another attachment than the image itself: it showed the other one. It never reported

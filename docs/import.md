@@ -625,6 +625,19 @@ URL) and handles blocks with no HTML.
   reported: `link_target_dropped`, `link_rel_dropped`).
   Links and images pointing at the old site are rewritten to the new paths and to
   `/media/<token>`.
+- **Colours and fonts set on text** are not kept: the words stay, in the theme's colour and
+  font. That is a text colour (a `color` style, `<font color>`, the block editor's
+  `<mark class="has-inline-color has-vivid-red-color">`, a block's `has-<name>-color` class
+  or a group's or column's `textColor`), a background colour (`background-color`, a
+  `has-<name>-background-color` class, a `<mark>`, which browsers highlight), a font
+  (`font-family`, `<font face>`, `has-<name>-font-family`, a group's or column's
+  `fontFamily`) and `<font size>`. A body that loses any is reported once (`style_dropped`),
+  with how many places of each kind and their values, and the start tag of each place in
+  the report. A place is an element that sets one for words the page shows: one that repeats
+  what is around it, sets a transparent background (the block editor writes
+  `rgba(0, 0, 0, 0)` on every inline colour), or whose words all set their own again, is
+  none. A button in a `core/buttons` group has its own colours reported with the button; a lone `core/button` block, outside a group, is read as its saved HTML, so its colours are reported here as text and background colours. The note lists at most six values of each kind, each cut to 40 characters.
+  Font sizes have rules of their own ([Font sizes](#font-sizes)).
 - **Blocks**: paragraph, heading, list (nested lists follow their item, as the
   editor nests them), quote and pullquote (citation as a final `— ` line), code
   (language from `language-x` / SyntaxHighlighter classes), preformatted, verse
@@ -930,7 +943,7 @@ could not be imported).
 | `layout_setting_dropped` | Note | a column width, block size, gap or spacer height outside the size grammar (`calc()`, a theme spacing preset) → that setting dropped (the cell takes an equal share, the theme's gap is used; a spacer is removed), the layout kept. A [media-and-text](#columns-rows-and-spacers) block's unusable media width (half the row is used), its picture's crop and its link's new window, and that its right-hand picture stacks after the text |
 | `media_text_flattened`, `layout_width_dropped` | Note | never reported by this converter: what converter 9 and older did with a media-and-text block (its content in order) and with a layout's wide or full width (dropped it), named so a re-run converts those entries again ([Re-running after an upgrade](#re-running-after-an-upgrade)) |
 | `button_unlinked` | Warning | a button with no usable link (none, or an unsafe one) → its label as a paragraph |
-| `style_dropped` | Note | a button's own colours, gradient, border or width → dropped, the button kept and drawn by the theme; a block's style or boxed look that maps to no style the active theme declares ([Block styles](#block-styles)) → dropped, the block kept |
+| `style_dropped` | Note | a button's own colours, gradient, border or width → dropped, the button kept and drawn by the theme; a block's style or boxed look that maps to no style the active theme declares ([Block styles](#block-styles)) → dropped, the block kept; colours and fonts set on text (a text or background colour, a font, `<font size>`: see *Inline* under [Content conversion](#content-conversion)) → dropped, the words kept; reported once per body, with how many places of each kind, their values, and each place's start tag in the report |
 | `style_lost` | Note | never reported by this converter: what converter 6 and older did with a look the active theme now has a style for (dropped it), named so a re-run converts those entries again ([Re-running after an upgrade](#re-running-after-an-upgrade)) |
 | `font_size_dropped` | Note | a font size the active theme doesn't declare, a custom one (`22px`), or one on text that did not become a paragraph or heading of that size ([Font sizes](#font-sizes)) → dropped, the text kept at the theme's size; reported once per body for each size and reason |
 | `font_size_lost` | Note | never reported by this converter: what converter 10 and older did with a font size the active theme declares (dropped it), named so a re-run converts those entries again ([Re-running after an upgrade](#re-running-after-an-upgrade)) |

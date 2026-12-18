@@ -120,7 +120,7 @@ pub struct Report {
 }
 
 /// How long a `detail` may be before it is cut (with `…`).
-const MAX_DETAIL_CHARS: usize = 400;
+pub(crate) const MAX_DETAIL_CHARS: usize = 400;
 
 fn clip(s: &str) -> String {
     let s = s.trim();

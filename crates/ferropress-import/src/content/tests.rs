@@ -23,6 +23,7 @@ mod picture;
 mod pixels;
 mod styles;
 mod text_align;
+mod text_look;
 mod version;
 
 const SAMPLE: &str = include_str!("../../tests/fixtures/sample.wxr");
