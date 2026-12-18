@@ -67,3 +67,25 @@ fn a_converter_before_6_dropped_what_is_now_an_alignment() {
     assert!(!plain.holds_text_align);
     assert!(!earlier_codes(5, &plain, None).contains(TEXT_ALIGN_DROPPED));
 }
+
+#[test]
+fn a_converter_before_16_removed_what_is_now_a_kept_break() {
+    use crate::content::version::{MORE_TAG, renamed_codes};
+    let fx = Fixture::new();
+    let kept = Summary::of(&fx.convert_str("Lead.<!--more-->Rest.", 1));
+    assert!(kept.holds_more);
+    assert!(kept.codes.is_empty(), "{:?}", kept.codes);
+    // A record without codes (version 0) is judged by what this converter keeps.
+    assert!(earlier_codes(0, &kept, None).contains(MORE_TAG));
+    assert!(earlier_codes(15, &kept, None).contains(MORE_TAG));
+    assert!(!earlier_codes(16, &kept, None).contains(MORE_TAG));
+    assert!(!renamed_codes(15, &kept).contains(MORE_TAG));
+
+    // A break this converter removes too was `more_tag`, now `more_dropped`: the same
+    // loss, so a re-run does not convert the entry again for it.
+    let nested = Summary::of(&fx.convert_str("<ul><li>A<!--more-->B</li></ul>", 1));
+    assert!(!nested.holds_more);
+    assert!(renamed_codes(15, &nested).contains(MORE_TAG));
+    assert!(!renamed_codes(16, &nested).contains(MORE_TAG));
+    assert!(!earlier_codes(15, &nested, None).contains(MORE_TAG));
+}

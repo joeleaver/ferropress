@@ -304,7 +304,8 @@ fn comments_cdata_and_attributes_survive_the_bound() {
     );
     let out = fx.convert_str(&html, 1);
     assert_eq!(all_text(&out.tree.blocks), "after");
-    assert!(codes(&out).contains(&"more_tag"));
+    // A break in text kept as plain text can't be kept.
+    assert!(codes(&out).contains(&"more_dropped"));
 
     // CDATA within the limit reads as the HTML parser reads it: a bogus comment
     // up to the first `>` outside SVG. Past the limit it is always a section,

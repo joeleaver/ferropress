@@ -38,6 +38,7 @@ mod link_address;
 mod links;
 mod markup;
 mod media_text;
+mod more;
 mod parse;
 mod picture;
 mod shortcodes;
@@ -168,6 +169,7 @@ pub fn convert_classic(content: &str, ctx: &Context) -> Converted {
     let mut conv = Converter::new(ctx);
     conv.form_shortcodes = false;
     conv.builder_shortcodes = false;
+    conv.breaks = false;
     let blocks = conv.classic(content);
     conv.finish(blocks)
 }
@@ -194,6 +196,9 @@ pub(crate) struct Converter<'c, 'a> {
     /// How many layouts (`core/columns`, rows) the walk is inside, against
     /// [`ferropress_core::LAYOUT_DEPTH_MAX`].
     pub(crate) layouts: usize,
+    /// Whether the body keeps a read-more break (`super::more`): a post's or page's does,
+    /// a comment's does not.
+    pub(crate) breaks: bool,
     /// How many forms the body has shown so far (each is reported, numbered).
     pub(crate) forms: usize,
     /// Whether a form plugin's shortcode is a form (in a post body; not in a comment).
@@ -231,6 +236,7 @@ impl<'c, 'a> Converter<'c, 'a> {
             depth: 0,
             too_deep_reported: None,
             layouts: 0,
+            breaks: true,
             forms: 0,
             form_shortcodes: true,
             builder_shortcodes: true,
@@ -245,7 +251,8 @@ impl<'c, 'a> Converter<'c, 'a> {
         }
     }
 
-    fn finish(mut self, blocks: Vec<Block>) -> Converted {
+    fn finish(mut self, mut blocks: Vec<Block>) -> Converted {
+        self.settle_more(&mut blocks);
         self.divi_report();
         self.link_report();
         self.text_look_report();

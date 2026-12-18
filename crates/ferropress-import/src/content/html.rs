@@ -57,6 +57,9 @@ pub(crate) struct Flow<'s> {
     pub(crate) mode: Mode,
     /// Inside `<pre>`: text is shown as written.
     pub(crate) pre: bool,
+    /// The body's own flow, not a nested part's: where a read-more break is kept
+    /// (`super::more`).
+    pub(crate) top: bool,
     pub(crate) codes: &'s [Shortcode],
 }
 
@@ -70,6 +73,7 @@ impl<'s> Flow<'s> {
             size: None,
             mode,
             pre: false,
+            top: true,
             codes,
         }
     }
@@ -80,6 +84,7 @@ impl<'s> Flow<'s> {
         let mut f = Flow::new(self.mode, self.codes);
         f.align = self.align;
         f.size = self.size.clone();
+        f.top = false;
         f
     }
 }
@@ -331,26 +336,27 @@ impl Converter<'_, '_> {
         }
     }
 
-    /// `<!--more-->` and `<!--nextpage-->` are WordPress's; other comments are not
-    /// content.
+    /// `<!--more-->` (`super::more`), `<!--noteaser-->` and `<!--nextpage-->` are
+    /// WordPress's; other comments are not content.
     fn comment(&mut self, comment: &str, f: &mut Flow) {
-        if self.wp_comment(comment) {
+        if let Some(rest) = comment.strip_prefix("more") {
+            self.more_comment(rest, f);
+        } else if self.wp_comment(comment) {
             self.flush(f);
         }
     }
 
-    /// Report a comment WordPress gives a meaning to; `true` for a page break
+    /// Report a comment WordPress gives a meaning to, where it can't be kept (a
+    /// read-more break in text kept as plain text is removed); `true` for a page break
     /// (which ends the paragraph).
     pub(crate) fn wp_comment(&mut self, comment: &str) -> bool {
-        // As WordPress matches them: `<!--more-->` (optionally `<!--more text-->`)
-        // and `<!--nextpage-->`, with nothing before the word.
+        // As WordPress matches them: `<!--more-->` (optionally `<!--more text-->`),
+        // `<!--noteaser-->` and `<!--nextpage-->`, with nothing before the word.
         let word = comment;
         if word.starts_with("more") {
-            self.issue(Issue::new(
-                Level::Note,
-                "more_tag",
-                "the \"more\" break is not carried over (an excerpt does its job in Ferropress)",
-            ));
+            self.more_dropped(1);
+        } else if word.starts_with("noteaser") {
+            self.noteaser();
         } else if word.starts_with("nextpage") {
             self.issue(Issue::new(
                 Level::Warning,

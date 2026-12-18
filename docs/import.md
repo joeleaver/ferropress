@@ -209,7 +209,11 @@ one ([Content conversion](#content-conversion)): an entry they made whose body n
 another picture counts as having reported `image_id_overridden`. Converter 15 keeps the
 [colour](#text-colour) of words, which converter 14 reported (`style_dropped`) and older ones
 dropped without a word: an entry they made whose body now holds a coloured word counts as
-having reported `text_color_lost`. For a version-0
+having reported `text_color_lost`. Converter 16 keeps the [read-more break](#read-more),
+which converter 15 and older removed and reported (`more_tag`): an entry they made whose
+body now holds a break counts as having reported it, and one whose only breaks this
+converter removes too (`more_dropped`, the same loss renamed) is not converted again. For a
+version-0
 record, which kept no codes, what it reported is worked out from what each version
 changed: a body that now holds a layout or a spacer was flattened
 (`layout_flattened`), unless its stored body already holds one (it was imported by
@@ -668,7 +672,7 @@ URL) and handles blocks with no HTML.
   (a paragraph with line breaks), separator, image (caption, alignment, link,
   width), gallery (columns; old and 5.9+ formats), embed, details.
 - An image, embed, table or list met inside a paragraph splits the paragraph
-  around it.
+  around it; so does a [read-more break](#read-more) (`<!--more-->`), which is kept.
 - **Which picture an image shows**: the one the `<img>` itself names, as WordPress
   shows it: its `wp-image-N` class, else the attachment its `src` is a file of (the
   original or one of its sizes), else the uploads file its `src` names. An id kept
@@ -847,6 +851,27 @@ with the other colours and fonts (`style_dropped`), not kept:
 A re-run converts an entry again when converter 14 or older made it and its body now keeps a
 colour ([Re-running after an upgrade](#re-running-after-an-upgrade)), under the usual rules:
 an entry edited in Ferropress since is left alone.
+
+### Read more
+
+WordPress's read-more break, `<!--more-->` or the block editor's *More* block, is kept
+(converter 16, the release after 0.13.0) as the body's [read-more
+break](themes.md#read-more): a listing shows the post up to it, and the post's page shows
+the whole body with an anchor there for "Continue reading" to land on. It is not the
+excerpt, which stays the post's own, as in WordPress.
+
+- **Mid-paragraph** (`It began one night<!--more--> in May.`, as the classic editor often
+  saves it): the paragraph ends at the break, the text before it the paragraph before the
+  break, the text after it the paragraph after. The words keep their marks and links on
+  both sides.
+- **Its own link text** (`<!--more Read the whole story-->`, the block's *customText*) is
+  kept, tags removed and spaces collapsed, for the theme to show; past 120 characters it is
+  dropped (`more_text_dropped`) and the theme's own words show.
+- **One break a body**, between two of its top-level blocks, as WordPress counts only the
+  first. A second one, and one inside a list, quote, layout's column, caption or heading,
+  is removed and reported (`more_dropped`); so is one in a comment's text.
+- `<!--noteaser-->` (show only what follows the break on the post's page) has no
+  counterpart, and is reported (`more_noteaser_dropped`).
 
 ### Font sizes
 
@@ -1037,7 +1062,10 @@ could not be imported).
 | `shortcode_dropped` | Warning | a plugin shortcode other than a form's (has `name=value` attributes, a closing tag or `/]`) → removed; an enclosing one keeps its content |
 | `shortcode_kept_as_text` | Note | a bare `[word]` (could be a shortcode or just brackets) → kept as text |
 | `gallery_order_fixed` | Note | a `[gallery]` with a random or other order → the listed order |
-| `more_tag` | Note | `<!--more-->` → removed (the excerpt does its job) |
+| `more_dropped` | Note | a [read-more break](#read-more) that can't be kept: a second one, one inside another block (a list, quote, layout's column, caption, heading), one in text kept plain, or one in a comment → removed |
+| `more_text_dropped` | Note | a [read-more break's](#read-more) own link text past 120 characters → the break kept, the theme's words shown in its place; the text in the report |
+| `more_noteaser_dropped` | Note | `<!--noteaser-->`, a `core/more` block's *Hide the excerpt on the full content page* → dropped: a post's page shows its whole body |
+| `more_tag` | Note | never reported by this converter: what converter 15 and older did with every read-more break (removed it), named so a re-run converts those entries again ([Re-running after an upgrade](#re-running-after-an-upgrade)) |
 | `page_break_dropped` | Warning | `<!--nextpage-->` → removed; the pages become one |
 | `footnotes_as_list` | Note | block-editor footnotes → a numbered list at the end |
 | `footnotes_unreadable` | Warning | footnotes meta that is not valid JSON → not imported |
