@@ -32,7 +32,7 @@ pub(in crate::app) fn load(auth: AuthCtx) -> Colors {
     let colors = Signal::new(Vec::new());
     spawn_local(async move {
         match api::list_colors().await {
-            Ok(list) => colors.set(list),
+            Ok(list) => colors.set(checked_colors(list)),
             Err(api::ApiError::Unauthorized) => auth.session_expired(),
             Err(api::ApiError::Message(_)) => {}
         }
@@ -40,13 +40,21 @@ pub(in crate::app) fn load(auth: AuthCtx) -> Colors {
     colors
 }
 
+/// The colours the server sent whose name and swatch hold (lowercase letters; `#rrggbb`).
+/// The server checks both when it loads the theme; they are checked again here, once,
+/// because every use writes them into a style (the editor's variables, the button's bar,
+/// the menu's chips), and anything else is left out rather than written there.
+fn checked_colors(list: Vec<ColorOption>) -> Vec<ColorOption> {
+    list.into_iter()
+        .filter(|c| ferropress_core::block::is_color_name(&c.name) && is_swatch(&c.swatch))
+        .collect()
+}
+
 /// The CSS that lets the editor draw each theme colour in its swatch: a
-/// `--fp-color-NAME` for each. Names and swatches are checked by the server (lowercase
-/// letters; `#rrggbb`); anything else is left out rather than written into a style.
+/// `--fp-color-NAME` for each, of the colours [`load`] kept.
 pub(in crate::app) fn color_vars(colors: &[ColorOption]) -> String {
     colors
         .iter()
-        .filter(|c| ferropress_core::block::is_color_name(&c.name) && is_swatch(&c.swatch))
         .map(|c| format!("--fp-color-{}:{};", c.name, c.swatch))
         .collect()
 }

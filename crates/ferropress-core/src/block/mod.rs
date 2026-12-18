@@ -30,7 +30,7 @@ mod style;
 mod validate;
 
 pub use color::{COLOR_NAME_MAX, TextColor, is_color_name, is_hex_color, is_text_color};
-pub use css_color::{exact_css_color, is_invisible};
+pub use css_color::exact_css_color;
 pub use form::{
     CHOICE_OPTIONS_MAX, CHOICE_VALUE_MAX, ChoiceDisplay, ChoiceOption, DATE_MAX_LEN, EMAIL_MAX_LEN,
     FIELD_HELP_MAX, FIELD_LABEL_MAX, FIELD_NAME_MAX, FIELD_PLACEHOLDER_MAX, FieldControl,

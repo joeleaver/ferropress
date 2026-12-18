@@ -84,7 +84,7 @@ fn the_bar_shows_a_theme_colour_in_its_swatch() {
 }
 
 #[test]
-fn the_editor_defines_a_variable_for_each_good_colour_only() {
+fn only_good_colours_are_kept_from_the_server() {
     let mut colors = theme();
     colors.push(ColorOption {
         name: "x;color:red".to_owned(),
@@ -96,8 +96,10 @@ fn the_editor_defines_a_variable_for_each_good_colour_only() {
         label: String::new(),
         swatch: "red;x".to_owned(),
     });
+    let kept = checked_colors(colors);
+    assert_eq!(kept, theme());
     assert_eq!(
-        color_vars(&colors),
+        color_vars(&kept),
         "--fp-color-accent:#b23a48;--fp-color-sea:#2f5e8c;"
     );
 }

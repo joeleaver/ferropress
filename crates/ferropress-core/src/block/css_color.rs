@@ -182,11 +182,6 @@ pub fn exact_css_color(value: &str) -> Option<String> {
     Some(hex_of(rgb, alpha))
 }
 
-/// The exact colour's alpha is zero: it draws nothing.
-pub fn is_invisible(hex: &str) -> bool {
-    hex.len() == 9 && hex.ends_with("00")
-}
-
 fn from_hex(hex: &str) -> Option<String> {
     if !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
         return None;
@@ -317,7 +312,5 @@ mod tests {
         ] {
             assert_eq!(exact_css_color(css), None, "{css}");
         }
-        assert!(is_invisible("#00000000"));
-        assert!(!is_invisible("#000000"));
     }
 }
