@@ -451,7 +451,7 @@ custom menu link (`nav.<location>[].href`) is sent as the author wrote it.
 | `terms[].taxonomy` | string | single | The taxonomy's key (e.g. `category`). |
 | `terms[].hierarchical` | bool | single | The taxonomy is hierarchical (categories) rather than flat (tags). |
 | `body` | HTML | single | The rendered post body, sanitized; write it with `\| safe`. |
-| `comments_open` | bool | single | The entry takes new comments. `false` once its author closed them; the comments island then lists the approved comments and says "Comments are closed" instead of showing its form. See [Closed comments](#closed-comments). |
+| `comments_open` | bool | single | The entry takes new comments. `false` once its author closed them, or while the site's comments are closed (Settings › Discussion); the comments island then lists the approved comments and says "Comments are closed" instead of showing its form. See [Closed comments](#closed-comments). |
 | `posts` | list | home | The posts on this page of the list. |
 | `posts[].title` | string | home | The post title. Can be empty (see below). |
 | `posts[].url` | string | home | The post's URL. |
@@ -957,6 +957,15 @@ page: a "Leave a comment" link on listing rows that leads to the island, say, as
 example theme's `home.html` has, or a note beside the island. Closing or reopening is a save
 of the entry, so its own page and every listing showing it are rendered again with the new
 value.
+
+The owner can also close comments on the whole site, in **Settings › Discussion** or with
+`update_settings` (`discussion.comments_open`). Closed site-wide means closed on every post
+and page, old ones included: `comments_open` is `false` in every template context, the
+endpoint refuses every new comment and reply, and the island shows each entry's approved
+comments with its "Comments are closed." line. Open site-wide, the default, leaves each
+entry's own setting in force, so turning it back on restores what each entry had. The site's
+setting is read when a page is served, so a change reaches every page at once, cached ones
+included; nothing is rebuilt.
 
 ## Hooks and islands
 
