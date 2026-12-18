@@ -11,12 +11,13 @@
 //! (block-editor HTML) newlines are only formatting, as in a browser.
 //!
 //! Figures, images, tables and media elements are in [`super::figures`]; lists,
-//! quotes and preformatted text in [`super::structure`].
+//! quotes and preformatted text in [`super::structure`]; where a link to the old site
+//! points now in [`super::link_address`].
 
 use ego_tree::NodeRef;
 use scraper::{ElementRef, Node};
 
-use ferropress_core::{BlockKind, media_url};
+use ferropress_core::BlockKind;
 
 use super::embeds;
 use super::font_size::worn::{Size, Text};
@@ -24,7 +25,6 @@ use super::inline::{Runs, Style};
 use super::shortcodes::{SHORTCODE_TAG, Shortcode};
 use super::{Converter, block};
 use crate::report::{Issue, Level};
-use crate::urls::LinkTarget;
 
 /// How text newlines are read.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -567,77 +567,6 @@ impl Converter<'_, '_> {
             )
             .with_detail(el.html()),
         );
-    }
-
-    /// Rewrite a link to the old site to the new one. `None`: no usable link
-    /// (empty, or a scheme that is never a link).
-    pub(crate) fn link(&mut self, href: &str) -> Option<String> {
-        let href = href.trim();
-        if href.is_empty() {
-            return None;
-        }
-        let fragment = href.find('#').map(|i| &href[i..]).unwrap_or("");
-        let rewritten = match self.ctx.urls.classify(href) {
-            None => href.to_owned(),
-            Some(target) => {
-                self.used(&target);
-                match self.target_url(&target) {
-                    Some(url) if matches!(target, LinkTarget::Item(_)) => {
-                        format!("{url}{fragment}")
-                    }
-                    Some(url) => url,
-                    None => {
-                        self.unresolved(&target, href);
-                        href.to_owned()
-                    }
-                }
-            }
-        };
-        if ferropress_core::is_safe_href(&rewritten) {
-            Some(rewritten)
-        } else {
-            self.issue(
-                Issue::new(
-                    Level::Warning,
-                    "unsafe_link_dropped",
-                    "a link with a scheme Ferropress never links to was removed (its text is kept)",
-                )
-                .with_detail(href),
-            );
-            None
-        }
-    }
-
-    /// Where an old-site target lives now.
-    pub(crate) fn target_url(&self, target: &LinkTarget) -> Option<String> {
-        let resolve = self.ctx.resolve;
-        match target {
-            LinkTarget::Item(id) if self.ctx.attachments.contains_key(id) => {
-                resolve.media(*id).map(|t| media_url(&t))
-            }
-            LinkTarget::Item(id) => resolve.item_path(*id),
-            LinkTarget::Media { attachment, .. } => {
-                resolve.media(*attachment).map(|t| media_url(&t))
-            }
-            LinkTarget::Upload { file } => resolve.upload(file).map(|t| media_url(&t)),
-        }
-    }
-
-    /// Report a link to the old site that has no new address.
-    pub(crate) fn unresolved(&mut self, target: &LinkTarget, href: &str) {
-        let (level, code, message) = match target {
-            LinkTarget::Item(_) => (
-                Level::Note,
-                "link_not_rewritten",
-                "a link to something on the old site that is not imported was left pointing there",
-            ),
-            _ => (
-                Level::Warning,
-                "media_unresolved",
-                "a link to an uploaded file that was not imported was left pointing at the old site",
-            ),
-        };
-        self.issue(Issue::new(level, code, message).with_detail(href));
     }
 }
 

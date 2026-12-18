@@ -20,7 +20,7 @@
 //!
 //! [`Converter::text_colors`] decides, for each text node of a document, the colour its
 //! words keep, before the document is converted; the conversion puts it on the runs
-//! ([`Converter::color_of`]), and the account of where the words went
+//! ([`Colors::of`]), and the account of where the words went
 //! ([`super::font_size::worn`]) tells which runs kept theirs.
 
 use std::collections::HashMap;

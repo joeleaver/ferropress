@@ -34,6 +34,7 @@ mod gutenberg;
 mod html;
 mod inline;
 mod layout;
+mod link_address;
 mod links;
 mod markup;
 mod media_text;
