@@ -8,7 +8,7 @@
 mod add_menu;
 mod block_handles;
 mod block_moves;
-mod discussion;
+pub(super) mod discussion;
 mod doc_stats;
 mod entry_trash;
 mod excerpt;

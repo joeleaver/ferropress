@@ -52,6 +52,24 @@ pub(super) fn discussion_field(ectx: EditorCtx) -> NodeHandle {
     }
 }
 
+/// The setting a save sends: the checkbox's value when the author changed it since the
+/// entry was opened or last saved (or the entry is new), else nothing, so the server keeps
+/// what it has. A save of other edits then never reopens comments that an agent closed
+/// over MCP while the editor was open.
+pub(in crate::app) fn comments_open_to_send(ectx: EditorCtx) -> Option<bool> {
+    let stored = ectx
+        .save_state
+        .baseline
+        .get()
+        .map(|b| b.fields.comments_open);
+    changed(stored, ectx.comments_open.get())
+}
+
+/// `now`, unless it is what the server already has (`stored`).
+fn changed(stored: Option<bool>, now: bool) -> Option<bool> {
+    (stored != Some(now)).then_some(now)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -61,5 +79,14 @@ mod tests {
         assert!(hint(true, EntityKind::Post).contains("this post"));
         assert!(hint(true, EntityKind::Page).contains("this page"));
         assert!(hint(false, EntityKind::Post).starts_with("Comments are closed"));
+    }
+
+    #[test]
+    fn only_a_changed_setting_is_sent() {
+        assert_eq!(changed(Some(true), true), None);
+        assert_eq!(changed(Some(false), false), None);
+        assert_eq!(changed(Some(true), false), Some(false));
+        assert_eq!(changed(Some(false), true), Some(true));
+        assert_eq!(changed(None, true), Some(true), "a new entry sends it");
     }
 }

@@ -6,6 +6,7 @@ use rinch::prelude::*;
 use wasm_bindgen_futures::spawn_local;
 
 use super::editor_fields::EditorField;
+use super::editor_screen::discussion::comments_open_to_send;
 use super::editor_screen::save_state::{self, Snapshot};
 use super::editor_send::{
     Common, Stored, flash_saved, load_document, open_preview_tab, preview_failed, read_sheet,
@@ -128,7 +129,7 @@ fn begin_page_send(ectx: EditorCtx, meta: PageMeta) -> Option<PageSend> {
             template: template_arg(&meta.template.get()),
             publish_date: date.field.clone(),
             excerpt: Some(ectx.excerpt.get()),
-            comments_open: Some(ectx.comments_open.get()),
+            comments_open: comments_open_to_send(ectx),
         },
         date,
         save_gen: ectx.editor_session.get(),
