@@ -48,19 +48,27 @@ impl Bake {
 /// reader shows one picture at one size anyway, so the feed lists only the original.
 ///
 /// The same two steps as [`render_body_responsive`] (block dispatch solely through
-/// [`render_shown`], then [`rewrite_media_srcs`]), so the one-shared-renderer invariant holds
+/// [`render_embeds`], then [`rewrite_media_srcs`]), so the one-shared-renderer invariant holds
 /// for every surface that bakes body HTML. `mode` threads to the renderer (the feed always
 /// publishes), and so does `typography` (the site's [`typography`] setting).
 /// Form embeds render nothing: a feed reader runs no forms, and a submission form is not
-/// syndicated content.
+/// syndicated content. An embed Ferropress shows on the page as the provider's frame (a
+/// YouTube video, a Kindle card) is its link here ([`EmbedFrames::AsLinks`]): readers drop
+/// or refuse frames, and a player is not the feed's to load.
 pub(crate) fn render_body(
     tree: &BlockTree,
     mode: RenderMode,
     custom: &dyn CustomBlockRenderer,
     typography: Typography,
 ) -> String {
+    let embeds = Embeds {
+        custom,
+        typography,
+        frames: EmbedFrames::AsLinks,
+        ..Embeds::none()
+    };
     rewrite_media_srcs(
-        render_shown(tree, mode, custom, typography).as_str(),
+        render_embeds(tree, mode, &embeds).as_str(),
         &MediaSizes::default(),
     )
 }
@@ -92,6 +100,7 @@ pub(crate) async fn render_body_responsive(
             page_path,
             id_prefix: "",
             typography: bake.typography,
+            frames: EmbedFrames::Shown,
         },
     )
     .into_string();
@@ -409,6 +418,40 @@ mod media_rewrite_tests {
         assert_eq!(
             media_tokens(&html).collect::<Vec<_>>(),
             vec!["aa11", "bb22"]
+        );
+    }
+}
+
+#[cfg(test)]
+mod feed_body_tests {
+    use ferropress_core::{Block, BlockKind, BlockTree};
+    use ferropress_render::{NoCustomBlocks, RenderMode, Typography};
+
+    #[test]
+    fn a_feed_body_shows_a_video_as_its_link_where_a_page_plays_it() {
+        let url = "https://youtu.be/dQw4w9WgXcQ";
+        let tree = BlockTree::from_blocks(vec![Block {
+            uid: "v".to_owned(),
+            kind: BlockKind::Embed {
+                provider: "youtube".to_owned(),
+                url: url.to_owned(),
+            },
+            children: vec![],
+            style: None,
+        }]);
+        let feed = super::render_body(
+            &tree,
+            RenderMode::Publish,
+            &NoCustomBlocks,
+            Typography::AsTyped,
+        );
+        assert!(!feed.contains("<iframe"), "{feed}");
+        assert!(feed.contains(&format!("<a href=\"{url}\"")), "{feed}");
+        // The page's own render plays it.
+        let page = ferropress_render::render(&tree, RenderMode::Publish).into_string();
+        assert!(
+            page.contains("src=\"https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ\""),
+            "{page}"
         );
     }
 }

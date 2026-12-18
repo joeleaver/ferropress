@@ -303,6 +303,7 @@ mod terms;
 mod theme_gate;
 mod theme_gate_host;
 mod typography;
+mod video_embeds;
 mod widgets;
 mod widgets_archives;
 mod widgets_live;

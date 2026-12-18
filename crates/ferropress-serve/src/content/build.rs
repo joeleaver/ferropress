@@ -281,6 +281,7 @@ pub(super) async fn to_cached_home_posts(
                 page_path: Some(&permalink),
                 id_prefix: &id_prefix,
                 typography: bake.typography,
+                frames: EmbedFrames::Shown,
             };
             // The body before its break, rendered alone: whole blocks, every tag closed.
             raw_leads.push(

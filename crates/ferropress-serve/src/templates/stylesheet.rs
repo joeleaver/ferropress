@@ -220,6 +220,8 @@ main { padding: 2.4rem 0 3rem; }
   line-height: 1.3; text-decoration: none; }
 .proof-body a.fp-button:hover, .proof-body a.fp-button:focus-visible { background: var(--minium-deep); color: #fff; }
 .proof-body .fp-cell > .fp-button-wrap { margin: 0; }
+.proof-body .fp-embed { margin: 1.7rem 0; }
+.proof-body .fp-embed-video iframe { background: #000; border-radius: var(--radius); }
 .proof-body .fp-gallery { display: grid; gap: .8rem; margin: 1.7rem 0; clear: both;
   grid-template-columns: repeat(var(--fp-columns, 3), minmax(0, 1fr)); }
 .proof-body .fp-gallery .fp-image { margin: 0; }

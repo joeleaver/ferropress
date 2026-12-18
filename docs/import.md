@@ -686,8 +686,32 @@ URL) and handles blocks with no HTML.
 ### Embeds
 
 An embed keeps its provider and the URL of the embedded page, and the site shows it
-as a link to that page (`<div class="fp-embed">`, [docs/themes.md](themes.md#the-bodys-markup)).
-A YouTube or Vimeo player frame becomes the video's own page.
+as a link to that page (`<div class="fp-embed">`, [docs/themes.md](themes.md#the-bodys-markup)),
+except for the providers below, which play or show in the page. A YouTube or Vimeo
+player frame becomes the video's own page. In the site's feeds every embed is its link.
+
+A **YouTube** video plays in the page: the site shows a player 16:9 and as wide as its
+column, loaded only as it scrolls near, from `www.youtube-nocookie.com` (YouTube's
+privacy-enhanced mode, which sets no cookies on a visitor until they press play),
+sandboxed `allow-scripts allow-same-origin` and allowed full screen. The player is
+built from the video's id and start time alone, never from the URL as stored. These
+URLs are a video, over `https` or `http`, on `youtube.com` with or without `www.` or
+`m.`:
+
+- `/watch?v={id}`, `/embed/{id}` (also on `youtube-nocookie.com`), `/shorts/{id}`,
+  `/live/{id}`, and `youtu.be/{id}`;
+- the id is exactly eleven letters, digits, `-` or `_` (`/embed/videoseries`, a
+  playlist's player, is not a video);
+- a start time is the `t` or `start` parameter (or a `#t=`), in seconds (`90`, `90s`)
+  or as `1h2m3s`, `1m30s`, `2m`; one that doesn't read as a time is dropped, the video
+  kept.
+
+Every other parameter (a playlist's `list`, `si`, `feature`, `autoplay`) is dropped.
+Any other URL (a channel, a playlist, a look-alike host, a port) stays a link. The
+check applies to whatever an embed holds, whatever provider it was saved with, so
+videos imported by an older Ferropress, autoembedded URLs and hand-made embeds play
+without importing again. A YouTube player `<iframe>` in an export is still imported as
+the video's page without its start time. Vimeo videos stay links.
 
 A **Kindle Instant Preview** card (an `<iframe>` of `https://read.amazon.com/kp/card?…`,
 which Amazon's *Embed* button gives a book's page, often pasted into a Custom HTML

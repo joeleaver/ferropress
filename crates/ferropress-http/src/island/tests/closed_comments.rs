@@ -6,7 +6,7 @@ use super::*;
 use crate::island::comments::{COMMENTS_CLOSED_MESSAGE, COMMENTS_OPEN_HEADER};
 
 /// Store `comments_open: open` on the entry, as the admin's save does.
-async fn set_open(store: &Arc<dyn RhypeStore>, ty: &str, id: ObjectId, open: bool) {
+pub(super) async fn set_open(store: &Arc<dyn RhypeStore>, ty: &str, id: ObjectId, open: bool) {
     let mut patch: FieldMap = HashMap::new();
     patch.insert("comments_open".to_owned(), Value::Bool(open));
     store
@@ -16,7 +16,10 @@ async fn set_open(store: &Arc<dyn RhypeStore>, ty: &str, id: ObjectId, open: boo
 }
 
 /// GET the listing for `query`: (status, the `fp-comments-open` header, the comments).
-async fn listing(state: &AppState, query: &str) -> (StatusCode, Option<String>, serde_json::Value) {
+pub(super) async fn listing(
+    state: &AppState,
+    query: &str,
+) -> (StatusCode, Option<String>, serde_json::Value) {
     let request = Request::builder()
         .uri(format!("/api/comments?{query}"))
         .body(Body::empty())
@@ -42,7 +45,7 @@ async fn listing(state: &AppState, query: &str) -> (StatusCode, Option<String>, 
 }
 
 /// How many comments the store holds.
-async fn comment_count(store: &Arc<dyn RhypeStore>) -> usize {
+pub(super) async fn comment_count(store: &Arc<dyn RhypeStore>) -> usize {
     store
         .scan(&TypeName::from(COMMENT_TYPE))
         .await
@@ -51,7 +54,7 @@ async fn comment_count(store: &Arc<dyn RhypeStore>) -> usize {
 }
 
 /// A visitor's comment on the entry at `slug` (a post's slug or a page's path).
-fn comment(slug: &str, parent: Option<ObjectId>) -> serde_json::Value {
+pub(super) fn comment(slug: &str, parent: Option<ObjectId>) -> serde_json::Value {
     let mut body = serde_json::json!({
         "slug": slug,
         "author_name": "Visitor",

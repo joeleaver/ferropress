@@ -1,6 +1,7 @@
 //! Closing comments on one post or page from the admin: the detail says whether they are
 //! open (an entry that never stored it is), a save sets it or leaves it as it is when the
-//! body leaves it out, create takes it, and moderation works on a closed entry.
+//! body leaves it out, create takes it, and moderation works on a closed entry. Closing them
+//! on the whole site from Settings closes every entry while moderation goes on.
 
 use ferropress_core::{COMMENT_TYPE, CommentStatus};
 
@@ -187,4 +188,82 @@ async fn moderation_still_works_on_a_closed_post() {
     assert_eq!(resp.status(), StatusCode::OK);
     let listed = to_json(resp).await;
     assert_eq!(listed.as_array().expect("array").len(), 1, "{listed}");
+}
+
+/// Settings › Discussion offers the site-wide switch, on by default. Turned off, a visitor's
+/// comment on an open post is refused, the pending one is still approved by a moderator and
+/// listed; turned back on, the post takes comments again.
+#[tokio::test]
+async fn the_site_setting_closes_comments_and_moderation_goes_on() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (store, state) = boot(tmp.path());
+    let cookie = admin_cookie(&state, &store).await;
+    let id = seed_post(&store, "hello", Status::Published).await.0;
+    let waiting = pending_comment(&store, id).await;
+
+    let (code, form) = do_json(&state, "GET", "/admin/api/settings", &cookie, None).await;
+    assert_eq!(code, StatusCode::OK, "{form}");
+    assert_eq!(
+        form["values"]["discussion.comments_open"], true,
+        "open by default"
+    );
+
+    let site = |open: bool| serde_json::json!({ "values": { "discussion.comments_open": open } });
+    let (code, body) = do_json(
+        &state,
+        "PUT",
+        "/admin/api/settings",
+        &cookie,
+        Some(site(false)),
+    )
+    .await;
+    assert_eq!(code, StatusCode::OK, "{body}");
+
+    let visitor = serde_json::json!({ "slug": "hello", "author_name": "Visitor", "body": "Hi" });
+    let comment = |body: serde_json::Value| {
+        Request::builder()
+            .method("POST")
+            .uri("/api/comments")
+            .header("content-type", "application/json")
+            .body(Body::from(body.to_string()))
+            .unwrap()
+    };
+    let resp = router(state.clone())
+        .oneshot(comment(visitor.clone()))
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::FORBIDDEN, "the site is closed");
+
+    let (code, body) = do_json(
+        &state,
+        "POST",
+        &format!("/admin/api/comments/{}/approve", waiting.0),
+        &cookie,
+        None,
+    )
+    .await;
+    assert_eq!(code, StatusCode::OK, "approve on a closed site: {body}");
+    let public = Request::builder()
+        .uri("/api/comments?slug=hello")
+        .body(Body::empty())
+        .unwrap();
+    let resp = router(state.clone()).oneshot(public).await.unwrap();
+    assert_eq!(resp.headers()["fp-comments-open"], "false");
+    let listed = to_json(resp).await;
+    assert_eq!(listed.as_array().expect("array").len(), 1, "{listed}");
+
+    let (code, body) = do_json(
+        &state,
+        "PUT",
+        "/admin/api/settings",
+        &cookie,
+        Some(site(true)),
+    )
+    .await;
+    assert_eq!(code, StatusCode::OK, "{body}");
+    let resp = router(state.clone())
+        .oneshot(comment(visitor))
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::CREATED, "reopened");
 }

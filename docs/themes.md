@@ -458,7 +458,7 @@ custom menu link (`nav.<location>[].href`) is sent as the author wrote it.
 | `newer` | object or null | single | The post listed before this one, published after it. Null on a page and on the newest post. |
 | `newer.title` | string | single | Its title. Can be empty. |
 | `newer.url` | string | single | Its URL. |
-| `comments_open` | bool | single | The entry takes new comments. `false` once its author closed them; the comments island then lists the approved comments and says "Comments are closed" instead of showing its form. See [Closed comments](#closed-comments). |
+| `comments_open` | bool | single | The entry takes new comments. `false` once its author closed them, or while the site's comments are closed (Settings › Discussion); the comments island then lists the approved comments and says "Comments are closed" instead of showing its form. See [Closed comments](#closed-comments). |
 | `posts` | list | home | The posts on this page of the list. |
 | `posts[].title` | string | home | The post title. Can be empty (see below). |
 | `posts[].url` | string | home | The post's URL. |
@@ -473,7 +473,7 @@ custom menu link (`nav.<location>[].href`) is sent as the author wrote it.
 | `posts[].featured_image_srcset` | string or null | home | As `featured_image_srcset`. |
 | `posts[].featured_image_width` | number or null | home | As `featured_image_width`. |
 | `posts[].featured_image_height` | number or null | home | As `featured_image_height`. |
-| `posts[].comments_open` | bool | home | As `comments_open`. |
+| `posts[].comments_open` | bool | home | As `comments_open`, for that row's entry: `false` once its author closed comments, or while the site's are closed. |
 | `posts[].terms` | list | home | Its categories and tags. |
 | `posts[].terms[].name` | string | home | As `terms[].name`. |
 | `posts[].terms[].href` | string | home | As `terms[].href`. |
@@ -541,7 +541,7 @@ window is `<a href="…" target="_blank" rel="noopener">`; any other is `<a href
 | Text colour | `<span class="fp-color-accent">…</span>`: words the author gave one of the theme's [text colours](#text-colours); `<span style="color:#33cccc">…</span>`: words in an exact colour, as an import keeps them (new in the release after 0.13.0). Inside a link, the `<span>` is inside the `<a>`, so the words' colour wins over the link's. |
 | Line break | `<br>` inside a paragraph, heading, quote or caption. |
 | Block style | `<div class="fp-cell fp-style-card">`, `<div class="fp-button-wrap fp-style-outline">`: a layout, cell, image, gallery or button the author gave a [block style](#block-styles). The class is on the block's outermost element. |
-| Embed | `<div class="fp-embed" data-provider="youtube">` holding a link to the embedded page (`<a href rel="noopener">`, its URL as the text). A Kindle Instant Preview card is its frame instead: `<div class="fp-embed fp-embed-frame" data-provider="kindle">` holding an `<iframe width="336" height="550" style="max-width:100%;border:0" sandbox="allow-scripts allow-same-origin allow-popups" loading="lazy" title="Kindle Instant Preview">` of `https://read.amazon.com/kp/card?asin=…`. Any embed whose URL is such a card shows this way, whatever provider it was saved with (`data-provider` is then `kindle`). |
+| Embed | `<div class="fp-embed" data-provider="youtube">` holding a link to the embedded page (`<a href rel="noopener">`, its URL as the text). A Kindle Instant Preview card is its frame instead: `<div class="fp-embed fp-embed-frame" data-provider="kindle">` holding an `<iframe width="336" height="550" style="max-width:100%;border:0" sandbox="allow-scripts allow-same-origin allow-popups" loading="lazy" title="Kindle Instant Preview">` of `https://read.amazon.com/kp/card?asin=…`. Any embed whose URL is such a card shows this way, whatever provider it was saved with (`data-provider` is then `kindle`). A YouTube video is its player: `<div class="fp-embed fp-embed-frame fp-embed-video" data-provider="youtube">` holding an `<iframe width="560" height="315" style="display:block;width:100%;height:auto;aspect-ratio:16/9;border:0" sandbox="allow-scripts allow-same-origin" allow="fullscreen" allowfullscreen referrerpolicy="strict-origin-when-cross-origin" loading="lazy" title="YouTube video">` of `https://www.youtube-nocookie.com/embed/{id}` (with `?start={seconds}` when the URL gave a start time), as wide as its column at 16:9. Any embed whose URL names a video this way shows as its player ([Embeds](import.md#embeds) lists the forms); one that doesn't stays a link. Style the frame through `.fp-embed-video iframe` (the size is inline, so a theme needs no CSS for it to fit). In the site's feeds every embed is its link, a card or a video too. Public pages send no `Content-Security-Policy` of their own; a site that adds one at its proxy needs `frame-src https://www.youtube-nocookie.com` (and `https://read.amazon.com` for cards). The theme preview is sandboxed without `allow-same-origin`, which a frame inside it inherits, so a video or card may show an error there instead of playing; the post's own preview and the site show it. |
 | Form | `<form class="fp-form" …>` holding the form's own blocks, its fields among them, then `<script type="module" src="/_fp/forms.js">`. See [Forms](#forms) below. |
 
 The example theme's `assets/css/site.css` styles all of them: floats for `left`/`right`, a full-width
@@ -1088,6 +1088,15 @@ page: a "Leave a comment" link on listing rows that leads to the island, say, as
 example theme's `home.html` has, or a note beside the island. Closing or reopening is a save
 of the entry, so its own page and every listing showing it are rendered again with the new
 value.
+
+The owner can also close comments on the whole site, in **Settings › Discussion** or with
+`update_settings` (`discussion.comments_open`). Closed site-wide means closed on every post
+and page, old ones included: `comments_open` is `false` in every template context, the
+endpoint refuses every new comment and reply, and the island shows each entry's approved
+comments with its "Comments are closed." line. Open site-wide, the default, leaves each
+entry's own setting in force, so turning it back on restores what each entry had. The site's
+setting is read when a page is served, so a change reaches every page at once, cached ones
+included; nothing is rebuilt.
 
 ## Hooks and islands
 

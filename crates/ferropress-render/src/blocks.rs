@@ -196,13 +196,20 @@ pub(crate) fn render_block(block: &Block, ctx: Ctx<'_>) -> Html {
             // empty) URL renders as inert text, never a clickable anchor —
             // attribute-escaping alone does NOT neutralize a script scheme.
             let _ = ctx.mode;
-            // The few providers shown as their own frame, each only for the one host
-            // and path it frames from, the URL rebuilt from the parameters it needs
+            // The few providers shown as their own frame, each only for the hosts and
+            // paths it frames from, the URL rebuilt from the parameters it needs
             // (`ferropress_core::embed`): whatever the stored URL holds besides is
             // never emitted. The provider name stored with it is not consulted, so a
-            // card imported before it was named `kindle` shows too.
-            if let Some(card) = ferropress_core::embed::kindle_card(url) {
+            // card imported before it was named `kindle`, or a video under its host's
+            // name, shows too. A feed shows every embed as its link
+            // ([`crate::EmbedFrames`]).
+            let framed = ctx.embeds.frames == crate::EmbedFrames::Shown;
+            if let Some(card) = ferropress_core::embed::kindle_card(url).filter(|_| framed) {
                 render_kindle_card(&card)
+            } else if let Some(video) =
+                ferropress_core::embed::youtube_video(url).filter(|_| framed)
+            {
+                render_youtube_video(&video)
             } else {
                 let provider = html_escape::encode_double_quoted_attribute(provider);
                 let label = html_escape::encode_text(url);
@@ -285,6 +292,27 @@ fn render_kindle_card(card: &str) -> String {
          <iframe src=\"{src}\" width=\"{w}\" height=\"{h}\" style=\"max-width:100%;border:0\" \
          sandbox=\"{KINDLE_SANDBOX}\" loading=\"lazy\" title=\"Kindle Instant Preview\">\
          </iframe></div>"
+    )
+}
+
+/// A YouTube video as its frame: 16:9 at its column's full width, lazy-loaded, from
+/// `youtube-nocookie.com`, its `src` built from the video's id and start time alone
+/// ([`ferropress_core::embed::YouTubeVideo::frame_src`]). `referrerpolicy` sends the
+/// player this site's origin (never the page's path) even where the page asks browsers
+/// to send no referrer at all: YouTube refuses to play an embed it gets none for.
+fn render_youtube_video(video: &ferropress_core::embed::YouTubeVideo) -> String {
+    use ferropress_core::embed::{
+        YOUTUBE_ALLOW, YOUTUBE_FRAME_SIZE, YOUTUBE_PROVIDER, YOUTUBE_SANDBOX,
+    };
+    let (w, h) = YOUTUBE_FRAME_SIZE;
+    let src = html_escape::encode_double_quoted_attribute(&video.frame_src()).into_owned();
+    format!(
+        "<div class=\"fp-embed fp-embed-frame fp-embed-video\" data-provider=\"{YOUTUBE_PROVIDER}\">\
+         <iframe src=\"{src}\" width=\"{w}\" height=\"{h}\" \
+         style=\"display:block;width:100%;height:auto;aspect-ratio:16/9;border:0\" \
+         sandbox=\"{YOUTUBE_SANDBOX}\" allow=\"{YOUTUBE_ALLOW}\" allowfullscreen \
+         referrerpolicy=\"strict-origin-when-cross-origin\" loading=\"lazy\" \
+         title=\"YouTube video\"></iframe></div>"
     )
 }
 

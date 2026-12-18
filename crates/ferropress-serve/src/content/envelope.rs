@@ -15,9 +15,12 @@ use super::*;
 /// * 3 (0.13.0): a body is baked with the site's typography setting (quotes and dashes
 ///   curled, or as typed), and a feed item records its body format too.
 /// * 4 (the release after 0.13.0): an embedded form is its markup, where it was nothing.
-/// * 5 (the release after 0.13.0): a read-more break is its anchor
+/// * 5 (the release after 0.13.0): a YouTube video's embed is its player's frame, where it
+///   was a link to the video; in a feed, every embed is its link (a Kindle card was its
+///   frame there too).
+/// * 6 (the release after 0.13.0): a read-more break is its anchor
 ///   (`<span id="more" class="fp-more">`), and a listing row bakes its lead.
-pub(crate) const BODY_FORMAT: u32 = 5;
+pub(crate) const BODY_FORMAT: u32 = 6;
 
 /// Deserialize a `body_format`, refusing any value but [`BODY_FORMAT`].
 pub(crate) fn current_body_format<'de, D: serde::Deserializer<'de>>(d: D) -> Result<u32, D::Error> {
@@ -102,10 +105,11 @@ pub(crate) struct CachedPage {
     /// NO re-render.
     #[serde(default)]
     pub template: Option<String>,
-    /// Whether the entry takes new comments ([`ferropress_core::comments_open`]), for the
-    /// theme's `comments_open`. Closing or reopening is a Post or Page save, which rebuilds
-    /// this envelope. `#[serde(default)]` to open: an envelope baked before this field was
-    /// baked when no entry could be closed, so it is served as is.
+    /// Whether the entry's own setting takes new comments ([`ferropress_core::comments_open`]),
+    /// for the theme's `comments_open`, which also needs the site's setting (read live, so
+    /// closing the site rebuilds nothing). Closing or reopening the entry is a Post or Page
+    /// save, which rebuilds this envelope. `#[serde(default)]` to open: an envelope baked
+    /// before this field was baked when no entry could be closed, so it is served as is.
     #[serde(default = "comments_open_default")]
     pub comments_open: bool,
     /// The auto-summary of the body ([`tree_summary`]) — the meta/Open Graph description when
@@ -215,7 +219,8 @@ pub(crate) struct CachedHomePost {
     /// re-render): choosing an image is a Post save whose settling update evicts every
     /// listing that shows this row.
     pub featured: Option<FeaturedImage>,
-    /// Whether the post takes new comments, for the theme's `posts[].comments_open`. Closing
+    /// Whether the post's own setting takes new comments, for the theme's
+    /// `posts[].comments_open` (with the site's, read live, as on the page). Closing
     /// or reopening is a Post save, which evicts every listing that shows the row. Defaults to
     /// open for an envelope baked before the field, as [`CachedPage::comments_open`] does.
     #[serde(default = "comments_open_default")]

@@ -363,6 +363,11 @@ and reopen them with `true` (as the editor's Discussion section does; `create_po
 comments stay on the page, and the comment tools work on them as before. `get_post` and
 `get_page` say which it is.
 
+`update_settings` closes comments on the whole site as **Settings › Discussion** does:
+`discussion.comments_open` `false` closes them on every post and page, old ones included,
+whatever each one's own `comments_open` says; `true`, the default, leaves each one's own
+setting in force. Approved comments stay shown and moderation goes on either way.
+
 ## WordPress import
 
 `import_wordpress` imports a WordPress export (WXR, from WordPress › Tools › Export) the way the

@@ -97,6 +97,7 @@ fn page(blocks: Vec<Block>, forms: &BTreeMap<String, EmbeddedForm>, path: Option
         page_path: path,
         id_prefix: "",
         typography: Typography::AsTyped,
+        frames: crate::EmbedFrames::Shown,
     };
     render_embeds(
         &BlockTree::from_blocks(blocks),

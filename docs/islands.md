@@ -6,7 +6,7 @@ into placeholder elements the page chrome emits:
 
 | Island   | Mounts into                                         | What it does                              |
 |----------|-----------------------------------------------------|-------------------------------------------|
-| Comments | `#fp-comments`                                      | lists approved comments, posts a new one; on an entry whose comments are closed, says so instead of showing the form |
+| Comments | `#fp-comments`                                      | lists approved comments, posts a new one; on an entry whose comments are closed (by its own setting or the site's), says so instead of showing the form |
 | Search   | `#fp-search` and every `[data-fp-island="search"]` | semantic search over published posts      |
 
 ## What an island leaves alone

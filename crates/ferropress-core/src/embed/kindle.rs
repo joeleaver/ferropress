@@ -1,14 +1,4 @@
-//! Embeds Ferropress shows as the provider's own frame, rather than as a link.
-//!
-//! An `Embed` block keeps a provider name and a URL, and renders as a link to it
-//! (`ferropress-render`). A few providers are shown as their frame instead, each only
-//! for the one host and path it serves its frames from, and only with the query
-//! parameters the frame needs: the URL is rebuilt from those, so nothing else an
-//! export (or a hand-made tree) put in it reaches the page. The importer and the
-//! renderer both go through here, so what one accepts the other shows.
-
-// The `url` crate, as ammonia (already a dependency here) re-exports it.
-use ammonia::Url;
+//! Kindle Instant Preview cards: the frame Amazon's *Embed* button gives a book's page.
 
 /// The provider name the importer gives a Kindle Instant Preview card.
 pub const KINDLE_PROVIDER: &str = "kindle";
@@ -34,19 +24,8 @@ const MAX_ASIN: usize = 20;
 /// `read.amazon.com.example.net` included), another path, a URL with credentials or a
 /// port, or one with no usable `asin`. Every other query parameter is dropped.
 pub fn kindle_card(url: &str) -> Option<String> {
-    let url = url.trim();
-    let parsed = if url.starts_with("//") {
-        Url::parse(&format!("https:{url}"))
-    } else {
-        Url::parse(url)
-    }
-    .ok()?;
-    if !matches!(parsed.scheme(), "https" | "http")
-        || parsed.host_str() != Some(KINDLE_HOST)
-        || parsed.port().is_some()
-        || !parsed.username().is_empty()
-        || parsed.password().is_some()
-        || parsed.path().trim_end_matches('/') != KINDLE_PATH
+    let parsed = super::http_url(url)?;
+    if parsed.host_str() != Some(KINDLE_HOST) || parsed.path().trim_end_matches('/') != KINDLE_PATH
     {
         return None;
     }
