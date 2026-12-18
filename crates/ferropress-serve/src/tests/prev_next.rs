@@ -176,13 +176,24 @@ async fn every_change_to_a_post_moves_its_neighbours_links() {
         .await;
     site.start().await;
 
-    // First readers cache every page.
+    // First readers cache every page. Each cached body is then swapped for a sentinel, which
+    // only a rebuild of that page would replace.
     let mut cached = Vec::new();
     for slug in ["a", "b", "c"] {
         let path = format!("/{slug}");
         site.html(&path).await;
         let key = cache_key(&path);
-        let page: CachedPage = site.cached(&key).await.expect("the read cached the page");
+        let mut page: CachedPage = site.cached(&key).await.expect("the read cached the page");
+        page.body = format!("<p>SENTINEL {slug}</p>");
+        // Written as a render's fill is, at the cache's clock, so only an eviction hides it.
+        let planted = site
+            .engine
+            .prerender_cache()
+            .begin_render()
+            .fill(&key, serde_json::to_vec(&page).expect("serializes"))
+            .await
+            .expect("plant the sentinel");
+        assert!(planted, "the sentinel replaces the read's fill");
         cached.push((key, page));
     }
     assert_eq!(links(&site.html("/b").await), (to("a"), to("c")));
@@ -233,11 +244,12 @@ async fn every_change_to_a_post_moves_its_neighbours_links() {
     set_status(&site, d, Status::Trashed).await;
     wait_links(&site, "a", (None, to("b"))).await;
 
-    // None of a, b or c was rebuilt: their links are composed per request.
+    // None of a, b or c was rebuilt or evicted: their links are composed per request.
     for (key, page) in cached {
         let now: CachedPage = site.cached(&key).await.expect("still cached");
         assert_eq!(now, page, "{key:?} was rebuilt");
     }
+    assert!(site.html("/b").await.contains("SENTINEL b"));
 }
 
 /// A scheduled post is no neighbour until the scheduler publishes it at its date.

@@ -509,6 +509,7 @@ async fn legacy_format_envelope_is_rejected_and_self_heals() {
     let path = format!("/{SLUG}");
     let key = cache_key(&path);
     let legacy = serde_json::json!({
+        "id": post_id.0,
         "title": "Hello World",
         "excerpt": "",
         "published_at": null,
