@@ -11,10 +11,11 @@ const STALE_BODY: &str = "<p>STALE BODY BAKED BY AN OLDER RELEASE</p>";
 async fn serve_with_cached_format(format: Option<serde_json::Value>) -> String {
     let tmp = tempfile::tempdir().expect("tempdir");
     let (store, blobs, theme) = boot(tmp.path());
-    seed_post(&store, SLUG, Status::Published).await;
+    let id = seed_post(&store, SLUG, Status::Published).await;
 
     let path = format!("/{SLUG}");
     let envelope = crate::content::CachedPage {
+        id: id.0,
         title: "Cached Title".to_owned(),
         excerpt: String::new(),
         published_at: None,

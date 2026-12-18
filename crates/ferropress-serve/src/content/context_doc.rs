@@ -100,6 +100,14 @@ fn single(widgets: &BTreeMap<String, Vec<WidgetCtx>>) -> serde_json::Value {
         featured_image_height: Some(300),
         terms: chips(),
         body: "<p>b</p>",
+        older: Some(NeighbourCtx {
+            title: "Before".to_owned(),
+            url: "/before".to_owned(),
+        }),
+        newer: Some(NeighbourCtx {
+            title: "After".to_owned(),
+            url: "/after".to_owned(),
+        }),
     })
     .expect("serializes")
 }

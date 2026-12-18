@@ -45,6 +45,14 @@ h1 { font-size: clamp(1.9rem, 4vw, 2.6rem); line-height: 1.15; margin: 0 0 0.5re
 .posts { list-style: none; padding: 0; margin: 0; }
 .posts > li { padding: 1.25rem 0; border-bottom: 1px solid var(--rule); }
 .posts h2 { margin: 0; font-size: 1.4rem; }
+/* The older / newer post links under a post: older on the left, newer on the right. */
+.post-nav { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; margin: 2.5rem 0 1rem; padding-top: 1.25rem; border-top: 1px solid var(--rule); }
+.post-nav a { display: flex; flex-direction: column; gap: 0.2rem; text-decoration: none; font-weight: 600; }
+.post-nav a:hover { text-decoration: underline; }
+.post-nav__label { color: var(--muted); font: 0.8rem/1.2 ui-sans-serif, system-ui, sans-serif; text-transform: uppercase; letter-spacing: 0.06em; font-weight: 400; }
+.post-nav__older .post-nav__label::before { content: "\2190\00a0"; }
+.post-nav__newer { grid-column: 2; text-align: right; }
+.post-nav__newer .post-nav__label::after { content: "\00a0\2192"; }
 .pager { display: flex; justify-content: space-between; gap: 1rem; padding: 1.5rem 0; color: var(--muted); }
 .sidebar .widget { padding-left: 1rem; border-left: 3px solid var(--rule); margin-bottom: 2rem; }
 .sidebar h2 { font-size: 1rem; text-transform: uppercase; letter-spacing: 0.08em; }

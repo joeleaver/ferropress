@@ -130,7 +130,19 @@ pub(super) async fn compose_single(
 
     // The title as the page shows it (its heading and the document `<title>`); the meta tags
     // keep it as typed, as attribute values do everywhere.
-    let shown_title = typography(chrome.settings).text(&page.title);
+    let typography = typography(chrome.settings);
+    let shown_title = typography.text(&page.title);
+    let neighbours = if page.is_post {
+        chrome.index.post_neighbours(page.id, page.published_at)
+    } else {
+        PostNeighbours::default()
+    };
+    let neighbour = |entry: Option<&ContentEntry>| {
+        entry.map(|entry| NeighbourCtx {
+            title: typography.text(&entry.title),
+            url: encode_path(&entry.href),
+        })
+    };
     let ctx = SingleCtx {
         page_title: page_title(&shown_title, chrome.settings),
         page_description: description,
@@ -155,6 +167,8 @@ pub(super) async fn compose_single(
         featured_image_height: page.featured.as_ref().and_then(|f| f.height),
         terms: resolve_chips(chrome.taxonomies, &page.term_ids),
         body: &page.body,
+        older: neighbour(neighbours.older),
+        newer: neighbour(neighbours.newer),
     };
 
     // Pick the page's chosen template (default single for a post, an unset page, or a value

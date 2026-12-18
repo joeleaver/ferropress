@@ -369,13 +369,14 @@ async fn term_chips_resolve_live_and_survive_a_rename_without_regen() {
 async fn an_unresolvable_term_id_is_dropped_from_chips() {
     let tmp = tempfile::tempdir().unwrap();
     let (store, blobs, theme) = boot(tmp.path());
-    seed_post(&store, SLUG, Status::Published).await;
+    let id = seed_post(&store, SLUG, Status::Published).await;
 
     let path = format!("/{SLUG}");
     let key = cache_key(&path);
 
     // Pre-put an envelope whose term_ids references a term nobody seeded.
     let envelope = crate::content::CachedPage {
+        id: id.0,
         title: "Title".to_owned(),
         excerpt: String::new(),
         published_at: None,
@@ -467,6 +468,7 @@ async fn galley_rows_render_term_chips_from_baked_ids() {
 #[test]
 fn legacy_envelope_without_term_ids_deserializes_to_empty() {
     let json = serde_json::json!({
+        "id": 1,
         "title": "Legacy",
         "excerpt": "",
         "published_at": null,

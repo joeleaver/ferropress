@@ -201,6 +201,8 @@ pub(crate) fn page_template_sample_context() -> serde_json::Value {
         obj.insert("author".to_owned(), serde_json::Value::Null);
         obj.insert("author_initials".to_owned(), serde_json::json!(""));
         obj.insert("terms".to_owned(), serde_json::json!([]));
+        obj.insert("older".to_owned(), serde_json::Value::Null);
+        obj.insert("newer".to_owned(), serde_json::Value::Null);
         obj.insert("body".to_owned(), serde_json::json!(SECTIONED_BODY));
     }
     ctx
@@ -326,6 +328,8 @@ pub(crate) fn sample_context(is_home: bool, posts: serde_json::Value) -> serde_j
         "author_initials": "AW",
         "featured_image": null,
         "terms": sample_terms(),
+        "older": {"title": "An Older Post", "url": "/an-older-post"},
+        "newer": {"title": "A Newer Post", "url": "/a-newer-post"},
         "meta": {
             "title": "Sample Post", "description": "A sample page.", "type": "article",
             "site_name": "Sample Site", "url": "https://example.com/sample",

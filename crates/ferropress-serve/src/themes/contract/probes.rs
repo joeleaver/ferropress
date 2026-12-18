@@ -46,6 +46,8 @@ pub(crate) fn page_with_sections(body: &str) -> Value {
     ctx["title"] = json!("Sample Page");
     ctx["dateline"] = json!("January 1, 2026");
     ctx["author"] = Value::Null;
+    ctx["older"] = Value::Null;
+    ctx["newer"] = Value::Null;
     ctx["body"] = json!(body);
     ctx
 }
@@ -58,6 +60,8 @@ pub(crate) fn single_with_byline() -> Value {
     ctx["author"] = json!("A. Writer");
     ctx["author_initials"] = json!("AW");
     ctx["featured_image"] = Value::Null;
+    ctx["older"] = json!({"title": "An Older Post", "url": "/an-older-post"});
+    ctx["newer"] = json!({"title": "A Newer Post", "url": "/a-newer-post"});
     ctx
 }
 
