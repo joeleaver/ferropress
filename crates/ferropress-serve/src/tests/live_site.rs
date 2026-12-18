@@ -104,7 +104,7 @@ impl LiveSite {
         }
     }
 
-    /// Render with `theme` instead of the built-in one.
+    /// This site rendered with `theme` in place of the built-in one.
     pub(super) fn with_theme(mut self, theme: ThemeEngine) -> Self {
         self.theme = Arc::new(theme);
         self

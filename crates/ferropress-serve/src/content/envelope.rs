@@ -47,6 +47,11 @@ pub(crate) fn current_body_format<'de, D: serde::Deserializer<'de>>(d: D) -> Res
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct CachedPage {
+    /// The object's id, which places a post among its neighbours
+    /// ([`ContentIndex::post_neighbours`](crate::content_index::ContentIndex::post_neighbours)).
+    /// An envelope baked before this field existed fails to deserialize and is re-rendered on
+    /// first access.
+    pub id: u64,
     /// The entry's own title (the `<h1>` and part of the `<title>`).
     pub title: String,
     /// A short summary for the meta description / listing excerpt.

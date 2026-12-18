@@ -287,6 +287,7 @@ mod pages;
 mod pagination;
 mod permalink_cache;
 mod posts_page;
+mod prev_next;
 mod preview_and_bylines;
 mod redirect_feed;
 mod responsive_images;

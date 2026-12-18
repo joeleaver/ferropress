@@ -112,6 +112,7 @@ pub(crate) async fn cached_page_from_object(
     let is_post = type_name == POST_TYPE;
 
     Ok(CachedPage {
+        id: obj.id.0,
         title: str_field(obj, "title"),
         excerpt: str_field(obj, "excerpt"),
         published_at: obj.get("published_at").and_then(Value::as_datetime),

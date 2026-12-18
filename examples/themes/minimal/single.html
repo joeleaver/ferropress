@@ -9,6 +9,12 @@
   </header>
   {% if featured_image %}<img class="featured" src="{{ featured_image }}" alt=""{% if featured_image_width %} width="{{ featured_image_width }}" height="{{ featured_image_height }}"{% endif %}{% if featured_image_srcset %} srcset="{{ featured_image_srcset }}" sizes="(max-width: 46rem) 100vw, 42rem"{% endif %}>{% endif %}
   <div class="body">{{ body | safe }}</div>
+  {% if older or newer %}
+  <nav class="post-nav" aria-label="More posts">
+    {% if older %}<a class="post-nav__older" href="{{ older.url }}" rel="prev"><span class="post-nav__label">Older post</span>{{ older.title | trim or "(no title)" }}</a>{% endif %}
+    {% if newer %}<a class="post-nav__newer" href="{{ newer.url }}" rel="next"><span class="post-nav__label">Newer post</span>{{ newer.title | trim or "(no title)" }}</a>{% endif %}
+  </nav>
+  {% endif %}
   {% if not preview_status %}<div id="fp-comments"></div>{% endif %}
 </article>
 {% endblock %}

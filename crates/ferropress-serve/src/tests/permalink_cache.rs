@@ -77,7 +77,7 @@ async fn serve_path_cache_hit_composes_from_stored_envelope() {
     let (store, blobs, theme) = boot(tmp.path());
     // Publish a post too, so a cache MISS would have rendered the real body —
     // making the sentinel the only way the assertion passes if we hit the cache.
-    seed_post(&store, SLUG, Status::Published).await;
+    let id = seed_post(&store, SLUG, Status::Published).await;
 
     let path = format!("/{SLUG}");
     let key = cache_key(&path);
@@ -85,6 +85,7 @@ async fn serve_path_cache_hit_composes_from_stored_envelope() {
 
     // Pre-put a page ENVELOPE whose body is the sentinel.
     let envelope = crate::content::CachedPage {
+        id: id.0,
         title: "Cached Title".to_owned(),
         excerpt: String::new(),
         published_at: None,

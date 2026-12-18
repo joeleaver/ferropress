@@ -81,6 +81,21 @@ pub(super) struct SingleCtx<'a> {
     /// ([`ferropress_core::comments_open::takes_comments`]). A theme may say so near the
     /// comments island, which itself shows "Comments are closed" instead of its form.
     pub(super) comments_open: bool,
+    /// The post listed after this one (published earlier), composed live from the content
+    /// index; `None` on a page, and on the oldest post.
+    pub(super) older: Option<NeighbourCtx>,
+    /// The post listed before this one (published later); `None` on a page, and on the
+    /// newest post.
+    pub(super) newer: Option<NeighbourCtx>,
+}
+
+/// A neighbouring post a single post's page links to (`older` / `newer`).
+#[derive(Serialize)]
+pub(super) struct NeighbourCtx {
+    /// Its title, as the page shows titles; empty when the post is untitled.
+    pub(super) title: String,
+    /// Its permalink, percent-encoded for sending.
+    pub(super) url: String,
 }
 
 /// The context for the front-page galley template — ALSO reused, unchanged shape, for a term
