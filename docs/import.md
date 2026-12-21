@@ -646,8 +646,8 @@ it at under **Site → Site files**; import again after that. Video, audio, offi
 and archives are types a site file can't have. Adding files also takes the `ManageSiteFiles`
 capability, which every Administrator has.
 
-**Nor is one outside an uploads folder.** An export says itself where its files were, and a
-file at the site's root or under a hidden folder can speak for the whole site (`/ads.txt`, a
+**Nor is one at the site's root or in a hidden folder.** An export says itself where its files were, and a
+file there can speak for the whole site (`/ads.txt`, a
 certificate authority's check under `/.well-known/`). A document there is
 `non_image_attachment` too, for you to upload if it belongs there.
 

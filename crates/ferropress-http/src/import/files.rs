@@ -115,8 +115,8 @@ impl Files {
 }
 
 /// The path attachment `att` had on the old site: its own address, or for one served from
-/// another host (a CDN), its place in the uploads folder of the WordPress at `installed_at`. `None` when the export says
-/// neither.
+/// another host (a CDN), its place in the uploads folder of the WordPress at
+/// `installed_at`. `None` when the export says neither.
 fn old_path(
     urls: &UrlIndex,
     bases: &[String],
@@ -144,8 +144,13 @@ fn old_path(
 /// speak for the whole site (`/ads.txt`, `/robots.txt`, a certificate authority's check of
 /// who holds the domain), so a person must put it there.
 fn is_an_uploads_path(path: &str) -> bool {
-    let mut segments = path.split('/').skip(1);
-    path.matches('/').count() > 1 && segments.all(|s| !s.is_empty() && !s.starts_with('.'))
+    let Some(path) = path.strip_prefix('/') else {
+        return false;
+    };
+    path.contains('/')
+        && path
+            .split('/')
+            .all(|s| !s.is_empty() && !s.starts_with('.'))
 }
 
 /// Why `who`'s import does not add the file at `path` as a site file, with the code it is
@@ -427,6 +432,7 @@ mod tests {
             "/.well-known/pki-validation/fileauth.txt",
             "/a/.hidden/b.txt",
             "/a/../ads.txt",
+            ".well-known/pki-validation/fileauth.txt",
         ] {
             let (code, why) = refusal(&admin, file).expect("not a place for uploads");
             assert_eq!(code, NOT_IMPORTED);

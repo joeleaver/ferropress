@@ -139,7 +139,7 @@ pub(super) fn busy_line(job: &ImportJob) -> String {
     }
 }
 
-/// "Images: 14 of 32", or the step's name alone before it has counted anything.
+/// "Images and files: 14 of 32", or the step's name alone before it has counted anything.
 pub(super) fn run_count(p: &ImportProgress) -> String {
     if p.step.is_empty() {
         "Reading the export".to_owned()
