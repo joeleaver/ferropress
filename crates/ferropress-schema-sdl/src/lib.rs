@@ -146,6 +146,12 @@
 //! (`ferropress_core::comments_open`). Rows written before have no value and read as open. A
 //! remote server needs `comments_open: Bool` added to both types before this build connects.
 //!
+//! `User.author_slug` (String, `@unique`) is added in the release after 0.14.0, the same
+//! additive way: the public name in the user's author archive address, `/author/<slug>`
+//! (`ferropress_core::author_slug`), apart from the login name in `User.slug`. Rows written
+//! before have none; start-up gives every account one. A remote server needs
+//! `author_slug: String @unique` added to `User` before this build connects.
+//!
 //! Embedding model/dim: `all-MiniLM-L6-v2` @ 384 dims. This is a DEPLOY-TIME
 //! decision baked into every `@index(hnsw)` at first open and effectively
 //! immutable (changing it is a re-index migration): change it before the first
@@ -182,6 +188,7 @@ pub const SCHEMA_SDL: &str = r#"
 type User {
     uuid: String @unique
     slug: String @unique
+    author_slug: String @unique
     display_name: String
     email: String @unique
     role: String @indexed

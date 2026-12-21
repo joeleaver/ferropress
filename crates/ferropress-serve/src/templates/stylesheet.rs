@@ -130,6 +130,9 @@ main { padding: 2.4rem 0 3rem; }
   letter-spacing: .12em; text-transform: uppercase; color: var(--steel);
   display: inline-flex; align-items: center; gap: .55rem; margin-bottom: .6rem; }
 .slugline b { color: var(--minium-deep); font-weight: 500; }
+.slugline a, .byline a { color: inherit; text-decoration: none; }
+.slugline a:hover, .byline a:hover { color: var(--minium-deep); text-decoration: underline;
+  text-underline-offset: 3px; }
 .slugline .dot { width: 3px; height: 3px; border-radius: 50%; background: var(--steel-2); }
 .proof__title { margin: 0 0 .5rem; }
 .proof__title a { font-family: var(--ff-display); font-weight: 600; font-size: 1.72rem;

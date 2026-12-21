@@ -19,6 +19,8 @@
 //! A term's record is keyed by its slug (`…:term:category:news`), so a category the export
 //! gives an ID has a second record, of kind [`CATEGORY_ID_KIND`], keyed by that ID and naming
 //! the same term: what a `/?cat=3` link is answered from. It has no fingerprint or stamp.
+//! An author is keyed by its login, and one the export gives an ID has a second record too,
+//! of kind [`AUTHOR_ID_KIND`], answering `/?author=2`.
 //!
 //! An **adopted** record names an object that existed before the import and was matched
 //! rather than created (a user found by email); an import never changes one.
@@ -37,6 +39,10 @@ use crate::value::{FieldMap, Object, ObjectId, TypeName, Value};
 
 /// The kind of the record that says which term a WordPress category ID became.
 pub const CATEGORY_ID_KIND: &str = "category_id";
+
+/// The kind of the record that says which user a WordPress author ID became (the author's
+/// own record is keyed by its login).
+pub const AUTHOR_ID_KIND: &str = "author_id";
 
 /// One record, as stored.
 #[derive(Debug, Clone, PartialEq, Eq)]

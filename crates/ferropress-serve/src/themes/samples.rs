@@ -24,7 +24,7 @@ pub(crate) fn smoke_shapes() -> Vec<SmokeShape> {
     let one_post = serde_json::json!([{
         "title": "Sample Post", "url": "/sample-post", "excerpt": "An excerpt.",
         "body": "<p>Sample <strong>body</strong>.</p>",
-        "dateline": "January 1, 2026", "author": "A. Writer",
+        "dateline": "January 1, 2026", "author": "A. Writer", "author_url": "/author/a-writer",
         "terms": sample_terms(), "featured_image": "/media/00000000-0000-4000-8000-000000000000",
         "featured_image_srcset": "/media/00000000-0000-4000-8000-000000000000.320w 320w, /media/00000000-0000-4000-8000-000000000000 400w",
         "featured_image_width": 400, "featured_image_height": 300,
@@ -89,6 +89,18 @@ pub(crate) fn smoke_shapes() -> Vec<SmokeShape> {
         obj.insert(
             "archive".to_owned(),
             crate::content::sample_date_archive("March 2024", 3, 2024, Some(3), None),
+        );
+    }
+    // An author archive (`archive.kind == "author"`): the author's name, and a feed.
+    let mut author_archive = sample_context(false, one_post.clone());
+    if let Some(obj) = author_archive.as_object_mut() {
+        obj.insert(
+            "page_title".to_owned(),
+            serde_json::json!("Ada Lovelace — Sample Site"),
+        );
+        obj.insert(
+            "archive".to_owned(),
+            crate::content::sample_author_archive("Ada Lovelace", 3, "/author/ada-lovelace"),
         );
     }
     let mut home_archive = sample_context(false, one_post.clone());
@@ -191,6 +203,11 @@ pub(crate) fn smoke_shapes() -> Vec<SmokeShape> {
             label: "date archive",
             ctx: date_archive,
         },
+        SmokeShape {
+            template: HOME_TEMPLATE,
+            label: "author archive",
+            ctx: author_archive,
+        },
     ]
 }
 
@@ -211,6 +228,7 @@ pub(crate) fn page_template_sample_context() -> serde_json::Value {
         obj.insert("title".to_owned(), serde_json::json!("Sample Page"));
         obj.insert("kicker".to_owned(), serde_json::Value::Null);
         obj.insert("author".to_owned(), serde_json::Value::Null);
+        obj.insert("author_url".to_owned(), serde_json::Value::Null);
         obj.insert("author_initials".to_owned(), serde_json::json!(""));
         obj.insert("terms".to_owned(), serde_json::json!([]));
         obj.insert("older".to_owned(), serde_json::Value::Null);
@@ -365,6 +383,7 @@ pub(crate) fn sample_context(is_home: bool, posts: serde_json::Value) -> serde_j
         "dateline": "January 1, 2026",
         "kicker": "Notes",
         "author": "A. Writer",
+        "author_url": "/author/a-writer",
         "author_initials": "AW",
         "featured_image": null,
         "terms": sample_terms(),

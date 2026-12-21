@@ -1,6 +1,7 @@
-//! WordPress ID links on an imported site: `/?p=42`, `/?page_id=7`, `/?attachment_id=20` and
-//! `/?cat=3` answer 301 to the current URL of what the import made of that item
-//! (`docs/import.md`, *ID links*).
+//! WordPress ID links on an imported site: `/?p=42`, `/?page_id=7`, `/?attachment_id=20`,
+//! `/?cat=3` and `/?author=2` answer 301 to the current URL of what the import made of that
+//! item (`docs/import.md`, *ID links*). An author's is its archive, so an author without one
+//! (archives off, or no published posts) is a 404.
 //!
 //! Only a request for the site root whose query names a WordPress ID is looked at, and only
 //! on a site that holds a WordPress import; every other request goes on as if this module
@@ -25,22 +26,37 @@ use ferropress_core::value::{ObjectId, TypeName, Value};
 use ferropress_core::{
     MEDIA_TYPE, MEDIA_USAGE_TYPE, PAGE_TYPE, POST_TYPE, encode_path, is_media_token, media_url,
 };
-use ferropress_serve::{ContentIndex, ImportedTarget};
+use ferropress_serve::{ContentIndex, ImportedTarget, author_archive_url};
 
 use crate::{AppState, error_pages};
 
 /// The parameters that name a WordPress ID, the one that decides first when a link carries
 /// several.
-const ID_PARAMS: [&str; 4] = ["p", "page_id", "attachment_id", "cat"];
+const ID_PARAMS: [&str; 5] = ["p", "page_id", "attachment_id", "cat", "author"];
 /// Parameters about the ID rather than the visit, so never carried to the target (as
 /// WordPress drops them): the IDs themselves and the type WordPress writes beside one.
-const DROPPED: [&str; 5] = ["p", "page_id", "attachment_id", "cat", "post_type"];
+const DROPPED: [&str; 6] = [
+    "p",
+    "page_id",
+    "attachment_id",
+    "cat",
+    "author",
+    "post_type",
+];
+
+/// Which of WordPress's ID sequences an ID is from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum IdKind {
+    /// A post's, page's or attachment's: they share one sequence.
+    Item,
+    Category,
+    Author,
+}
 
 /// A query that names a WordPress ID.
 #[derive(Debug, PartialEq, Eq)]
 struct IdLink {
-    /// Whether the ID is a category's, rather than a post's, page's or attachment's.
-    category: bool,
+    kind: IdKind,
     /// `None` for a number too large to be anyone's ID.
     id: Option<u64>,
     /// The other parameters, as they came.
@@ -80,10 +96,10 @@ async fn target_url(state: &AppState, link: &IdLink) -> Result<Option<String>> {
         return Ok(None);
     };
     let settings = state.settings.current();
-    let candidates = if link.category {
-        state.imported_links.category(id, &settings.url)
-    } else {
-        state.imported_links.item(id, &settings.url)
+    let candidates = match link.kind {
+        IdKind::Item => state.imported_links.item(id, &settings.url),
+        IdKind::Category => state.imported_links.category(id, &settings.url),
+        IdKind::Author => state.imported_links.author(id, &settings.url),
     };
     for target in candidates {
         let index = state.content_index.current();
@@ -93,6 +109,14 @@ async fn target_url(state: &AppState, link: &IdLink) -> Result<Option<String>> {
             ImportedTarget::Page(id) => index.canonical_href(PAGE_TYPE, id, front),
             ImportedTarget::Term(id) => state.taxonomies.current().archive_href(id),
             ImportedTarget::Media(id) => public_media_url(state, &index, id).await?,
+            ImportedTarget::User(id) => {
+                // Already encoded for sending.
+                let authors = state.authors.current();
+                if let Some(url) = author_archive_url(&settings, &authors, &index, id) {
+                    return Ok(Some(url));
+                }
+                None
+            }
         };
         if let Some(url) = url {
             return Ok(Some(encode_path(&url)));
@@ -185,7 +209,7 @@ async fn links_to(state: &AppState, id: u64, field: &str) -> Result<Vec<ObjectId
 /// so its parameter is ignored. A repeated parameter counts by its last value, as PHP reads
 /// it.
 fn parse(query: &str) -> Option<IdLink> {
-    let mut values: [Option<Cow<'_, [u8]>>; 4] = [None, None, None, None];
+    let mut values: [Option<Cow<'_, [u8]>>; 5] = Default::default();
     let mut rest: Vec<&str> = Vec::new();
     for pair in query.split('&').filter(|p| !p.is_empty()) {
         let (name, value) = pair.split_once('=').unwrap_or((pair, ""));
@@ -202,7 +226,11 @@ fn parse(query: &str) -> Option<IdLink> {
         .enumerate()
         .find_map(|(i, v)| Some((i, whole_number(v.as_deref()?)?)))?;
     Some(IdLink {
-        category: ID_PARAMS[i] == "cat",
+        kind: match ID_PARAMS[i] {
+            "cat" => IdKind::Category,
+            "author" => IdKind::Author,
+            _ => IdKind::Item,
+        },
         id: digits.parse().ok(),
         rest: rest.join("&"),
     })
@@ -219,9 +247,9 @@ fn whole_number(value: &[u8]) -> Option<&str> {
 mod tests {
     use super::*;
 
-    fn link(category: bool, id: u64, rest: &str) -> Option<IdLink> {
+    fn link(kind: IdKind, id: u64, rest: &str) -> Option<IdLink> {
         Some(IdLink {
-            category,
+            kind,
             id: Some(id),
             rest: rest.to_owned(),
         })
@@ -229,21 +257,24 @@ mod tests {
 
     #[test]
     fn each_parameter_names_an_id() {
-        assert_eq!(parse("p=1"), link(false, 1, ""));
-        assert_eq!(parse("page_id=99"), link(false, 99, ""));
-        assert_eq!(parse("attachment_id=20"), link(false, 20, ""));
-        assert_eq!(parse("cat=3"), link(true, 3, ""));
-        assert_eq!(parse("%70=%31"), link(false, 1, ""));
-        assert_eq!(parse("p=007"), link(false, 7, ""));
+        assert_eq!(parse("p=1"), link(IdKind::Item, 1, ""));
+        assert_eq!(parse("page_id=99"), link(IdKind::Item, 99, ""));
+        assert_eq!(parse("attachment_id=20"), link(IdKind::Item, 20, ""));
+        assert_eq!(parse("cat=3"), link(IdKind::Category, 3, ""));
+        assert_eq!(parse("%70=%31"), link(IdKind::Item, 1, ""));
+        assert_eq!(parse("p=007"), link(IdKind::Item, 7, ""));
+        assert_eq!(parse("author=2"), link(IdKind::Author, 2, ""));
+        assert_eq!(parse("cat=3&author=2"), link(IdKind::Category, 3, ""));
+        assert_eq!(parse("author=2&p=1"), link(IdKind::Item, 1, ""));
     }
 
     #[test]
     fn other_parameters_carry_over_as_they_came() {
         assert_eq!(
             parse("utm_source=a%20b&p=1&&post_type=page&utm_medium=x&flag"),
-            link(false, 1, "utm_source=a%20b&utm_medium=x&flag")
+            link(IdKind::Item, 1, "utm_source=a%20b&utm_medium=x&flag")
         );
-        assert_eq!(parse("cat=3&p=1&x=1"), link(false, 1, "x=1"));
+        assert_eq!(parse("cat=3&p=1&x=1"), link(IdKind::Item, 1, "x=1"));
     }
 
     #[test]
@@ -266,12 +297,12 @@ mod tests {
         ] {
             assert_eq!(parse(query), None, "{query}");
         }
-        assert_eq!(parse("p=abc&cat=3"), link(true, 3, ""));
+        assert_eq!(parse("p=abc&cat=3"), link(IdKind::Category, 3, ""));
     }
 
     #[test]
     fn a_repeated_parameter_counts_by_its_last_value() {
-        assert_eq!(parse("p=1&p=2"), link(false, 2, ""));
+        assert_eq!(parse("p=1&p=2"), link(IdKind::Item, 2, ""));
         assert_eq!(parse("p=1&p=x"), None);
     }
 

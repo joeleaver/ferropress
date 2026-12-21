@@ -40,6 +40,10 @@ pub struct UserRow {
     pub username: String,
     #[serde(default)]
     pub display_name: String,
+    /// Their author address (`/author/<author_slug>`), made from the display name when
+    /// the account was made; empty from a server that has none.
+    #[serde(default)]
+    pub author_slug: String,
     #[serde(default)]
     pub email: String,
     #[serde(default)]
