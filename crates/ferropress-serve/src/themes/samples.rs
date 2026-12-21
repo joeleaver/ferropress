@@ -28,13 +28,15 @@ pub(crate) fn smoke_shapes() -> Vec<SmokeShape> {
         "terms": sample_terms(), "featured_image": "/media/00000000-0000-4000-8000-000000000000",
         "featured_image_srcset": "/media/00000000-0000-4000-8000-000000000000.320w 320w, /media/00000000-0000-4000-8000-000000000000 400w",
         "featured_image_width": 400, "featured_image_height": 300,
-        "comments_open": true
+        "comments_open": true, "comment_count": 1
     }]);
     let single_ctx = sample_context(false, empty.clone());
     // The same entry with its comments closed, so a theme's `{% if not comments_open %}`
     // branch is rendered at load too, not first on a live closed post.
     let mut single_closed = single_ctx.clone();
     single_closed["comments_open"] = serde_json::json!(false);
+    // And with no comments, so a theme's zero case ("No comments") renders at load too.
+    single_closed["comment_count"] = serde_json::json!(0);
     // A multi-page home galley (`pager: Some`) — the home twin of the archive-paged shape
     // below; `home_empty` deliberately stays pager-less (an empty galley never paginates).
     let mut home_full = sample_context(true, one_post.clone());
@@ -218,6 +220,34 @@ pub(crate) fn page_template_sample_context() -> serde_json::Value {
     ctx
 }
 
+/// The `recent_posts` rows a page template that opts in to them is smoke-rendered with, beside
+/// [`page_template_sample_context`]: one post with a read-more break (`has_more`, a `lead`, its
+/// own link text) and one without, every optional field set on the first and left unset on
+/// the second, so both branches of a template's rows render at load. A template is also
+/// rendered with an empty list, a site with no posts yet.
+pub(crate) fn recent_posts_sample() -> serde_json::Value {
+    serde_json::json!([
+        {
+            "title": "Newest Post", "url": "/newest-post", "excerpt": "The newest excerpt.",
+            "body": "<p>The newest <strong>body</strong>.</p><span id=\"1-more\" class=\"fp-more\"></span><p>More.</p>",
+            "lead": "<p>The newest <strong>body</strong>.</p>",
+            "has_more": true, "more_text": "Keep reading",
+            "dateline": "January 2, 2026", "author": "A. Writer",
+            "terms": sample_terms(), "featured_image": "/media/00000000-0000-4000-8000-000000000000",
+            "featured_image_srcset": "/media/00000000-0000-4000-8000-000000000000.320w 320w, /media/00000000-0000-4000-8000-000000000000 400w",
+            "featured_image_width": 400, "featured_image_height": 300,
+            "comments_open": true
+        },
+        {
+            "title": "", "url": "/an-untitled-post", "excerpt": "",
+            "body": "<p>An untitled body.</p>", "lead": "", "has_more": false, "more_text": null,
+            "dateline": null, "author": null, "terms": [], "featured_image": null,
+            "featured_image_srcset": null, "featured_image_width": null,
+            "featured_image_height": null, "comments_open": false
+        }
+    ])
+}
+
 /// The probe context for `404.html`: the shared chrome fields of [`sample_context`] with the
 /// not-found fields `render_not_found` sets (`title`, the requested `path`, `noindex`). Shared
 /// with the external-theme contract check so both validate the same shape.
@@ -348,6 +378,7 @@ pub(crate) fn sample_context(is_home: bool, posts: serde_json::Value) -> serde_j
         },
         "body": "<p>Sample <strong>body</strong>.</p>",
         "comments_open": true,
+        "comment_count": 2,
         "total": posts.as_array().map_or(0, Vec::len),
         "posts": posts,
         "widgets": sample_widgets()

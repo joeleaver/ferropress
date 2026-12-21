@@ -104,8 +104,10 @@ pub(super) async fn a_draft_rebase_past_the_page_template_limit_is_refused(h: &H
     );
     assert_eq!(kept.tree, draft.tree);
 
-    // Deleting enough of the draft's own templates lets it rebase, onto exactly the limit.
-    let removed: Vec<FileChange> = (0..EACH + EACH - MAX_PAGE_TEMPLATES)
+    // Deleting enough of the draft's own templates lets it rebase, onto exactly the limit
+    // (the example theme's own page templates count too).
+    let own_templates = v1.paths().filter(|p| is_page_template_file(p)).count();
+    let removed: Vec<FileChange> = (0..own_templates + EACH + EACH - MAX_PAGE_TEMPLATES)
         .map(|i| FileChange::Delete {
             path: template("draft", i),
         })

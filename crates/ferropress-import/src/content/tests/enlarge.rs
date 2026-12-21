@@ -113,10 +113,10 @@ fn a_rerun_converts_an_entry_that_enlarges_again() {
     ] {
         let now = Summary::of(&convert(&body));
         assert!(now.holds_enlarge, "{body}");
-        for version in [0, 16] {
+        for version in [0, 16, 17] {
             assert!(earlier_codes(version, &now, None).contains(ENLARGE_DROPPED));
         }
-        assert_eq!(earlier_codes(17, &now, None), now.codes);
+        assert_eq!(earlier_codes(18, &now, None), now.codes);
     }
     let plain = Summary::of(&convert(&image("", false)));
     assert!(!plain.holds_enlarge);

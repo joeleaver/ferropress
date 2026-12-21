@@ -25,7 +25,9 @@
 //! - every font size the theme declares (`[[font_sizes]]`) has one naming `.fp-size-<name>`;
 //! - every text colour the theme declares (`[[colors]]`) has one naming `.fp-color-<name>`;
 //! - a theme's `form.html`, when shipped, shows every form result's message, and on an
-//!   invalid result the form again, unescaped.
+//!   invalid result the form again, unescaped;
+//! - a page template that opts in to `recent_posts` shows at least one of them, and renders
+//!   with none.
 //!
 //! Three callers share them: the external-theme tests (`cargo test -p ferropress-serve --lib
 //! external_theme`, which `xtask theme-contract-check` runs against a theme author's own
@@ -59,6 +61,7 @@ mod font_sizes;
 mod form_result;
 mod layout;
 pub(crate) mod probes;
+mod recent_posts;
 #[cfg(test)]
 mod tests;
 mod widget_areas;
@@ -103,11 +106,14 @@ pub enum Check {
     /// A shipped `form.html` renders every form result's status, shows its message, and on
     /// `invalid` writes the form again unescaped.
     FormResult,
+    /// Every page template that opts in to `recent_posts` shows at least one listed post's
+    /// title and url, and renders with none. A theme whose templates opt in nowhere passes.
+    RecentPosts,
 }
 
 impl Check {
     /// Every check, in the order [`check`] runs them.
-    pub const ALL: [Check; 13] = [
+    pub const ALL: [Check; 14] = [
         Check::AssetUrlsResolve,
         Check::WidgetAreasRender,
         Check::PagerHooks,
@@ -121,6 +127,7 @@ impl Check {
         Check::FontSizes,
         Check::Colors,
         Check::FormResult,
+        Check::RecentPosts,
     ];
 
     /// The check's stable name, as it is serialized (`"pager-hooks"`, …).
@@ -139,6 +146,7 @@ impl Check {
             Check::FontSizes => "font-sizes",
             Check::Colors => "colors",
             Check::FormResult => "form-result",
+            Check::RecentPosts => "recent-posts",
         }
     }
 }
@@ -317,6 +325,8 @@ pub struct ThemeUnderCheck {
     /// The page templates the theme declares, `(name, label)` (its file is
     /// `page-<name>.html`; the built-in Full width is not listed).
     pub page_templates: Vec<(String, String)>,
+    /// The declared page templates that opt in to `recent_posts`, `(name, count)`.
+    pub recent_posts: Vec<(String, usize)>,
     /// The block styles the theme declares (`[block_styles]`).
     pub block_styles: Vec<BlockStyleOption>,
     /// The font sizes the theme declares (`[[font_sizes]]`).
@@ -386,6 +396,7 @@ impl ThemeUnderCheck {
             engine,
             widget_areas: sources.widget_areas.clone(),
             page_templates: sources.declared_page_templates(),
+            recent_posts: sources.recent_posts_templates(),
             block_styles: sources.block_styles.clone(),
             font_sizes: sources.font_sizes.clone(),
             colors: sources.colors.clone(),
@@ -441,5 +452,6 @@ fn run(theme: &ThemeUnderCheck, check: Check) -> Vec<Finding> {
         Check::FontSizes => font_sizes::font_sizes(theme),
         Check::Colors => colors::colors(theme),
         Check::FormResult => form_result::form_result(theme),
+        Check::RecentPosts => recent_posts::recent_posts(theme),
     }
 }

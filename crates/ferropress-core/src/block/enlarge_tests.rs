@@ -66,9 +66,9 @@ fn an_image_that_enlarges_takes_no_link() {
         enlarging(Some("https://example.com/")),
         vec![],
     )])
-        .validate()
-        .unwrap_err()
-        .to_string();
+    .validate()
+    .unwrap_err()
+    .to_string();
     assert!(
         err.contains("blocks[0] (image)") && err.contains("can't have an href"),
         "{err}"

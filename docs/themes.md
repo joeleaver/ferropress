@@ -67,6 +67,7 @@ sidebar = "Sidebar"
 
 [page_templates]                     # optional, see "Page templates"
 chapter = "Chapter"
+showcase = { label = "Showcase", recent_posts = 4 }   # see "Recent posts on a page"
 
 [listing]                            # optional, see "Listing excerpts"
 excerpt_chars = 270
@@ -89,7 +90,7 @@ max = 10
 | `name` | The label the admin shows. Defaults to `id`. |
 | `[menus]` | The nav locations the theme renders, as `key = "Label"`. The admin assigns a menu to each; templates read it as `nav.<key>`. Absent or empty means one location, `primary`. |
 | `[widget_areas]` | The widget areas the theme renders, as `key = "Label"`. Keys use ASCII letters, digits, `-` and `_`, and may not start with `_`. Templates read an area as `widgets.<key>` (or `widgets["below-post"]` for a key with a `-`). Every page gets `widgets`, so an area may be drawn in any template core renders: `base.html` (every page), `single.html`, `page-wide.html`, a declared page template's `page-<name>.html`, `home.html` (the front page and archives), `404.html` or `form.html`. The [contract check](#checking-a-theme-against-the-contract) passes an area that at least one of them shows; one drawn in none of them (only in a partial no page includes, say) fails. Absent means none. |
-| `[page_templates]` | The theme's own page templates, as `name = "Label"`, each rendered from `page-<name>.html`. See [Page templates](#page-templates). |
+| `[page_templates]` | The theme's own page templates, as `name = "Label"`, or as a table `name = { label = "Label", recent_posts = 4 }` for one that also lists the site's newest posts, each rendered from `page-<name>.html`. See [Page templates](#page-templates) and [Recent posts on a page](#recent-posts-on-a-page). |
 | `[settings.<key>]` | An option the site owner can set in the admin, read by templates as `theme_settings.<key>`. See [Theme options](#theme-options). |
 | `[listing]` | How listings present their rows. `excerpt_chars` is the length of a row's derived excerpt. See [Listing excerpts](#listing-excerpts). |
 | `[block_styles.<name>]` | A named look an author can give a block, drawn by the theme's CSS. See [Block styles](#block-styles). |
@@ -237,7 +238,7 @@ key both set and reset). Nothing is written then. The same reads and writes are 
 | `base.html` | Not rendered on its own. The others `{% extends "base.html" %}` and fill its blocks. |
 | `single.html` | A post, or a page with the default template. Also the front page when the site uses a static page as its front page (`is_home` is then `true`). |
 | `page-wide.html` | A page whose template is set to **Full width** in the editor. Same context as `single.html`. |
-| `page-<name>.html` | A page whose template is set to one the manifest declares in `[page_templates]`. Same context as `single.html`. See [Page templates](#page-templates). |
+| `page-<name>.html` | A page whose template is set to one the manifest declares in `[page_templates]`. Same context as `single.html`, plus `recent_posts` when its entry opts in. See [Page templates](#page-templates). |
 | `home.html` | The list of latest posts and its older pages: on the front page (`/page/2`, …), or on the posts page when the site has one (`/blog`, `/blog/page/2`, …; see [The posts page](#the-posts-page)). Also every term archive (`/category/…`, `/tag/…`) and every date archive (`/2024`, `/2024/03`, `/2024/03/15`). `archive` is set only on an archive, `posts_page` only on the posts page's list. |
 | `404.html` | Any URL with nothing to show. Optional: without it, core serves a plain fallback page. |
 | `form.html` | The page a visitor sees after posting a [form](#forms) without JavaScript: sent, or the form again with the errors, or why it was refused. Optional: without it, core serves a plain fallback page. |
@@ -286,6 +287,53 @@ API's and MCP's page answers say so with `template_unavailable: true`. A save ma
 value but not newly choose one the active theme lacks. Before an edited theme is published,
 the [validation gate](#edited-themes-serving-the-live-revision) warns about pages whose
 template the draft no longer declares.
+
+#### Recent posts on a page
+
+A page template can also list the site's newest posts after the page's own text, as the
+showcase or landing templates of many WordPress themes do. Give its `[page_templates]` entry a
+table instead of a label, with a `recent_posts` count:
+
+```toml
+[page_templates]
+chapter = "Chapter"
+showcase = { label = "Showcase", recent_posts = 4 }
+
+# the same, as a table of its own
+[page_templates.landing]
+label = "Landing"
+recent_posts = 6
+```
+
+- `label` is the label, as in the short form (blank or absent shows the name). `recent_posts`
+  is a whole number from 1 to 20. A table with neither is an ordinary page template; any
+  other key, or any other kind of value, refuses the theme with a message naming the entry.
+- A page rendered with that template gets `recent_posts`: the newest published posts, newest
+  first by publish date, at most that many (fewer on a site with fewer posts; an empty list on
+  one with none). Each entry has every field of a listing's [`posts[]`](#context-reference):
+  title, URL, excerpt, dateline, author, featured image, term chips, `comments_open`, and the
+  whole `body`, so a template can show the newest post in full or up to its
+  [read-more break](#read-more) (`lead`, `has_more`, `more_text`). As in a listing, the
+  anchor a row's body carries is prefixed with the post's id (`id="12-more"`), so it never
+  clashes with the page's own.
+- Every other template's context has no `recent_posts` at all, and nothing is read or built for
+  it: a theme pays for the list only on the pages that show it.
+- The list stays true on pre-rendered pages. It is not baked into the page: the rows for each
+  count are cached once, beside the post listing's, and composed into the page on every
+  request, as the menus are. Any post change that can change a listing (a publish, an edit, a
+  new title or publish date, an unpublish, a trash or a delete) refreshes them with the
+  listing, so the page shows the change on its next request without being rebuilt itself.
+  This holds for a page shown as the static front page and for a page's preview too.
+- Like every template, one that opts in must render when the theme loads, here with two sample
+  posts (one with a break, one untitled with none) and with an empty list. The [contract
+  check](#checking-a-theme-against-the-contract)'s `recent-posts` step renders it with probe
+  posts and fails it unless it shows the title and the URL of at least one of them. A template that
+  does not opt in is not checked, so no existing theme is affected.
+
+The example theme's `page-showcase.html` shows the page, then its newest post up to its break
+and three more as links.
+
+New in the release after 0.14.0.
 
 ### What a template may call, and how long it may run
 
@@ -386,7 +434,8 @@ page*, picks the **Homepage**, and picks a **Posts page** (`reading.show_on_fron
 
 Every variable a template can read, with the templates that receive it (`all` means `single`,
 the page templates, `home`, `404` and `form`; `form` is `form.html`; `single` here includes `page-wide` and every declared
-`page-<name>`). `a[].b` is field `b` of
+`page-<name>`; `recent` is a page template whose entry opts in to
+[recent posts](#recent-posts-on-a-page), which also gets everything `single` does). `a[].b` is field `b` of
 each item of list `a`; `<location>` and `<area>` stand for the keys your manifest declares.
 "or null" means the value may be missing; test it with `{% if … %}`.
 
@@ -459,6 +508,28 @@ custom menu link (`nav.<location>[].href`) is sent as the author wrote it.
 | `newer.title` | string | single | Its title. Can be empty. |
 | `newer.url` | string | single | Its URL. |
 | `comments_open` | bool | single | The entry takes new comments. `false` once its author closed them, or while the site's comments are closed (Settings › Discussion); the comments island then lists the approved comments and says "Comments are closed" instead of showing its form. See [Closed comments](#closed-comments). |
+| `comment_count` | number | single | How many approved comments the entry has, replies included; pending, spam and trashed ones never count. Read when the page is served, so approving, unapproving, spamming or deleting a comment changes it at once, cached pages included. See [Comment counts](#comment-counts). |
+| `recent_posts` | list | recent | The site's newest published posts, newest first, at most the template's `recent_posts` count. Absent from every other template. See [Recent posts on a page](#recent-posts-on-a-page). |
+| `recent_posts[].title` | string | recent | As `posts[].title`. |
+| `recent_posts[].url` | string | recent | As `posts[].url`. |
+| `recent_posts[].excerpt` | string | recent | As `posts[].excerpt`, at the theme's `[listing]` length. |
+| `recent_posts[].body` | HTML | recent | As `posts[].body`. |
+| `recent_posts[].lead` | HTML | recent | As `posts[].lead`. |
+| `recent_posts[].has_more` | bool | recent | As `posts[].has_more`. |
+| `recent_posts[].more_text` | string or null | recent | As `posts[].more_text`. |
+| `recent_posts[].dateline` | string or null | recent | As `posts[].dateline`. |
+| `recent_posts[].author` | string or null | recent | As `posts[].author`. |
+| `recent_posts[].featured_image` | string or null | recent | As `posts[].featured_image`. |
+| `recent_posts[].featured_image_srcset` | string or null | recent | As `posts[].featured_image_srcset`. |
+| `recent_posts[].featured_image_width` | number or null | recent | As `posts[].featured_image_width`. |
+| `recent_posts[].featured_image_height` | number or null | recent | As `posts[].featured_image_height`. |
+| `recent_posts[].comments_open` | bool | recent | As `posts[].comments_open`. |
+| `recent_posts[].comment_count` | number | recent | As `posts[].comment_count`. |
+| `recent_posts[].terms` | list | recent | As `posts[].terms`. |
+| `recent_posts[].terms[].name` | string | recent | As `terms[].name`. |
+| `recent_posts[].terms[].href` | string | recent | As `terms[].href`. |
+| `recent_posts[].terms[].taxonomy` | string | recent | As `terms[].taxonomy`. |
+| `recent_posts[].terms[].hierarchical` | bool | recent | As `terms[].hierarchical`. |
 | `posts` | list | home | The posts on this page of the list. |
 | `posts[].title` | string | home | The post title. Can be empty (see below). |
 | `posts[].url` | string | home | The post's URL. |
@@ -474,6 +545,7 @@ custom menu link (`nav.<location>[].href`) is sent as the author wrote it.
 | `posts[].featured_image_width` | number or null | home | As `featured_image_width`. |
 | `posts[].featured_image_height` | number or null | home | As `featured_image_height`. |
 | `posts[].comments_open` | bool | home | As `comments_open`, for that row's entry: `false` once its author closed comments, or while the site's are closed. |
+| `posts[].comment_count` | number | home | As `comment_count`, for that row's post. |
 | `posts[].terms` | list | home | Its categories and tags. |
 | `posts[].terms[].name` | string | home | As `terms[].name`. |
 | `posts[].terms[].href` | string | home | As `terms[].href`. |
@@ -1146,6 +1218,28 @@ They are filled in on every request from what is published now, as the nav menus
 publishing, unpublishing, trashing, redating, retitling or moving a post changes its
 neighbours' links at once, with no page rebuilt.
 
+## Comment counts
+
+`comment_count` on `single.html` (posts and pages) and `posts[].comment_count` on listing
+rows say how many approved comments the entry has, replies included, as WordPress's
+comment count does. Pending, spam and trashed comments never count. An imported site's
+counts are right from the start: the import brings each comment in with its WordPress
+status, and a running server counts each one as it arrives, while a server started after a
+command-line import counts them all as it starts.
+
+```jinja
+{% if comment_count %}
+  <a href="#fp-comments">{{ comment_count }} comment{{ "s" if comment_count != 1 }}</a>
+{% endif %}
+```
+
+The example theme prints it like that in the post's meta line, and on each listing row, where
+a row with none says "Leave a comment" while its comments are open.
+
+The count is read when a page is served, not baked into the cached page: a moderation decision
+changes it on the post's page and on every listing showing the post at once, and no page is
+rendered again for it, however busy the thread.
+
 ## Closed comments
 
 An author can close comments on one post or page, in its editor's Discussion section or
@@ -1455,7 +1549,8 @@ Ferropress ships a checker for the structural contract above: that every theme f
 archive hooks, that terms and archive fields reach the page, that every declared widget area reaches some page that can show it (see `[widget_areas]` in [`theme.toml`](#themetoml)), that search is not
 mounted when `features.search` is false, that a listing row's body shown as markup is not
 escaped, that every page shape renders (every declared [page template](#page-templates)
-included, with a body of several `<h2>` sections), that every literal `asset_url` reference
+included, with a body of several `<h2>` sections), that a page template opting in to
+[recent posts](#recent-posts-on-a-page) shows them (`recent-posts`), that every literal `asset_url` reference
 resolves, that a [layout](#layouts) and a spacer reach the page and the theme's
 stylesheets use their hooks, that every declared [block style](#block-styles) and
 [font size](#font-sizes) and [text colour](#text-colours) has a rule, and, when the theme ships `form.html`, that it shows every

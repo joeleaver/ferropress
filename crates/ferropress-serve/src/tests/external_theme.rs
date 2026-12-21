@@ -218,6 +218,7 @@ async fn endless_scroll_script_is_a_structural_noop_on_a_single_post_page() {
             authors: &AuthorDirectory::default(),
             menus: &crate::MenuSet::default(),
             index: &crate::ContentIndex::default(),
+            comment_counts: &crate::CommentCounts::default(),
             taxonomies: &crate::TaxonomySet::default(),
             widgets: &WidgetBoard::default(),
             features: crate::Features::default(),

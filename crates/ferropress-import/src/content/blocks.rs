@@ -126,6 +126,7 @@ impl Converter<'_, '_> {
                 }
             }
             "core/footnotes" => self.footnotes(b, out),
+            super::lightbox::BLOCK => self.lightbox_block(b, out),
             n if CONTAINERS.contains(&n) => {
                 self.issue(
                     Issue::new(

@@ -213,10 +213,13 @@ having reported `text_color_lost`. Converter 16 keeps the [read-more break](#rea
 which converter 15 and older removed and reported (`more_tag`): an entry they made whose
 body now holds a break counts as having reported it, and one whose only breaks this
 converter removes too (`more_dropped`, the same loss renamed) is not converted again.
-Converter 17 (the release after 0.14.0) keeps [enlarge on click](#enlarge-on-click) on images
-and galleries, which converter 16 and older dropped without a word: an entry they made whose
-body now holds a picture or gallery that enlarges counts as having reported
-`enlarge_dropped`. For a
+Converter 17 (the release after 0.14.0) imports a [Lightbox Block gallery](#lightbox-block-galleries),
+which converter 16 and older left out (`block_unsupported`): an entry they made whose body holds
+one counts as having reported `lightbox_lost`. Converter 18 (also the release after 0.14.0) keeps
+[enlarge on click](#enlarge-on-click) on images and galleries, which converter 17 and older
+dropped without a word (17 linked a Lightbox Block gallery's pictures to their files instead):
+an entry they made whose body now holds a picture or gallery that enlarges counts as having
+reported `enlarge_dropped`. For a
 version-0
 record, which kept no codes, what it reported is worked out from what each version
 changed: a body that now holds a layout or a spacer was flattened
@@ -675,7 +678,8 @@ URL) and handles blocks with no HTML.
   (language from `language-x` / SyntaxHighlighter classes), preformatted, verse
   (a paragraph with line breaks), separator, image (caption, alignment, link,
   width, [enlarge on click](#enlarge-on-click)), gallery (columns, enlarge on click; old
-  and 5.9+ formats), embed, details.
+  and 5.9+ formats), embed, details; a plugin's
+  [Lightbox Block gallery](#lightbox-block-galleries).
 - An image, embed, table or list met inside a paragraph splits the paragraph
   around it; so does a [read-more break](#read-more) (`<!--more-->`), which is kept.
 - **Which picture an image shows**: the one the `<img>` itself names, as WordPress
@@ -687,6 +691,23 @@ URL) and handles blocks with no HTML.
   the old one: when the two disagree, the image's own is shown and the disagreement is
   reported (`image_id_mismatch`, naming both ids, or the id and the uploads file the
   image's `src` names when no attachment claims that file).
+
+### Lightbox Block galleries
+
+The Lightbox Block plugin's block (`wp:lbb/lightbox`) saves no HTML: its pictures are in
+its attributes. One whose `lightboxType` is `gallery` becomes a gallery block: one image
+per item, in order, showing the item's picture (`content`) as an image with that `src`
+would ([Content conversion](#content-conversion)), with the alt text of the attachment
+it is a file of, the item's caption under it (HTML; the plugin shows it in its popup, and
+under the picture only when set to). The gallery [enlarges on click](#enlarge-on-click), as
+the plugin's popup did. It has the block's desktop column count, or the plugin's 3.
+An item's `thumbnail` is never read or fetched (old blocks saved the plugin vendor's
+demo picture there). What the gallery can't hold is reported: a picture that is not an
+imported attachment (`media_unresolved`, or `external_image` for one on another site,
+which an import that [fetches images](#images-from-other-sites) fetches), each becoming a
+link after the gallery; an item that is not a picture or names none
+(`lightbox_item_dropped`); the masonry layout (`lightbox_layout_dropped`); a gallery with no pictures, and any other kind
+of lightbox (a button, a video, content), which is not imported (`block_unsupported`).
 
 ### Embeds
 
@@ -907,7 +928,7 @@ excerpt, which stays the post's own, as in WordPress.
 ### Enlarge on click
 
 WordPress 6.4 and later can open a picture full size in an overlay ("Enlarge on click").
-Ferropress keeps it (converter 17, the release after 0.14.0) as the block's
+Ferropress keeps it (converter 18, the release after 0.14.0) as the block's
 [enlarge on click](themes.md#enlarge-on-click):
 
 - **An image block** with `"lightbox":{"enabled":true}` enlarges, unless it links somewhere:
@@ -917,6 +938,8 @@ Ferropress keeps it (converter 17, the release after 0.14.0) as the block's
   and so does one whose every image enlarges. Its images then leave the setting to the
   gallery, so the gallery's own toggle turns it on or off for all of them. In a gallery where
   only some images enlarge, those images keep it, and the overlay steps through them.
+- **A [Lightbox Block gallery](#lightbox-block-galleries)** (a plugin's) enlarges, as its
+  popup did.
 - **A site-wide default** is not carried over: WordPress also lets a theme or the site's
   global styles turn enlarging on for every image that doesn't say otherwise, and an export
   doesn't hold that setting. An image block that leaves `lightbox` out imports without
@@ -1115,6 +1138,9 @@ could not be imported).
 | `more_dropped` | Note | a [read-more break](#read-more) that can't be kept: a second one, one inside another block (a list, quote, layout's column, caption, heading), one in text kept plain, or one in a comment → removed |
 | `more_text_dropped` | Note | a [read-more break's](#read-more) own link text past 120 characters → the break kept, the theme's words shown in its place; the text in the report |
 | `more_noteaser_dropped` | Note | `<!--noteaser-->`, a `core/more` block's *Hide the excerpt on the full content page* → dropped: a post's page shows its whole body |
+| `lightbox_item_dropped` | Warning | an item of a [Lightbox Block gallery](#lightbox-block-galleries) that is not a picture (a video, audio, content, or no type) or names no picture → left out; the item's URL in the report, or the block's opening comment when it names none |
+| `lightbox_layout_dropped` | Note | a [Lightbox Block gallery](#lightbox-block-galleries) with the masonry layout → an even grid |
+| `lightbox_lost` | Note | never reported by this converter: what converter 16 and older did with a Lightbox Block gallery (left it out), named so a re-run converts those entries again ([Re-running after an upgrade](#re-running-after-an-upgrade)) |
 | `more_tag` | Note | never reported by this converter: what converter 15 and older did with every read-more break (removed it), named so a re-run converts those entries again ([Re-running after an upgrade](#re-running-after-an-upgrade)) |
 | `page_break_dropped` | Warning | `<!--nextpage-->` → removed; the pages become one |
 | `footnotes_as_list` | Note | block-editor footnotes → a numbered list at the end |

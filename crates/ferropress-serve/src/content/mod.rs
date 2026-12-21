@@ -49,6 +49,7 @@ use ferropress_theme::{ThemeEngine, ThemeError};
 use serde::{Deserialize, Serialize};
 
 use crate::authors::AuthorDirectory;
+use crate::comment_counts::CommentCounts;
 use crate::content_index::{ContentEntry, ContentIndex, PostNeighbours};
 use crate::datefmt;
 use crate::menus::{MenuItemCtx, MenuSet};
@@ -72,6 +73,7 @@ mod galley;
 mod lookup;
 mod media_sizes;
 mod not_found;
+mod recent;
 mod serve;
 mod summary;
 
@@ -88,6 +90,9 @@ use self::galley::compose_galley;
 pub use self::galley::{PostsPage, root_listing_moved_to};
 pub(crate) use self::lookup::*;
 use self::media_sizes::MediaSizes;
+pub(crate) use self::recent::RecentPostsSource;
+#[cfg(test)]
+pub(crate) use self::recent::{CachedRecentPosts, recent_posts_cache_key};
 pub(crate) use self::summary::*;
 
 pub use self::chrome::{Chrome, ChromeSnapshot, Features};
@@ -332,7 +337,16 @@ pub async fn resolve_path(
     }
 
     match build_page(store, custom, Bake::of(chrome.settings), path).await {
-        Ok(Some(page)) => match compose_single(theme, chrome, &page, false, None, Some(path)).await
+        Ok(Some(page)) => match compose_single(
+            theme,
+            chrome,
+            &page,
+            false,
+            None,
+            Some(path),
+            RecentPostsSource::uncached(store, custom),
+        )
+        .await
         {
             Ok(html) => Resolved::Found(html),
             Err(e) => Resolved::Error(e),

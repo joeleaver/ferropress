@@ -17,19 +17,16 @@ use ferropress_core::entity::is_valid_plugin_id;
 use ferropress_theme::{SandboxLimits, ThemeEngine, ThemeError};
 
 use super::assets::{ASSETS_DIR, ThemeAssets};
-use super::files::is_page_template_file;
 use super::files::{MANIFEST, ThemeFiles};
 use super::host_retry::{HOST_ATTEMPTS, is_host_failure, retry_blocking};
 use super::listing::ListingOptions;
+use super::page_template_load::{declared_page_templates, page_template_sources};
 use super::samples::{
     archive_and_is_home_pairing_is_valid, form_result_sample_context, not_found_sample_context,
-    page_template_sample_context, smoke_shapes,
+    page_template_sample_context, recent_posts_sample, smoke_shapes,
 };
 use super::settings::{ThemeSettings, undeclared_references};
-use super::{
-    PageTemplateSource, ThemeManifest, ThemeSources, default_locations, register_engine_within,
-};
-use crate::page_templates::{self, MAX_PAGE_TEMPLATES, WIDE_NAME};
+use super::{ThemeManifest, ThemeSources, default_locations, register_engine_within};
 use crate::templates::{
     BASE_TEMPLATE, FORM_RESULT_TEMPLATE, HOME_TEMPLATE, NOT_FOUND_TEMPLATE, PAGE_WIDE_TEMPLATE,
     SINGLE_TEMPLATE,
@@ -75,7 +72,7 @@ pub(crate) struct LoadError {
 }
 
 impl LoadError {
-    fn new(stage: LoadStage, path: Option<&str>, message: String) -> Self {
+    pub(super) fn new(stage: LoadStage, path: Option<&str>, message: String) -> Self {
         Self {
             stage,
             path: path.map(str::to_owned),
@@ -86,7 +83,7 @@ impl LoadError {
         }
     }
 
-    fn at_line(mut self, line: Option<usize>) -> Self {
+    pub(super) fn at_line(mut self, line: Option<usize>) -> Self {
         self.line = line;
         self
     }
@@ -128,35 +125,6 @@ pub(crate) fn first_line_of_name(text: &str, name: &str) -> Option<usize> {
                 && !text[..at].ends_with(continues_name)
         })
         .map(|(at, _)| line_at(text, at))
-}
-
-/// The 1-based line declaring page template `name` in `manifest`: its key inside the
-/// `[page_templates]` table (bare or quoted), else the first line naming the table (a dotted
-/// or inline declaration), so the same word elsewhere (`id = "chapter"`) is never pointed at.
-fn page_template_line(manifest: &str, name: &str) -> Option<usize> {
-    let mut in_table = false;
-    for (index, line) in manifest.lines().enumerate() {
-        let line = line.trim();
-        if line.starts_with('[') {
-            // A header may end in a comment (`[page_templates] # offered in the editor`).
-            let header = line.split('#').next().unwrap_or("").trim();
-            in_table =
-                header.trim_start_matches('[').trim_end_matches(']').trim() == "page_templates";
-            continue;
-        }
-        if in_table {
-            let key = line
-                .split('=')
-                .next()
-                .unwrap_or("")
-                .trim()
-                .trim_matches(['"', '\'']);
-            if line.contains('=') && key == name {
-                return Some(index + 1);
-            }
-        }
-    }
-    first_line_of_name(manifest, "page_templates")
 }
 
 /// The file and line a template-engine error points at, if it names them. A budget refusal or a
@@ -352,11 +320,29 @@ pub(crate) fn load_theme_detailed_within(
     }
     // Each declared page template renders a Page, so it is smoke-rendered in a Page's shape
     // (with a body of several sections, which a template may split at its headings).
+    // One that opts in to `recent_posts` is rendered with a few rows and with none (a site
+    // with no posts yet), as a real request can give it either.
     let page_ctx = page_template_sample_context();
     for template in &sources.page_templates {
         let file = template.file();
-        let html = smoke_render(&engine, &file, &page_ctx)?;
-        smoke_outputs.push((format!("{} page template", template.name), file, html.len()));
+        if template.recent_posts.is_none() {
+            let html = smoke_render(&engine, &file, &page_ctx)?;
+            smoke_outputs.push((format!("{} page template", template.name), file, html.len()));
+            continue;
+        }
+        for (label, rows) in [
+            ("recent posts", recent_posts_sample()),
+            ("no recent posts", serde_json::json!([])),
+        ] {
+            let mut ctx = page_ctx.clone();
+            ctx["recent_posts"] = rows;
+            let html = smoke_render(&engine, &file, &ctx)?;
+            smoke_outputs.push((
+                format!("{} page template, {label}", template.name),
+                file.clone(),
+                html.len(),
+            ));
+        }
     }
     // The optional `404.html`, when shipped, is held to the same `registered ⇒ renderable` bar
     // with the shape `render_not_found` produces, so a broken one rejects the theme at load
@@ -485,89 +471,4 @@ fn reject_undeclared_settings(
         }
     }
     Ok(())
-}
-
-/// Validate a manifest's `[page_templates]` table into `(name, label)` pairs in name order. A
-/// name must follow the page template grammar ([`page_templates::is_valid_name`]) and must not
-/// be `wide`, the built-in Full width every theme already has; a blank label falls back to the
-/// name. At most [`MAX_PAGE_TEMPLATES`] may be declared.
-fn declared_page_templates(
-    table: Option<BTreeMap<String, String>>,
-) -> Result<Vec<(String, String)>, String> {
-    let table = table.unwrap_or_default();
-    if table.len() > MAX_PAGE_TEMPLATES {
-        return Err(format!(
-            "[page_templates] declares {} templates; a theme may declare at most \
-             {MAX_PAGE_TEMPLATES}",
-            table.len()
-        ));
-    }
-    table
-        .into_iter()
-        .map(|(name, label)| {
-            if name == WIDE_NAME {
-                return Err(format!(
-                    "[page_templates] declares {WIDE_NAME:?}, the built-in Full width template \
-                     (page-wide.html) every theme has; remove it from [page_templates]"
-                ));
-            }
-            if !page_templates::is_valid_name(&name) {
-                return Err(format!(
-                    "invalid page template name {name:?} in [page_templates] (expected \
-                     lowercase letters and digits, runs joined by single hyphens, at most {} \
-                     bytes)",
-                    page_templates::MAX_NAME_BYTES
-                ));
-            }
-            let label = label.trim();
-            let label = if label.is_empty() {
-                name.clone()
-            } else {
-                label.to_owned()
-            };
-            Ok((name, label))
-        })
-        .collect()
-}
-
-/// Take each declared page template's file (`page-<name>.html`) out of `texts`, refusing a
-/// declared template with no file (blaming its line in `manifest`, the `theme.toml` text, as
-/// there is no file to point at) and a page template file nothing declares (it would never be
-/// rendered, silently).
-fn page_template_sources(
-    declared: Vec<(String, String)>,
-    manifest: &str,
-    texts: &mut BTreeMap<String, String>,
-) -> Result<Vec<PageTemplateSource>, LoadError> {
-    let mut out = Vec::with_capacity(declared.len());
-    for (name, label) in declared {
-        let file = page_templates::file_of(&name);
-        let source = texts.remove(&file).ok_or_else(|| {
-            LoadError::new(
-                LoadStage::Templates,
-                Some(MANIFEST),
-                format!(
-                    "theme.toml's [page_templates] declares {name:?}, but the theme has no {file}"
-                ),
-            )
-            .at_line(page_template_line(manifest, &name))
-        })?;
-        out.push(PageTemplateSource {
-            name,
-            label,
-            source,
-        });
-    }
-    if let Some(stray) = texts.keys().find(|path| is_page_template_file(path)) {
-        let name = page_templates::name_of_file(stray).unwrap_or_default();
-        return Err(LoadError::new(
-            LoadStage::Templates,
-            Some(stray),
-            format!(
-                "{stray} is not declared: add `{name} = \"<label>\"` to theme.toml's \
-                 [page_templates], or remove the file"
-            ),
-        ));
-    }
-    Ok(out)
 }

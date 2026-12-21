@@ -54,6 +54,7 @@ pub(super) struct LiveSite {
     authors: AuthorsHandle,
     menus: MenuHandle,
     content_index: ContentIndexHandle,
+    pub(super) comment_counts: crate::CommentCountsHandle,
     taxonomies: TaxonomyHandle,
     pub(super) widgets: WidgetHandle,
     regen: Option<tokio::task::JoinHandle<()>>,
@@ -72,6 +73,7 @@ impl LiveSite {
         let authors = AuthorsHandle::default();
         let menus = MenuHandle::default();
         let content_index = ContentIndexHandle::default();
+        let comment_counts = crate::CommentCountsHandle::default();
         let taxonomies = TaxonomyHandle::default();
         let widgets = WidgetHandle::default();
         let engine = Arc::new(
@@ -84,6 +86,7 @@ impl LiveSite {
             .with_authors(authors.clone())
             .with_menus(menus.clone())
             .with_content_index(content_index.clone())
+            .with_comment_counts(comment_counts.clone())
             .with_taxonomies(taxonomies.clone())
             .with_widgets(widgets.clone()),
         );
@@ -97,6 +100,7 @@ impl LiveSite {
             authors,
             menus,
             content_index,
+            comment_counts,
             taxonomies,
             widgets,
             regen: None,
@@ -163,6 +167,7 @@ impl LiveSite {
                 authors: &self.authors.current(),
                 menus: &self.menus.current(),
                 index: &self.content_index.current(),
+                comment_counts: &self.comment_counts.current(),
                 taxonomies: &self.taxonomies.current(),
                 widgets: &self.widgets.current(),
                 features: crate::Features::default(),

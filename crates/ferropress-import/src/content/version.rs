@@ -82,10 +82,20 @@ use super::Converted;
 ///   two top-level blocks, ending a paragraph it is in (`super::more`), where version 15
 ///   removed every one and reported `more_tag`. One that can't be kept (a second, one
 ///   inside another block) is reported as `more_dropped` ([`renamed_codes`]).
-/// - **17**: a picture that enlarges on click (an image block's `"lightbox":{"enabled":true}`,
-///   a gallery's `"linkTo":"lightbox"`) enlarges, where version 16 dropped the setting
-///   without a word (see [`ENLARGE_DROPPED`]).
-pub const CONVERTER_VERSION: u64 = 17;
+/// - **17**: the Lightbox Block plugin's gallery (`lbb/lightbox`, `super::lightbox`)
+///   becomes a gallery of its pictures, where version 16 left the block out
+///   (`block_unsupported`; see [`LIGHTBOX_LOST`]).
+/// - **18**: a picture that enlarges on click (an image block's `"lightbox":{"enabled":true}`,
+///   a gallery's `"linkTo":"lightbox"`, a Lightbox Block gallery) enlarges, where version 17
+///   and older dropped the setting without a word, and version 17 linked a Lightbox Block
+///   gallery's pictures to their files (see [`ENLARGE_DROPPED`]).
+pub const CONVERTER_VERSION: u64 = 18;
+
+/// What a converter before version 17 lost of a Lightbox Block gallery: all of it. It
+/// reported `block_unsupported`, which this converter still reports for another block in
+/// the same body, so that code can't tell; [`earlier_codes`] assumes this one for a body
+/// this converter reads such a gallery in, so a re-run converts that entry again.
+pub const LIGHTBOX_LOST: &str = "lightbox_lost";
 
 /// What a converter before version 16 reported for every read-more break, kept or not:
 /// this one reports a break it removes as `more_dropped` ([`renamed_codes`]) and keeps
@@ -158,7 +168,7 @@ pub const TEXT_ALIGN_DROPPED: &str = "text_align_dropped";
 /// keeps a size in, so a re-run converts that entry again.
 pub const FONT_SIZE_LOST: &str = "font_size_lost";
 
-/// What a converter before version 17 lost when it dropped "enlarge on click" from an image
+/// What a converter before version 18 lost when it dropped "enlarge on click" from an image
 /// or a gallery. It never reported it; [`earlier_codes`] assumes it for a body this
 /// converter keeps one in, so a re-run converts that entry again.
 pub const ENLARGE_DROPPED: &str = "enlarge_dropped";
@@ -203,6 +213,8 @@ pub struct Summary {
     pub holds_text_color: bool,
     /// A read-more break.
     pub holds_more: bool,
+    /// A Lightbox Block gallery, read.
+    pub holds_lightbox: bool,
     /// An image or gallery that enlarges on click.
     pub holds_enlarge: bool,
 }
@@ -249,6 +261,7 @@ impl Summary {
                 text_runs(k).iter().any(|r| r.color.is_some())
             }),
             holds_more: converted.tree.more_at().is_some(),
+            holds_lightbox: converted.lightbox,
             holds_enlarge: holds(&converted.tree.blocks, &|k| {
                 matches!(
                     k,
@@ -266,7 +279,7 @@ impl Summary {
 /// [`BUTTON_FLATTENED`], [`TEXT_ALIGN_DROPPED`], [`STYLE_LOST`], [`DIVI_FLATTENED`],
 /// [`LINK_WINDOW_DROPPED`], [`MEDIA_TEXT_FLATTENED`], [`LAYOUT_WIDTH_DROPPED`],
 /// [`FONT_SIZE_LOST`], [`DIVI_PAGE_MISREAD`], [`IMAGE_ID_OVERRIDDEN`],
-/// [`TEXT_COLOR_LOST`], [`ENLARGE_DROPPED`]), and [`MORE_TAG`] for a break this converter keeps, which
+/// [`TEXT_COLOR_LOST`], [`LIGHTBOX_LOST`], [`ENLARGE_DROPPED`]), and [`MORE_TAG`] for a break this converter keeps, which
 /// converters before 16 reported. `stored` is the tree
 /// that conversion wrote, when it is still as written (the record's stamp matches): it tells
 /// a version-0 record made by 0.9.0 (already holding layouts) from one made by an older
@@ -317,7 +330,10 @@ pub fn earlier_codes(
     if version < 16 && now.holds_more {
         codes.insert(MORE_TAG);
     }
-    if version < 17 && now.holds_enlarge {
+    if version < 17 && now.holds_lightbox {
+        codes.insert(LIGHTBOX_LOST);
+    }
+    if version < 18 && now.holds_enlarge {
         codes.insert(ENLARGE_DROPPED);
     }
     codes
