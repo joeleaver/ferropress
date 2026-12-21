@@ -448,6 +448,10 @@ so this upgrade, like every one, can't be rolled back.
   feeds and links in content name it at `/`. Nothing is recorded: pick another homepage and the
   old one is back at its address ([`docs/themes.md`](themes.md#the-static-front-page), *The
   static front page*).
+- **Re-running an import fixes links in coloured text.** A link inside coloured text took the
+  text's colour; it now shows in the theme's link colour, as in WordPress. The converter version
+  is now 19, so a re-run converts those entries again and leaves alone the ones edited since
+  ([`docs/import.md`](import.md), *Text colour*).
 
 ## Pointing the server at the archive's directories
 

@@ -89,7 +89,16 @@ use super::Converted;
 ///   a gallery's `"linkTo":"lightbox"`, a Lightbox Block gallery) enlarges, where version 17
 ///   and older dropped the setting without a word, and version 17 linked a Lightbox Block
 ///   gallery's pictures to their files (see [`ENLARGE_DROPPED`]).
-pub const CONVERTER_VERSION: u64 = 18;
+/// - **19**: a link's words keep only a colour set on the `<a>` or inside it, as the old
+///   site drew them, where versions 15 to 18 put a colour from around the link on them
+///   without a word (see [`LINK_COLOR_FORCED`]).
+pub const CONVERTER_VERSION: u64 = 19;
+
+/// What converters 15 to 18 did with a link inside coloured text: they put the text's colour
+/// on the link's words, which hid the theme's link colour. They never reported it;
+/// [`earlier_codes`] assumes it for a body in which this converter leaves such a colour off,
+/// so a re-run converts that entry again. Converters before 15 kept no colour at all.
+pub const LINK_COLOR_FORCED: &str = "link_color_forced";
 
 /// What a converter before version 17 lost of a Lightbox Block gallery: all of it. It
 /// reported `block_unsupported`, which this converter still reports for another block in
@@ -217,6 +226,8 @@ pub struct Summary {
     pub holds_lightbox: bool,
     /// An image or gallery that enlarges on click.
     pub holds_enlarge: bool,
+    /// A link in coloured text, left in the theme's link colour.
+    pub holds_link_in_color: bool,
 }
 
 impl Summary {
@@ -262,6 +273,7 @@ impl Summary {
             }),
             holds_more: converted.tree.more_at().is_some(),
             holds_lightbox: converted.lightbox,
+            holds_link_in_color: converted.link_color_left_off,
             holds_enlarge: holds(&converted.tree.blocks, &|k| {
                 matches!(
                     k,
@@ -279,7 +291,8 @@ impl Summary {
 /// [`BUTTON_FLATTENED`], [`TEXT_ALIGN_DROPPED`], [`STYLE_LOST`], [`DIVI_FLATTENED`],
 /// [`LINK_WINDOW_DROPPED`], [`MEDIA_TEXT_FLATTENED`], [`LAYOUT_WIDTH_DROPPED`],
 /// [`FONT_SIZE_LOST`], [`DIVI_PAGE_MISREAD`], [`IMAGE_ID_OVERRIDDEN`],
-/// [`TEXT_COLOR_LOST`], [`LIGHTBOX_LOST`], [`ENLARGE_DROPPED`]), and [`MORE_TAG`] for a break this converter keeps, which
+/// [`TEXT_COLOR_LOST`], [`LIGHTBOX_LOST`], [`ENLARGE_DROPPED`],
+/// [`LINK_COLOR_FORCED`]), and [`MORE_TAG`] for a break this converter keeps, which
 /// converters before 16 reported. `stored` is the tree
 /// that conversion wrote, when it is still as written (the record's stamp matches): it tells
 /// a version-0 record made by 0.9.0 (already holding layouts) from one made by an older
@@ -335,6 +348,9 @@ pub fn earlier_codes(
     }
     if version < 18 && now.holds_enlarge {
         codes.insert(ENLARGE_DROPPED);
+    }
+    if (15..19).contains(&version) && now.holds_link_in_color {
+        codes.insert(LINK_COLOR_FORCED);
     }
     codes
 }

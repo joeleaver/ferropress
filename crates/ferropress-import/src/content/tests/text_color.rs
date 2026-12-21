@@ -1,7 +1,7 @@
 //! The colour words are drawn in, kept on their runs (`content::text_color`).
 
 use super::*;
-use crate::content::version::{Summary, TEXT_COLOR_LOST, earlier_codes};
+use crate::content::version::{LINK_COLOR_FORCED, Summary, TEXT_COLOR_LOST, earlier_codes};
 
 /// A theme that declares these colours.
 struct Palette(&'static [&'static str]);
@@ -260,4 +260,131 @@ fn a_body_that_keeps_a_colour_is_converted_again_after_an_upgrade() {
     let plain = Summary::of(&convert("<p>plain</p>"));
     assert!(!plain.holds_text_color);
     assert!(!earlier_codes(14, &plain, None).contains(TEXT_COLOR_LOST));
+}
+
+#[test]
+fn a_link_keeps_no_colour_from_outside_it() {
+    for (open, close) in [
+        ("<p><span style=\"color:#555\">", "</span></p>"),
+        ("<p><font color=\"#555555\">", "</font></p>"),
+        (
+            "<p><mark style=\"background-color:rgba(0, 0, 0, 0);color:#555\" \
+             class=\"has-inline-color\">",
+            "</mark></p>",
+        ),
+        ("<p style=\"color:#555\">", "</p>"),
+        ("<h2 style=\"color:#555\">", "</h2>"),
+        ("<blockquote><p style=\"color:#555\">", "</p></blockquote>"),
+    ] {
+        let out = convert(&format!(
+            "{open}see <a href=\"/x\"><em>this</em></a> now{close}"
+        ));
+        assert_eq!(
+            colored(&out.tree.blocks),
+            [
+                pair("see", Some("#555555")),
+                pair("this", None),
+                pair("now", Some("#555555")),
+            ],
+            "{open}"
+        );
+        assert_eq!(lost_note(&out), None, "{open}: {:?}", out.issues);
+    }
+    // Theme colour classes, on words and on a block.
+    let out = convert(
+        "<p><span class=\"has-inline-color has-accent-color\">a <a href=\"/x\">b</a></span></p>\
+         <h2 class=\"has-accent-color has-text-color\">c <a href=\"/x\">d</a></h2>",
+    );
+    assert_eq!(
+        colored(&out.tree.blocks),
+        [
+            pair("a", Some("accent")),
+            pair("b", None),
+            pair("c", Some("accent")),
+            pair("d", None),
+        ]
+    );
+}
+
+#[test]
+fn a_link_keeps_a_colour_set_on_it_or_inside_it() {
+    let out = convert(
+        "<p style=\"color:#555\"><a href=\"/a\" style=\"color:#f00\">on</a> \
+         <a href=\"/b\">x <span style=\"color:#0f0\">inside</span> y</a> \
+         <a href=\"/c\" class=\"has-accent-color\">class</a> \
+         <a href=\"/d\" style=\"color:inherit\">asked</a> \
+         <a href=\"/e\"><span style=\"color:inherit\">the link's</span></a></p>",
+    );
+    assert_eq!(
+        colored(&out.tree.blocks),
+        [
+            pair("on", Some("#ff0000")),
+            pair("x", None),
+            pair("inside", Some("#00ff00")),
+            pair("y", None),
+            pair("class", Some("accent")),
+            // The link itself asks for the colour around it.
+            pair("asked", Some("#555555")),
+            pair("the link's", None),
+        ]
+    );
+}
+
+#[test]
+fn words_that_become_no_link_keep_the_colour_around_them() {
+    let out = convert(
+        "<p style=\"color:#555\"><a name=\"here\">anchor</a> and \
+         <a href=\"javascript:x()\">unsafe</a></p>",
+    );
+    assert_eq!(
+        colored(&out.tree.blocks),
+        [pair("anchor and unsafe", Some("#555555"))]
+    );
+}
+
+#[test]
+fn a_colour_only_a_link_was_under_is_no_loss() {
+    // Neither could be kept, but the link was drawn in neither.
+    let out = convert("<p><span style=\"color:var(--brand)\"><a href=\"/x\">go</a></span></p>");
+    assert_eq!(lost_note(&out), None, "{:?}", out.issues);
+    // The background around it is still reported, and still drops the link's own colour.
+    let out = convert(
+        "<p><span style=\"background-color:#000\"><a href=\"/x\" style=\"color:#fff\">go</a>\
+         </span></p>",
+    );
+    assert_eq!(colored(&out.tree.blocks), [pair("go", None)]);
+    let note = lost_note(&out).expect("reported");
+    assert!(
+        note.contains("text colour in 1 place (#fff)")
+            && note.contains("background colour in 1 place (#000)"),
+        "{note}"
+    );
+}
+
+#[test]
+fn a_body_whose_link_took_the_texts_colour_is_converted_again_after_an_upgrade() {
+    let now = Summary::of(&convert(
+        "<p style=\"color:#555\">see <a href=\"/x\">this</a></p>",
+    ));
+    assert!(now.codes.is_empty(), "{:?}", now.codes);
+    for version in 15..19 {
+        assert!(
+            earlier_codes(version, &now, None).contains(LINK_COLOR_FORCED),
+            "{version}"
+        );
+    }
+    // Converters before 15 put no colour on anything, and this one does it right.
+    assert!(!earlier_codes(14, &now, None).contains(LINK_COLOR_FORCED));
+    assert!(!earlier_codes(CONVERTER_VERSION, &now, None).contains(LINK_COLOR_FORCED));
+    for same in [
+        "<p style=\"color:#555\">no link</p>",
+        "<p>see <a href=\"/x\" style=\"color:#f00\">this</a></p>",
+        "<p>see <a href=\"/x\">this</a></p>",
+    ] {
+        let now = Summary::of(&convert(same));
+        assert!(
+            !earlier_codes(18, &now, None).contains(LINK_COLOR_FORCED),
+            "{same}"
+        );
+    }
 }

@@ -225,9 +225,10 @@ one counts as having reported `lightbox_lost`. Converter 18 (also 0.15.0) keeps
 [enlarge on click](#enlarge-on-click) on images and galleries, which converter 17 and older
 dropped without a word (17 linked a Lightbox Block gallery's pictures to their files instead):
 an entry they made whose body now holds a picture or gallery that enlarges counts as having
-reported `enlarge_dropped`. For a
-version-0
-record, which kept no codes, what it reported is worked out from what each version
+reported `enlarge_dropped`. Converter 19 (the release after 0.15.0) leaves a link inside
+coloured text in the theme's [link colour](#text-colour), where converters 15 to 18 put the
+text's colour on it: an entry they made whose body holds such a link counts as having reported
+`link_color_forced`. For a version-0 record, which kept no codes, what it reported is worked out from what each version
 changed: a body that now holds a layout or a spacer was flattened
 (`layout_flattened`), unless its stored body already holds one (it was imported by
 0.9.0, whose conversion this is). It is converted again only when it is as the
@@ -984,7 +985,19 @@ holds ([Text colours](themes.md#text-colours)):
   colour of the same name, so the words look as they did whatever theme is active.
 
 What the words are drawn in is the nearest colour around them, as in a browser: a paragraph's
-or heading's own colour is on all its words, unless some set their own. These are reported
+or heading's own colour is on all its words, unless some set their own, or are a link's.
+
+**A link's words** keep only a colour set on the `<a>` or inside it (converter 19, the release
+after 0.15.0). A theme gives links a colour of their own, which beats one from around them, so
+in `<span style="color:#555">see <a href="/x">this</a></span>` the old site drew "see" in
+`#555` and "this" as a link, and so does the import, wherever the colour around the link was
+set (an element, a class, the paragraph or heading). Nothing is reported: the link never showed
+that colour. One exception: `color: inherit` on the `<a>` asks for the colour around it, so the
+link keeps that. An `<a>` that becomes plain words (no address, or an unsafe one) has the colour
+around it, and a background around a link still drops the link's own colour, as below. A block's
+separate *Link* colour (the block editor's `elements.link`) is not read.
+
+These are reported
 with the other colours and fonts (`style_dropped`), not kept:
 
 - **A colour on a real background.** The two were chosen together, and the theme draws no
@@ -1209,6 +1222,7 @@ could not be imported).
 | `style_lost` | Note | never reported by this converter: what converter 6 and older did with a look the active theme now has a style for (dropped it), named so a re-run converts those entries again ([Re-running after an upgrade](#re-running-after-an-upgrade)) |
 | `font_size_dropped` | Note | a font size the active theme doesn't declare, a custom one (`22px`), or one on text that did not become a paragraph or heading of that size ([Font sizes](#font-sizes)) → dropped, the text kept at the theme's size; reported once per body for each size and reason |
 | `text_color_lost` | Note | never reported by this converter: what converter 14 and older did with the colour of words this one keeps (dropped it), named so a re-run converts those entries again ([Re-running after an upgrade](#re-running-after-an-upgrade)) |
+| `link_color_forced` | Note | never reported by this converter: what converters 15 to 18 did with a link inside coloured text (put the text's colour on it), named so a re-run converts those entries again ([Re-running after an upgrade](#re-running-after-an-upgrade)) |
 | `font_size_lost` | Note | never reported by this converter: what converter 10 and older did with a font size the active theme declares (dropped it), named so a re-run converts those entries again ([Re-running after an upgrade](#re-running-after-an-upgrade)) |
 | `button_flattened` | Note | never reported by this converter: what converter 4 and older did with a button (its link in a paragraph), named so a re-run converts those entries again ([Re-running after an upgrade](#re-running-after-an-upgrade)) |
 | `text_align_dropped` | Note | never reported by this converter: what converter 5 and older did with a paragraph's or heading's alignment (dropped it), named so a re-run converts those entries again ([Re-running after an upgrade](#re-running-after-an-upgrade)) |

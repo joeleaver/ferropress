@@ -12,7 +12,10 @@
 //!   ([`ferropress_core::exact_css_color`]), a CSS keyword (`red`) included, so a body never confuses a CSS
 //!   keyword with a theme's colour of the same name.
 //!
-//! The colour in effect is the nearest one around the words, as in CSS. It is not kept
+//! The colour in effect is the nearest one around the words, as in CSS. A link's words are
+//! the exception, also as in CSS: a theme gives links a colour of their own, which beats
+//! one a link would inherit, so a link's words keep only a colour set on the `<a>` or
+//! inside it ([`Colors::of`]). A colour is not kept
 //! where a real background is in effect, on the element or around it up to the block
 //! (any colour but a transparent one, a highlight, a gradient): the two were chosen
 //! together, and the theme draws no background. A colour that can't be kept (a palette slug
@@ -71,24 +74,45 @@ pub fn matching_color<'n>(names: impl Iterator<Item = &'n str>, slug: &str) -> O
         .find(|n| !wanted.is_empty() && *n == wanted)
 }
 
+/// The colour one text node's words are drawn in.
+#[derive(Debug, Clone)]
+struct Drawn {
+    color: Rc<str>,
+    /// Whether it was set outside the link the words are in, so the link's words were not
+    /// drawn in it.
+    outside_link: bool,
+}
+
 /// The text colour of each text node of one document, and which document it is.
 #[derive(Debug, Default)]
 pub(crate) struct Colors {
     /// The document's tree, by address: only compared, never read.
     tree: usize,
-    by_node: HashMap<NodeId, Rc<str>>,
+    by_node: HashMap<NodeId, Drawn>,
 }
 
 impl Colors {
-    /// The colour the text node `node` keeps, when it is this document's.
-    pub(crate) fn of(&self, node: NodeRef<Node>) -> Option<&Rc<str>> {
+    /// The colour the text node `node` keeps, when it is this document's. `linked`:
+    /// whether its words become a link's, which keep no colour from outside the link. (An
+    /// `<a>` whose address can't be kept leaves plain words, in the colour around them.)
+    pub(crate) fn of(&self, node: NodeRef<Node>, linked: bool) -> Option<&Rc<str>> {
         if std::ptr::from_ref(node.tree()).addr() != self.tree {
             return None;
         }
-        self.by_node.get(&node.id())
+        self.by_node
+            .get(&node.id())
+            .filter(|d| !(linked && d.outside_link))
+            .map(|d| &d.color)
     }
 
-    /// Whether the text node `node` of this document keeps a colour.
+    /// Whether the text node `node`'s words are a link's in a colour from outside it, which
+    /// converters 15 to 18 put on them.
+    pub(crate) fn left_off(&self, node: NodeRef<Node>) -> bool {
+        self.of(node, false).is_some() && self.of(node, true).is_none()
+    }
+
+    /// Whether the text node `node` of this document loses no colour: it keeps one, or its
+    /// words are a link's, which were not drawn in it.
     pub(crate) fn has(&self, node: NodeId) -> bool {
         self.by_node.contains_key(&node)
     }
@@ -121,7 +145,8 @@ impl Converter<'_, '_> {
     /// The colour each text node of `doc` keeps (see the module docs).
     pub(crate) fn text_colors(&self, doc: &Html) -> Colors {
         let mut by_node = HashMap::new();
-        let mut left: Vec<(NodeRef<Node>, Option<Rc<str>>, bool)> =
+        // Each step carries the colour in effect and whether there is a background.
+        let mut left: Vec<(NodeRef<Node>, Option<Drawn>, bool)> =
             vec![(*doc.root_element(), None, false)];
         while let Some((node, mut color, mut background)) = left.pop() {
             match node.value() {
@@ -137,7 +162,14 @@ impl Converter<'_, '_> {
                     };
                     let look = self.looks_of(el);
                     if look.set_color() {
-                        color = look.kept.as_deref().map(Rc::from);
+                        color = look.kept.as_deref().map(|c| Drawn {
+                            color: Rc::from(c),
+                            outside_link: false,
+                        });
+                    } else if look.stops_color(el)
+                        && let Some(c) = &mut color
+                    {
+                        c.outside_link = true;
                     }
                     if let Some(back) = look.background() {
                         background = !back.is_empty();

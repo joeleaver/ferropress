@@ -65,12 +65,20 @@ type Set = [Option<String>; 4];
 pub(crate) struct Look {
     set: Set,
     pub(crate) kept: Option<String>,
+    /// Whether it asks for the colour around it (`color: inherit`).
+    inherits_color: bool,
 }
 
 impl Look {
     /// Whether it sets a text colour, or resets it.
     pub(crate) fn set_color(&self) -> bool {
         self.set[Kind::Color.index()].is_some()
+    }
+
+    /// Whether the colour around `el`, which has this look, stops at it: a link is drawn in
+    /// the theme's link colour, not the one it would inherit, unless it asks for that one.
+    pub(crate) fn stops_color(&self, el: ElementRef) -> bool {
+        el.value().name() == "a" && el.value().attr("href").is_some() && !self.inherits_color
     }
 
     /// The background it sets: `Some("")` resets it, `None` leaves it as it is.
@@ -130,7 +138,8 @@ type Around = [Option<usize>; 4];
 impl Converter<'_, '_> {
     /// Count the places in `doc`, a document the conversion read, that set a look its text
     /// loses. The text nodes in `kept` kept their colour ([`super::text_color`]): a colour
-    /// is lost only on the rest.
+    /// is lost only on the rest. Nor is one from outside a link lost on the link's words,
+    /// which were never drawn in it ([`Look::stops_color`]).
     pub(crate) fn text_looks(&mut self, doc: &Html, kept: &HashSet<NodeId>) {
         let mut open: Vec<Open> = Vec::new();
         // Each step carries, by kind, the value in effect and the place that set it.
@@ -151,7 +160,11 @@ impl Converter<'_, '_> {
                     let Some(el) = ElementRef::wrap(node) else {
                         continue;
                     };
-                    for (kind, value) in KINDS.into_iter().zip(self.looks_of(el).set) {
+                    let look = self.looks_of(el);
+                    if look.stops_color(el) {
+                        around[Kind::Color.index()] = None;
+                    }
+                    for (kind, value) in KINDS.into_iter().zip(look.set) {
                         let Some(value) = value else { continue };
                         let now = &mut around[kind.index()];
                         if now.is_some_and(|i| open[i].value == value) {
@@ -228,6 +241,7 @@ impl Converter<'_, '_> {
                     }
                     v @ Some(_) if kind == Kind::Color => style_color = v,
                     v @ Some(_) => set[kind.index()] = v,
+                    None if kind == Kind::Color => look.inherits_color = inherits(value),
                     None => {}
                 }
             }
@@ -355,6 +369,12 @@ fn css_value(value: &str) -> Option<String> {
         "initial" | "unset" | "revert" | "revert-layer" => Some(String::new()),
         v => Some(v.to_owned()),
     }
+}
+
+/// Whether a CSS colour is the one around the element.
+fn inherits(value: &str) -> bool {
+    let value = value.to_ascii_lowercase().replace("!important", "");
+    matches!(value.trim(), "inherit" | "currentcolor")
 }
 
 /// Whether a background colour draws nothing: the block editor writes
