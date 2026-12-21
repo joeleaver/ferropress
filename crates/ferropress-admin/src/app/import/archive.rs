@@ -242,7 +242,7 @@ pub(super) fn archive_row(screen: ImportScreen) -> NodeHandle {
                 div { class: "imp__archive-head",
                     span { class: "imp__archive-title", "Is the old site gone?" }
                     span { class: "imp__archive-note",
-                        "Images are downloaded from it. If it no longer serves them, add a zip or \
+                        "Images and documents are downloaded from it. If it no longer serves them, add a zip or \
                          tar.gz of its wp-content/uploads folder, up to 4 GB: files are read from \
                          there first."
                     }

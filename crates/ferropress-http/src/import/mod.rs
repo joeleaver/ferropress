@@ -17,6 +17,7 @@ mod comments;
 mod content;
 mod external;
 mod fetch;
+mod files;
 mod importer;
 pub mod jobs;
 mod ledger;
@@ -233,6 +234,8 @@ struct Run<'a> {
     pub terms: HashMap<(&'static str, String), u64>,
     /// Attachment id → the media item made of it.
     pub media: HashMap<u64, media::MediaRef>,
+    /// The site's files, and the attachments that are among them.
+    pub files: files::Files,
     /// The URL of an image from another site → the media item fetched from it.
     pub external: HashMap<String, media::MediaRef>,
     /// Post or page id → what it became.
@@ -327,6 +330,7 @@ pub async fn apply<M: MediaSource>(
         deleted_authors: HashSet::new(),
         terms: HashMap::new(),
         media: HashMap::new(),
+        files: files::Files::default(),
         external: HashMap::new(),
         items: HashMap::new(),
         next_placeholder: u64::MAX,

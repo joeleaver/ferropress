@@ -41,7 +41,7 @@ fn the_bar_fills_steps_before_the_current_one() {
     assert_eq!(step_fill(&p, 1), 100);
     assert_eq!(step_fill(&p, 2), 43);
     assert_eq!(step_fill(&p, 3), 0);
-    assert_eq!(run_count(&p), "Images: 14 of 32");
+    assert_eq!(run_count(&p), "Images and files: 14 of 32");
     let empty = ImportProgress {
         step: "menus".to_owned(),
         step_number: 6,

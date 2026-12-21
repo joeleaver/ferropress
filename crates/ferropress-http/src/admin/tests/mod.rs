@@ -225,6 +225,7 @@ mod import_divi;
 /// Images from other sites, fetched into the media library on request.
 mod import_external;
 /// Forms in an export: each reported as `form_found`, in dry and real runs.
+mod import_files;
 mod import_font_sizes;
 mod import_forms;
 /// The importer's guards: deleted authors, refused media hosts.
