@@ -523,7 +523,9 @@ there, so a theme can highlight "Blog", as WordPress themes do with `current_pag
 
 - It is true on a post (its preview too), on every term, date and author archive, on search
   results, on the 404 page, and on the older pages of the post list itself (`/blog/page/2`).
-  The list's first page is the item's own, so there it is `aria_current` instead.
+  The list's first page is the item's own, so there it is `aria_current` instead. When the
+  static front page is unset or unpublished, `/` lists the posts too, and the item is marked
+  there as well.
 - It is false on pages, on the static front page and on a form's result page.
 - Any item that links to the posts page counts, at any depth: one that picks the page, or a
   custom link to its path (`/blog`).
@@ -578,7 +580,7 @@ custom menu link (`nav.<location>[].href`) is sent as the author wrote it.
 | `nav.<location>[].href` | string or null | all | The item's link; null for a label that only groups children. |
 | `nav.<location>[].new_tab` | bool | all | Open the link in a new tab. |
 | `nav.<location>[].aria_current` | bool | all | The item links to the page being rendered; set `aria-current="page"`. |
-| `nav.<location>[].current_parent` | bool | all | The item links to the posts page, and the page being rendered belongs under it: a post, an archive, search results. Never true together with `aria_current`. See [The posts page's menu item](#the-posts-pages-menu-item). |
+| `nav.<location>[].current_parent` | bool | all | The item links to the posts page, and the page being rendered belongs under it: a post, an archive, search results, the 404 page, an older page of the post list. Never true together with `aria_current`. See [The posts page's menu item](#the-posts-pages-menu-item). |
 | `nav.<location>[].children` | list | all | Sub-items, with the same fields. |
 | `widgets` | object | all | The widgets placed in the theme's widget areas. |
 | `widgets.<area>` | list | all | The widgets in that area, in order. Absent when the area has nothing to show. |

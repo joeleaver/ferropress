@@ -337,13 +337,13 @@ pub(crate) fn compose_forest(
         .collect()
 }
 
-/// Whether `href` addresses the page at `current_path`: EXACT equality of the two normalized paths
-/// (never a prefix, so `/` isn't "current" on every page). `current_path` is decoded (the
-/// request path as the page fallback decoded it, or a listing's own decoded href). A `local`
-/// href is a decoded site path, compared as it is; a custom URL is written as a link would be
-/// (`/caf%C3%A9`, or `/café`), so its path is decoded first exactly as a request for it would
-/// be, after its `?query`/`#fragment` is stripped. An external URL never equals the
-/// site-relative request path.
+/// Whether `href` addresses the page at `current_path`: EXACT equality of the two
+/// normalized paths (never a prefix, so `/` isn't "current" on every page). `current_path`
+/// is decoded (the request path as the page fallback decoded it, or a listing's own decoded
+/// href). A `local` href is a decoded site path, compared as it is; a custom URL is written
+/// as a link would be (`/caf%C3%A9`, or `/café`), so its path is decoded first exactly as a
+/// request for it would be, after its `?query`/`#fragment` is stripped. An external URL
+/// never equals the site-relative request path.
 fn href_is_current(href: &str, local: bool, current_path: &str) -> bool {
     if local {
         return normalize_path(href) == normalize_path(current_path);

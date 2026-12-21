@@ -217,10 +217,11 @@ impl LiveSite {
         .await
     }
 
-    /// Every file of the prerender cache, by path: its bytes and when it was written.
+    /// Every file of the prerender cache, by its path in the blob directory: its bytes and when it was written.
     pub(super) fn cache_files(&self) -> BTreeMap<PathBuf, (Vec<u8>, SystemTime)> {
         let mut files = BTreeMap::new();
-        let mut dirs = vec![self._tmp.path().join("blobs")];
+        let root = self._tmp.path().join("blobs");
+        let mut dirs = vec![root.clone()];
         while let Some(dir) = dirs.pop() {
             for entry in std::fs::read_dir(dir).expect("read the cache dir") {
                 let entry = entry.expect("a cache dir entry");
@@ -229,7 +230,9 @@ impl LiveSite {
                 } else {
                     let bytes = std::fs::read(entry.path()).expect("read a cache file");
                     let written = entry.metadata().and_then(|m| m.modified()).expect("mtime");
-                    files.insert(entry.path(), (bytes, written));
+                    let path = entry.path();
+                    let key = path.strip_prefix(&root).expect("under the blobs");
+                    files.insert(key.to_owned(), (bytes, written));
                 }
             }
         }

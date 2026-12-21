@@ -218,10 +218,11 @@ pub struct AppState {
     /// and before [`taxonomy_lock`](Self::taxonomy_lock) (see there); the Redirects API
     /// holds it alone.
     pub redirect_lock: Arc<tokio::sync::Mutex<()>>,
-    /// "Now" for served pages (`site.current_year`) and the admin's content writes: the `updated_at`/`created_at` stamps and
-    /// whether a chosen publish date is in the future (Scheduled). The system clock
-    /// unless set with [`with_scheduled_publisher`](Self::with_scheduled_publisher),
-    /// which shares the publisher's clock so both agree on what is due.
+    /// "Now" for served pages (`site.current_year`) and the admin's content writes: the
+    /// `updated_at`/`created_at` stamps and whether a chosen publish date is in the future
+    /// (Scheduled). The system clock unless set with
+    /// [`with_scheduled_publisher`](Self::with_scheduled_publisher), which shares the
+    /// publisher's clock so both agree on what is due.
     pub clock: Clock,
     /// Publishes Scheduled posts/pages at their time. The admin save arms (or
     /// disarms) an entry's schedule after storing it. `None` (e.g. tests that never

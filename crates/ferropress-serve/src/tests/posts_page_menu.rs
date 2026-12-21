@@ -123,6 +123,21 @@ async fn without_a_posts_page_no_item_is_marked() {
     }
 }
 
+/// A static front page that is unset leaves the post list at `/`, beside the posts page: the
+/// list belongs under the posts page there too.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_list_standing_in_for_an_unset_homepage_marks_the_item() {
+    let mut site = LiveSite::new().with_theme(probe_theme());
+    seed(&site.store).await;
+    let blog = seed_page_at(&site.store, "blog").await;
+    seed_primary(&site.store, &[("Blog", blog)]).await;
+    seed_setting(&site.store, "reading.show_on_front", "\"page\"").await;
+    seed_setting(&site.store, "reading.page_for_posts", &blog.0.to_string()).await;
+    site.start().await;
+    assert_eq!(menu(&site.html("/").await), "[Blog parent]");
+    assert_eq!(menu(&site.html("/blog").await), "[Blog current]");
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_cached_post_follows_the_setting_and_the_menu() {
     let (site, items, setting, news) = site().await;
