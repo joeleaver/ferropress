@@ -322,6 +322,16 @@ pub(crate) fn form_result_sample_context(status: &str) -> serde_json::Value {
 /// The query every probe search results page carries.
 pub(crate) const SEARCH_SAMPLE_QUERY: &str = "Sample query";
 
+/// The first probe result's byline: `(author, author_url)`.
+pub(crate) const SEARCH_SAMPLE_AUTHOR: (&str, &str) =
+    ("Sample Searcher", "/author/sample-searcher");
+
+/// The first probe result's terms, `(name, href, taxonomy, hierarchical)`: a category and a tag.
+pub(crate) const SEARCH_SAMPLE_TERMS: [(&str, &str, &str, bool); 2] = [
+    ("Sample Finds", "/category/sample-finds", "category", true),
+    ("Sample Clue", "/tag/sample-clue", "tag", false),
+];
+
 /// The `(title, url)` of every probe search result, in order.
 pub(crate) const SEARCH_SAMPLE_RESULTS: [(&str, &str); 2] = [
     ("Sample search result", "/sample-search-result"),
@@ -329,9 +339,11 @@ pub(crate) const SEARCH_SAMPLE_RESULTS: [(&str, &str); 2] = [
 ];
 
 /// The probe context for `search.html`: the shared chrome fields of [`sample_context`] with
-/// the fields `render_search` sets (`title`, `search`, `noindex`): two results, the second
-/// with no date or excerpt, on page 2 of 3. Shared with the external-theme contract check so
-/// both validate the same shape.
+/// the fields `render_search` sets (`title`, `search`, `noindex`): two results, on page 2 of 3.
+/// The first is a post with every listing-row field a result carries set (byline, a category
+/// and a tag, a featured image, open comments with two); the second a page with no date,
+/// excerpt, byline or terms, closed to comments. Shared with the external-theme contract check
+/// so both validate the same shape.
 pub(crate) fn search_sample_context() -> serde_json::Value {
     let mut ctx = not_found_sample_context();
     if let Some(obj) = ctx.as_object_mut() {
@@ -343,6 +355,13 @@ pub(crate) fn search_sample_context() -> serde_json::Value {
         );
         obj.insert("title".to_owned(), serde_json::json!(title));
         let [(first_title, first_url), (second_title, second_url)] = SEARCH_SAMPLE_RESULTS;
+        let (author, author_url) = SEARCH_SAMPLE_AUTHOR;
+        let terms: Vec<serde_json::Value> = SEARCH_SAMPLE_TERMS
+            .iter()
+            .map(|&(name, href, taxonomy, hierarchical)| {
+                crate::content::sample_chip(name, href, taxonomy, hierarchical)
+            })
+            .collect();
         obj.insert(
             "search".to_owned(),
             serde_json::json!({
@@ -355,6 +374,15 @@ pub(crate) fn search_sample_context() -> serde_json::Value {
                         "excerpt": "A sample result's excerpt.",
                         "dateline": "March 5, 2024",
                         "kind": "post",
+                        "author": author,
+                        "author_url": author_url,
+                        "terms": terms,
+                        "featured_image": "/media/00000000-0000-0000-0000-000000000000",
+                        "featured_image_srcset": null,
+                        "featured_image_width": 800,
+                        "featured_image_height": 600,
+                        "comments_open": true,
+                        "comment_count": 2,
                     },
                     {
                         "title": second_title,
@@ -362,6 +390,15 @@ pub(crate) fn search_sample_context() -> serde_json::Value {
                         "excerpt": "",
                         "dateline": null,
                         "kind": "page",
+                        "author": null,
+                        "author_url": null,
+                        "terms": [],
+                        "featured_image": null,
+                        "featured_image_srcset": null,
+                        "featured_image_width": null,
+                        "featured_image_height": null,
+                        "comments_open": false,
+                        "comment_count": 0,
                     },
                 ],
                 "pager": {

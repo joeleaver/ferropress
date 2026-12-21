@@ -92,8 +92,8 @@ pub use content::{
     status_page, strip_page_suffix,
 };
 pub use content::{
-    SEARCH_PAGE_PARAM, SEARCH_PARAM, SearchPage, render_search, search_href, search_page_count,
-    search_per_page, search_title,
+    ResultLinks, SEARCH_PAGE_PARAM, SEARCH_PARAM, SearchPage, render_search, search_href,
+    search_page_count, search_per_page, search_title,
 };
 pub use content_index::{ContentEntry, ContentIndex, ContentIndexHandle, load_content_index};
 pub use feed::{

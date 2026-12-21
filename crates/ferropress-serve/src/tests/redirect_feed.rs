@@ -154,6 +154,7 @@ async fn a_burst_of_queued_redirect_changes_costs_one_reload() {
         inner,
         writes: Default::default(),
         scans: Default::default(),
+        id_reads: Default::default(),
     });
     let store: Arc<dyn RhypeStore> = counting.clone();
 

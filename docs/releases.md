@@ -438,6 +438,12 @@ so this upgrade, like every one, can't be rolled back.
   - A page template that opts into `recent_posts` fails unless it shows the title and URL of at
     least one of them. Templates that don't opt in aren't checked.
 
+**Changed in the release after 0.15.0:**
+
+- **WordPress date links redirect.** On an imported site, `/?m=2016`, `/?m=201601` and
+  `/?m=20160104` go to that year's, month's or day's archive, with no re-import. A date without
+  one is a 404. Both showed the front page before ([`docs/import.md`](import.md), *ID links*).
+
 ## Pointing the server at the archive's directories
 
 The defaults for these settings are paths inside a source checkout

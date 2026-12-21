@@ -6,7 +6,8 @@
 use axum::http::HeaderMap;
 use serde_json::json;
 
-use super::live_site::{LiveSite, boot_live, unescape_html};
+use super::archives::{seed_taxonomy, seed_term_in};
+use super::live_site::{LiveSite, boot_live, boot_live_over, unescape_html};
 use super::*;
 use crate::mcp::tests::{call, ok, token_for};
 
@@ -68,7 +69,8 @@ async fn fetch(site: &LiveSite, path: &str) -> (StatusCode, HeaderMap, String) {
 /// The result links (`href`s) of a results page, in order.
 fn result_links(html: &str) -> Vec<String> {
     let doc = scraper::Html::parse_document(html);
-    let links = scraper::Selector::parse("ol.search-results a").expect("a valid selector");
+    let links = scraper::Selector::parse("ol.search-results a.search-results__title")
+        .expect("a valid selector");
     doc.select(&links)
         .filter_map(|a| a.value().attr("href").map(str::to_owned))
         .collect()
@@ -275,4 +277,109 @@ async fn api_search_and_search_content_answer_by_keyword_on_the_embedded_store()
     .await;
     assert!(refused, "{answer}");
     assert_eq!(answer["field"], "limit");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_result_shows_its_byline_and_categories_and_a_page_its_byline() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let store: Arc<dyn RhypeStore> =
+        Arc::new(EmbeddedStore::open_in_memory().expect("open in-memory store"));
+    let category = seed_taxonomy(&store, "category", true).await;
+    let garden = seed_term_in(&store, category, "garden", "Garden").await;
+    let site = boot_live_over(tmp.path(), store).await;
+    let cookie = site.admin_session("editor").await;
+    let mut body = post_body(
+        "Compost basics",
+        "compost-basics",
+        "published",
+        &"Worms do the work. ".repeat(30),
+    );
+    body["terms"] = json!([garden.0]);
+    create(&site, &cookie, body).await;
+    let (status, page) = site
+        .admin(
+            "POST",
+            "/admin/api/pages",
+            &cookie,
+            json!({
+                "title": "Compost policy",
+                "slug": "compost-policy",
+                "status": "published",
+                "block_tree": post_body("", "", "", "Ours.")["block_tree"],
+                "parent": null,
+            }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{page}");
+
+    // Both match in the title; which ranks first is the ranking's business.
+    let html = site
+        .visit_until("/?s=compost", "both results", |status, html| {
+            let mut links = result_links(html);
+            links.sort();
+            status == StatusCode::OK && links == ["/compost-basics", "/compost-policy"]
+        })
+        .await;
+    let doc = scraper::Html::parse_document(&html);
+    let rows = scraper::Selector::parse("ol.search-results > li").expect("a valid selector");
+    let row = |href: &str| -> String {
+        doc.select(&rows)
+            .map(|li| li.inner_html())
+            .find(|li| li.contains(&format!(r#"href="{href}""#)))
+            .unwrap_or_else(|| panic!("no row for {href}: {html}"))
+    };
+    // The post: its byline, its category filed under, and its excerpt cut at the default length.
+    let post = row("/compost-basics");
+    assert!(post.contains("editor"), "{post}");
+    assert!(
+        post.contains(r#"<a href="/category/garden" rel="category">Garden</a>"#),
+        "{post}"
+    );
+    assert!(post.contains('…'), "{post}");
+    // The page: its byline, no categories.
+    let page = row("/compost-policy");
+    assert!(page.contains("editor"), "{page}");
+    assert!(!page.contains("Filed under"), "{page}");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_store_that_cannot_answer_costs_the_results_their_byline_not_the_page() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let store = Arc::new(super::health_probes::OutageStore::new());
+    let site = boot_live_over(tmp.path(), store.clone()).await;
+    let cookie = site.admin_session("editor").await;
+    let body = post_body("Compost basics", "compost-basics", "published", "Worms.");
+    create(&site, &cookie, body).await;
+    let html = results_are(&site, "compost", &["/compost-basics"]).await;
+    assert!(html.contains("editor"), "{html}");
+
+    store.down.store(true, std::sync::atomic::Ordering::SeqCst);
+    let (status, _, html) = fetch(&site, "/?s=compost").await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(result_links(&html), ["/compost-basics"]);
+    assert!(!html.contains("editor"), "{html}");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_results_page_waits_its_turn_to_read_the_store_and_is_refused_when_none_comes() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let site = boot_live(tmp.path()).await;
+    let cookie = site.admin_session("editor").await;
+    let body = post_body("Compost basics", "compost-basics", "published", "Worms.");
+    create(&site, &cookie, body).await;
+    results_are(&site, "compost", &["/compost-basics"]).await;
+
+    let mut held = Vec::new();
+    for _ in 0..ferropress_serve::search::MAX_CONCURRENT {
+        held.push(site.state.search_index.read_turn().await.expect("a turn"));
+    }
+    let (status, headers, _) = fetch(&site, "/?s=compost").await;
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+    assert!(headers.contains_key(header::RETRY_AFTER));
+    // With nothing found there is nothing to read, so no turn is needed.
+    let (status, _, _) = fetch(&site, "/?s=zebra").await;
+    assert_eq!(status, StatusCode::OK);
+
+    drop(held);
+    results_are(&site, "compost", &["/compost-basics"]).await;
 }

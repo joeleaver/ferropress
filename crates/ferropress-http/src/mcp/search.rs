@@ -105,8 +105,8 @@ impl FerropressMcp {
                 kind: hit.key.kind.as_str(),
                 id: hit.key.id,
                 url: ferropress_core::encode_path(hit.public_path(front_page_id)),
+                excerpt: hit.shown.default_excerpt(),
                 title: hit.shown.title,
-                excerpt: hit.shown.summary,
                 published_at: hit.shown.published_at.and_then(datetime_to_rfc3339),
             })
             .collect();

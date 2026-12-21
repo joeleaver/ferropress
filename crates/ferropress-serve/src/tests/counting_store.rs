@@ -12,13 +12,15 @@ use ferropress_core::txn::{Transaction, TxnCommitted};
 use ferropress_core::value::{FieldMap, ObjectId, TypeName};
 use futures_core::stream::BoxStream;
 
-/// A store wrapper that counts every write, and every whole-type `scan` (an indexed `filter`
-/// lookup is not counted). The theme gate must make no write; an empty date archive must
-/// load no posts.
+/// A store wrapper that counts every write, every whole-type `scan` (an indexed `filter`
+/// lookup is not counted), and every read by id (`get`, `get_many`, `get_links`,
+/// `get_links_many`). The theme gate must make no write; an empty date archive must load no
+/// posts; a page of search results makes a fixed number of reads by id.
 pub(super) struct CountingStore {
     pub(super) inner: Arc<dyn RhypeStore>,
     pub(super) writes: AtomicUsize,
     pub(super) scans: AtomicUsize,
+    pub(super) id_reads: AtomicUsize,
 }
 
 impl CountingStore {
@@ -28,6 +30,9 @@ impl CountingStore {
 
     fn read(&self) {
         self.scans.fetch_add(1, Ordering::SeqCst);
+    }
+    fn read_by_id(&self) {
+        self.id_reads.fetch_add(1, Ordering::SeqCst);
     }
 }
 
@@ -50,9 +55,11 @@ impl RhypeStore for CountingStore {
         self.inner.transaction(txn).await
     }
     async fn get(&self, type_: &TypeName, id: ObjectId) -> CoreResult<Object> {
+        self.read_by_id();
         self.inner.get(type_, id).await
     }
     async fn get_many(&self, type_: &TypeName, ids: &[ObjectId]) -> CoreResult<Vec<Object>> {
+        self.read_by_id();
         self.inner.get_many(type_, ids).await
     }
     async fn scan(&self, type_: &TypeName) -> CoreResult<Vec<Object>> {
@@ -76,6 +83,7 @@ impl RhypeStore for CountingStore {
         self.inner.unlink(from, to).await
     }
     async fn get_links(&self, from: &Edge) -> CoreResult<Vec<(ObjectId, FieldMap)>> {
+        self.read_by_id();
         self.inner.get_links(from).await
     }
     async fn get_links_many(
@@ -84,6 +92,7 @@ impl RhypeStore for CountingStore {
         ids: &[ObjectId],
         field: &str,
     ) -> CoreResult<Vec<Vec<ObjectId>>> {
+        self.read_by_id();
         self.inner.get_links_many(type_, ids, field).await
     }
     async fn filter(&self, spec: FilterSpec) -> CoreResult<Vec<Object>> {
