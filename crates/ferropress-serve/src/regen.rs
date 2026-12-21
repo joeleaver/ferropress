@@ -4,10 +4,11 @@
 //! state when the feed reports a gap ([`FeedEvent::Resync`]).
 
 use super::*;
-
-mod setting_keys;
-pub(crate) use setting_keys::setting_reshapes_front;
-use setting_keys::*;
+use crate::setting_effects::{
+    setting_change_plugin_id, setting_reshapes_author_archives, setting_reshapes_date_archives,
+    setting_reshapes_feed, setting_reshapes_front, setting_reshapes_pagination,
+    setting_reshapes_typography,
+};
 
 impl ServeEngine {
     /// Run the regeneration loop forever: subscribe to ALL changes and, for each
@@ -410,7 +411,12 @@ impl ServeEngine {
 
         // The comments feed lists the newest approved comments: any comment change (a new one,
         // a moderation decision, an edit, a delete) can reshape it.
+        // No cached page holds a comment count: `comment_count` is composed live from the
+        // counts handle, so a moderation decision rebuilds nothing.
         if ty == COMMENT_TYPE {
+            if let Some(counts) = &self.comment_counts {
+                counts.apply_comment_change(&self.store, change).await?;
+            }
             self.evict_comments_feed(change.version).await?;
             return Ok(());
         }
@@ -448,6 +454,10 @@ impl ServeEngine {
             // author archive's 404 is decided by.
             index.set_post_author(&self.store, change).await?;
             self.evict_moved_permalink(previous_href, change).await?;
+        }
+        // A deleted entry takes its comments with it.
+        if let Some(counts) = &self.comment_counts {
+            counts.forget_entry(change);
         }
 
         // The front page is a LISTING page this content change may also touch — a post

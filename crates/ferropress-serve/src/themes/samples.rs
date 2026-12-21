@@ -28,13 +28,15 @@ pub(crate) fn smoke_shapes() -> Vec<SmokeShape> {
         "terms": sample_terms(), "featured_image": "/media/00000000-0000-4000-8000-000000000000",
         "featured_image_srcset": "/media/00000000-0000-4000-8000-000000000000.320w 320w, /media/00000000-0000-4000-8000-000000000000 400w",
         "featured_image_width": 400, "featured_image_height": 300,
-        "comments_open": true
+        "comments_open": true, "comment_count": 1
     }]);
     let single_ctx = sample_context(false, empty.clone());
     // The same entry with its comments closed, so a theme's `{% if not comments_open %}`
     // branch is rendered at load too, not first on a live closed post.
     let mut single_closed = single_ctx.clone();
     single_closed["comments_open"] = serde_json::json!(false);
+    // And with no comments, so a theme's zero case ("No comments") renders at load too.
+    single_closed["comment_count"] = serde_json::json!(0);
     // A multi-page home galley (`pager: Some`) — the home twin of the archive-paged shape
     // below; `home_empty` deliberately stays pager-less (an empty galley never paginates).
     let mut home_full = sample_context(true, one_post.clone());
@@ -367,6 +369,7 @@ pub(crate) fn sample_context(is_home: bool, posts: serde_json::Value) -> serde_j
         },
         "body": "<p>Sample <strong>body</strong>.</p>",
         "comments_open": true,
+        "comment_count": 2,
         "total": posts.as_array().map_or(0, Vec::len),
         "posts": posts,
         "widgets": sample_widgets()

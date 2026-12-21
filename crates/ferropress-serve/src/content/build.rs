@@ -302,6 +302,7 @@ pub(super) async fn to_cached_home_posts(
         .zip(raw_leads)
         .enumerate()
         .map(|(i, ((obj, (tree, (raw, url))), lead))| CachedHomePost {
+            id: obj.id.0,
             title: str_field(obj, "title"),
             url,
             own_excerpt: str_field(obj, "excerpt"),

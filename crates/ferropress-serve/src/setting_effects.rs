@@ -1,5 +1,7 @@
-//! Which `Setting` changes reshape which cached listings: each predicate reads the changed
-//! row's `key` off the change's scalar snapshot. Used by the regen loop ([`super`]).
+//! What a `Setting` change reshapes among the cached pages: each predicate reads the changed
+//! row's `key` off the change's scalar snapshot and says whether one kind of cached page
+//! must go. The regen loop ([`crate::regen`]) evicts by them; every other setting composes
+//! live in the chrome and evicts nothing.
 
 use ferropress_core::query::Change;
 
@@ -36,7 +38,7 @@ pub(crate) fn setting_reshapes_front(change: &Change) -> bool {
 /// what page 1 shows. Fails OPEN on an absent key (parity with [`setting_reshapes_front`]) —
 /// under-eviction is the dangerous direction, and a needless archive rebuild is idempotent
 /// and cheap.
-pub(super) fn setting_reshapes_pagination(change: &Change) -> bool {
+pub(crate) fn setting_reshapes_pagination(change: &Change) -> bool {
     match change
         .fields
         .as_ref()
@@ -53,7 +55,7 @@ pub(super) fn setting_reshapes_pagination(change: &Change) -> bool {
 /// (`site.timezone`), or the toggle itself (`reading.date_archives` — turned back on, it must
 /// not serve pages cached before it was turned off). The heading's date format composes live.
 /// Fails OPEN on an absent key, like [`setting_reshapes_pagination`].
-pub(super) fn setting_reshapes_date_archives(change: &Change) -> bool {
+pub(crate) fn setting_reshapes_date_archives(change: &Change) -> bool {
     match change
         .fields
         .as_ref()
@@ -73,7 +75,7 @@ pub(super) fn setting_reshapes_date_archives(change: &Change) -> bool {
 /// or the toggle itself (`reading.author_archives` — turned back on, it must not serve pages
 /// cached before it was turned off). The heading and the bylines compose live. Fails OPEN on
 /// an absent key, like [`setting_reshapes_pagination`].
-pub(super) fn setting_reshapes_author_archives(change: &Change) -> bool {
+pub(crate) fn setting_reshapes_author_archives(change: &Change) -> bool {
     match change
         .fields
         .as_ref()
@@ -96,7 +98,7 @@ pub(super) fn setting_reshapes_author_archives(change: &Change) -> bool {
 ///
 /// Fails OPEN on an absent key (evict conservatively) — parity with [`setting_reshapes_front`];
 /// under-eviction is the dangerous direction, and a needless feed rebuild is idempotent and cheap.
-pub(super) fn setting_reshapes_feed(change: &Change) -> bool {
+pub(crate) fn setting_reshapes_feed(change: &Change) -> bool {
     match change
         .fields
         .as_ref()
@@ -111,7 +113,7 @@ pub(super) fn setting_reshapes_feed(change: &Change) -> bool {
 /// Whether a `Setting` change altered the typography setting
 /// ([`TEXTURIZE_SETTING_KEY`](ferropress_core::typography::TEXTURIZE_SETTING_KEY)), which every
 /// cached body is baked with. Fails OPEN on an absent key, like [`setting_reshapes_feed`].
-pub(super) fn setting_reshapes_typography(change: &Change) -> bool {
+pub(crate) fn setting_reshapes_typography(change: &Change) -> bool {
     match change
         .fields
         .as_ref()
@@ -134,7 +136,7 @@ pub(super) fn setting_reshapes_typography(change: &Change) -> bool {
 /// absent key evicts `/` conservatively): this fails CLOSED. You cannot "regenerate the
 /// pages using plugin ???", so an unparseable/non-plugin key must be a safe no-op — never
 /// an over-eviction of all content. (Keep the two key-parses separate for this reason.)
-pub(super) fn setting_change_plugin_id(change: &Change) -> Option<String> {
+pub(crate) fn setting_change_plugin_id(change: &Change) -> Option<String> {
     let key = change.fields.as_ref()?.get("key")?.as_str()?;
     ferropress_core::plugin_id_from_setting_key(key).map(str::to_owned)
 }

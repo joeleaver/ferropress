@@ -12,9 +12,9 @@ use ferropress_render::{CustomBlockRenderer, NoCustomBlocks};
 use ferropress_render_form::{NoPlugins, PluginCatalog};
 use ferropress_serve::themes::stored::LocalThemesHandle;
 use ferropress_serve::{
-    AuthorsHandle, ChromeSnapshot, Clock, ContentIndexHandle, Features, ImportedLinksHandle,
-    MediaAliasHandle, MenuHandle, PrerenderCache, RedirectHandle, ScheduledPublisher,
-    SettingsHandle, SiteFileHandle, TaxonomyHandle, ThemeHandle, WidgetHandle,
+    AuthorsHandle, ChromeSnapshot, Clock, CommentCountsHandle, ContentIndexHandle, Features,
+    ImportedLinksHandle, MediaAliasHandle, MenuHandle, PrerenderCache, RedirectHandle,
+    ScheduledPublisher, SettingsHandle, SiteFileHandle, TaxonomyHandle, ThemeHandle, WidgetHandle,
 };
 
 use crate::admin::AdminConfig;
@@ -102,6 +102,12 @@ pub struct AppState {
     /// targeting it with no menu edit. Defaults to an empty index (targets resolve to nothing)
     /// until seeded via [`with_content_index`](Self::with_content_index).
     pub content_index: ContentIndexHandle,
+    /// The live approved-comment counts templates read as `comment_count`. The SAME handle is
+    /// given to the `ServeEngine` regen loop, which seeds it in `start_regen` and keeps it
+    /// current on every `Comment` change, so moderation shows with no page rebuilt. Defaults
+    /// to no counts (every entry reads zero) until shared via
+    /// [`with_comment_counts`](Self::with_comment_counts).
+    pub comment_counts: CommentCountsHandle,
     /// The live taxonomy set the read path resolves term archives, post chips, and nav
     /// `Term` targets from. The SAME handle is given to the `ServeEngine` regen loop, which
     /// full-reloads it on a `Taxonomy`/`Term` change — so a re-parent, rename, or new term is
@@ -248,6 +254,7 @@ impl AppState {
             imported_links: ImportedLinksHandle::default(),
             menus: MenuHandle::default(),
             content_index: ContentIndexHandle::default(),
+            comment_counts: CommentCountsHandle::default(),
             taxonomies: TaxonomyHandle::default(),
             widgets: WidgetHandle::default(),
             islands_dir: None,
@@ -343,6 +350,13 @@ impl AppState {
         self
     }
 
+    /// Share the live [`CommentCountsHandle`] the public read path composes `comment_count`
+    /// from: the same handle the `ServeEngine` regen loop seeds and keeps current.
+    pub fn with_comment_counts(mut self, counts: CommentCountsHandle) -> Self {
+        self.comment_counts = counts;
+        self
+    }
+
     /// Share the live [`TaxonomyHandle`] the public read path resolves term archives, chips,
     /// and nav targets from. The composition root creates ONE handle (seeded from the store)
     /// and gives the same handle to both this state and the `ServeEngine` regen loop, so a
@@ -367,6 +381,7 @@ impl AppState {
             authors: self.authors.current(),
             menus: self.menus.current(),
             index: self.content_index.current(),
+            comment_counts: self.comment_counts.current(),
             taxonomies: self.taxonomies.current(),
             widgets: self.widgets.current(),
             features: Features {

@@ -58,6 +58,7 @@ async fn the_page_plays_a_video_and_the_feed_links_to_it() {
         authors: &authors,
         menus: &menus,
         index: &index,
+        comment_counts: &crate::CommentCounts::default(),
         taxonomies: &taxonomies,
         widgets: &widgets,
         features: crate::Features::default(),

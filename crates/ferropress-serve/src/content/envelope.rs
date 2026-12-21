@@ -170,6 +170,10 @@ pub(crate) enum CachedFront {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct CachedHomePost {
+    /// The post's id, which its live `comment_count` is read by. Not `#[serde(default)]`: a
+    /// listing envelope baked before this field fails to deserialize and is rebuilt on first
+    /// access, rather than every row reading the count of post 0.
+    pub id: u64,
     /// The post title (galley card headline + link text).
     pub title: String,
     /// The post permalink (`"/<slug>"`).

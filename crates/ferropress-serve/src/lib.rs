@@ -39,6 +39,7 @@ pub mod block_styles;
 mod cache;
 mod clock;
 pub mod colors;
+pub mod comment_counts;
 pub mod content;
 pub mod content_index;
 pub mod datefmt;
@@ -64,9 +65,10 @@ mod resync;
 pub mod robots;
 pub mod scheduled;
 pub mod secrets;
+mod setting_effects;
 pub mod site_files;
 #[cfg(test)]
-use regen::setting_reshapes_front;
+use setting_effects::setting_reshapes_front;
 pub mod settings;
 mod site_url;
 pub mod sitemap;
@@ -79,6 +81,7 @@ pub mod widgets;
 pub use authors::{AuthorDirectory, AuthorsHandle, load_author_directory};
 pub use cache::{PrerenderCache, RenderTicket};
 pub use clock::{Clock, ManualTime};
+pub use comment_counts::{CommentCounts, CommentCountsHandle, CommentLedger, load_comment_counts};
 pub use content::{
     Chrome, ChromeSnapshot, Features, FormResult, FormResultStatus, NOT_FOUND_TITLE, PostsPage,
     ResolveError, Resolved, author_archive_url, default_theme, default_theme_handle,
@@ -393,6 +396,11 @@ pub struct ServeEngine {
     /// reload. `None` (tests) skips the update; targets resolve to nothing. Same handle the
     /// HTTP read path holds.
     content_index: Option<content_index::ContentIndexHandle>,
+    /// The live approved-comment counts the read path composes `comment_count` from. When
+    /// present, every `Comment` change on the feed updates it, and a `Post`/`Page` delete
+    /// forgets that entry's comments; no cached page is evicted for either. `None` (tests)
+    /// skips the update; every count reads zero. Same handle the HTTP read path holds.
+    comment_counts: Option<comment_counts::CommentCountsHandle>,
     /// The live taxonomy set the read path resolves term archives, chips, and nav Term
     /// targets from. When present, a `Taxonomy`/`Term` change on the feed FULL-reloads it
     /// (see [`apply_change`](Self::apply_change)); the SAME change also blunt-evicts the
@@ -436,6 +444,7 @@ impl ServeEngine {
             theme: None,
             menus: None,
             content_index: None,
+            comment_counts: None,
             taxonomies: None,
             resync_backoff: ResyncBackoff::default(),
             widgets: None,
@@ -531,6 +540,15 @@ impl ServeEngine {
     /// that targets it (the target's live href/title) with no menu edit.
     pub fn with_content_index(mut self, content_index: content_index::ContentIndexHandle) -> Self {
         self.content_index = Some(content_index);
+        self
+    }
+
+    /// Wire the live [`CommentCountsHandle`](comment_counts::CommentCountsHandle) so the regen
+    /// loop keeps every entry's approved-comment count current off the feed. Pass the SAME
+    /// handle the HTTP read path holds, so approving, unapproving, spamming or deleting a
+    /// comment shows in `comment_count` on the next request with no page rebuilt.
+    pub fn with_comment_counts(mut self, counts: comment_counts::CommentCountsHandle) -> Self {
+        self.comment_counts = Some(counts);
         self
     }
 

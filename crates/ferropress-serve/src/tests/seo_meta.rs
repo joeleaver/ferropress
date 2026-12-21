@@ -38,6 +38,7 @@ pub(super) async fn render(
             authors: &AuthorDirectory::default(),
             menus: &MenuSet::default(),
             index: &index,
+            comment_counts: &crate::CommentCounts::default(),
             taxonomies: &taxonomies,
             widgets: &WidgetBoard::default(),
             features: crate::Features::default(),

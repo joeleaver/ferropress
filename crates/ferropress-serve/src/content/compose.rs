@@ -176,6 +176,8 @@ pub(super) async fn compose_single(
         body: &page.body,
         // Closed site-wide closes every entry; open leaves the entry's own setting.
         comments_open: chrome.settings.comments_open && page.comments_open,
+        // Read live: a moderation decision changes it with no page rebuilt.
+        comment_count: chrome.comment_counts.of(page.is_post, page.id),
         older: neighbour(neighbours.older),
         newer: neighbour(neighbours.newer),
     };
@@ -255,6 +257,7 @@ pub(super) fn post_summaries(
             featured_image_width: p.featured.as_ref().and_then(|f| f.width),
             featured_image_height: p.featured.as_ref().and_then(|f| f.height),
             comments_open: chrome.settings.comments_open && p.comments_open,
+            comment_count: chrome.comment_counts.post(p.id),
         })
         .collect()
 }
