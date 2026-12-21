@@ -1,7 +1,7 @@
 //! WordPress ID links end to end on a live site: an export applied through the importer, then
 //! `/?p=`, `/?page_id=`, `/?attachment_id=`, `/?cat=` and `/?author=` (and an author's old
-//! `/author/<nicename>` address) as a visitor asks for them, with the table kept by the real
-//! regen loop.
+//! `/author/<nicename>` address) and the date links (`/?m=`) as a visitor asks for them, with
+//! the table kept by the real regen loop.
 
 use std::sync::atomic::Ordering;
 
@@ -334,6 +334,80 @@ async fn an_imported_authors_id_and_old_address_go_to_their_archive() {
         site.visit_until(link, "not found", |s, _| s == StatusCode::NOT_FOUND)
             .await;
     }
+}
+
+#[tokio::test]
+async fn a_date_link_goes_to_its_archive_while_there_is_one() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (site, who, cookie) = live(tmp.path()).await;
+    let front = site.visit("/").await;
+    assert_eq!(site.visit("/?m=202403").await, front, "nothing imported");
+
+    // The sample has posts on 2024-03-05 and 2023-11-20.
+    let source = apply(&site, &who, &sample()).await.source;
+    let (_, post) = made(&site, &source, "post", "10").await;
+    let (_, packing) = made(&site, &source, "post", "12").await;
+    let post_url = format!("/{}", text(&site, POST_TYPE, post, "slug").await);
+    let unknown = site.visit("/?p=99999").await;
+    assert_eq!(unknown.0, StatusCode::NOT_FOUND);
+    for (link, to) in [
+        ("/?m=2024", "/2024"),
+        ("/?m=202403", "/2024/03"),
+        ("/?m=20240305&utm_source=x", "/2024/03/05?utm_source=x"),
+        // An item beats the date, and the date a category or an author.
+        ("/?m=202403&p=10", post_url.as_str()),
+        ("/?cat=3&author=1&m=202403", "/2024/03"),
+    ] {
+        until_answers(&site, link, (MOVED, Some(to))).await;
+        let stored = cache_control(&site, link).await;
+        assert_eq!(stored.as_deref(), Some("no-store"), "{link}");
+    }
+    let (status, _, _) = site.visit("/2024/03/05").await;
+    assert_eq!(status, StatusCode::OK, "the archive itself");
+
+    // No posts then, no such date, no kind of date.
+    for link in [
+        "/?m=2019",
+        "/?m=202407",
+        "/?m=20240306",
+        "/?m=202413",
+        "/?m=20240230",
+        "/?m=0000",
+        "/?m=20240",
+        "/?m=2024030511",
+    ] {
+        assert_eq!(site.visit(link).await, unknown, "{link}");
+        let stored = cache_control(&site, link).await;
+        assert_eq!(stored.as_deref(), Some("no-store"), "{link}");
+    }
+    // What names no date is the front page; a search stays one.
+    let front = site.visit("/").await;
+    for link in ["/?m=", "/?m=0", "/?m=abc"] {
+        assert_eq!(site.visit(link).await, front, "{link}");
+    }
+    assert_eq!(site.visit("/?s=x&m=202403").await.0, StatusCode::OK);
+
+    // A post at the period's own path takes the archive's place, so the link has nowhere to go.
+    set(
+        &site,
+        POST_TYPE,
+        packing,
+        "slug",
+        Value::String("2023".into()),
+    )
+    .await;
+    site.visit_until("/?m=2023", "not found", |s, _| s == StatusCode::NOT_FOUND)
+        .await;
+    until_answers(&site, "/?m=202311", (MOVED, Some("/2023/11"))).await;
+
+    save_settings(
+        &site,
+        &cookie,
+        serde_json::json!({ "reading.date_archives": false }),
+    )
+    .await;
+    site.visit_until("/?m=202403", "not found", |s, _| s == StatusCode::NOT_FOUND)
+        .await;
 }
 
 /// IDs can be counted through, so an image's answers only while something published uses it.

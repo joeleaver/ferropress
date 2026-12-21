@@ -292,14 +292,15 @@ taken by content or by a redirect the import did not make is not created
 
 ### ID links
 
-WordPress also answers links that name an item by its ID. On a site with a WordPress
-import, a request for `/` with one of these parameters gets a 301:
+WordPress also answers links that name an item by its ID, or a date archive by its digits. On
+a site with a WordPress import, a request for `/` with one of these parameters gets a 301:
 
 | Link | Goes to |
 |---|---|
 | `/?p=<id>`, `/?page_id=<id>`, `/?attachment_id=<id>` | the post's or page's URL, or the image's own (as its old attachment page does); as in WordPress, any of the three finds any of them |
 | `/?cat=<id>` | the category's archive |
 | `/?author=<id>` | the author's archive (*Authors* above), while it has one |
+| `/?m=<yyyy>`, `/?m=<yyyymm>`, `/?m=<yyyymmdd>` | the date archive, `/2016`, `/2016/01` or `/2016/01/04` (the release after 0.15.0) |
 
 The target is looked up in the import records when the link is asked for, so it is the
 item's URL as it is now, after any later slug change. No redirect rows are made.
@@ -313,6 +314,10 @@ item's URL as it is now, after any later slug change. No redirect rows are made.
 - **An ID that leads nowhere public** (never imported, or a draft, scheduled, private,
   trashed or deleted now) is the site's ordinary 404, the same for all of them, so it doesn't
   say which. WordPress answers 404 too.
+- **A date without an archive** is that 404 too: no post published then, no such date
+  (`?m=201613`), digits that are not a year, month or day (`?m=20161`), date archives switched
+  off, or a post or page whose own address is the archive's (`/2016`). Nothing is recorded for
+  dates, so sites imported before this existed need nothing.
 - **An image** is public here when a published post or page uses it, as its featured image or
   in its content. Any other is the same 404: one that only unpublished content uses, that
   published content only links to, that only a setting (the site logo), a widget or a form
@@ -323,11 +328,14 @@ item's URL as it is now, after any later slug change. No redirect rows are made.
   first, then the one imported first; an item that is not public leaves the link to the
   next.
 - **Other parameters** (`utm_source` and the like) are carried to the target; the ID
-  parameters and `post_type` are not. With several ID parameters, the first of `p`,
-  `page_id`, `attachment_id`, `cat`, `author` decides; one given twice counts by its last value.
+  parameters, `m` and `post_type` are not. With several of them, the first of `p`, `page_id`,
+  `attachment_id`, `m`, `cat`, `author` decides, WordPress's own order; one given twice counts
+  by its last value. WordPress would list only category 3's posts at `/?m=201601&cat=3`; here
+  it is the whole month.
 - A value that is not a whole number above 0 (`?p=abc`, `?cat=3,4`) names no ID: the
   parameter is ignored, and the front page is served as without it. A number too large to be
-  an ID is a 404.
+  an ID is a 404. `m` is read by its digits alone, as WordPress does (`?m=2016-01` is
+  January 2016); without any, or as `0`, it is ignored too.
 - The 301 and the 404 carry `Cache-Control: no-store`. `/` itself is served as before. A CDN
   in front must keep the query string in its cache key for `/`: one that ignores it answers
   `/?p=1` with the front page it has stored, without asking Ferropress.
@@ -337,8 +345,9 @@ item's URL as it is now, after any later slug change. No redirect rows are made.
 WordPress's search address works unchanged: `/?s=words` (and `/?s=words&paged=2` for the
 next page of results) is Ferropress's own results page, on every site, imported or not. So a
 search form an imported post or widget still holds, or a saved link to a search, keeps
-working. An ID link in the same query wins (`/?p=12&s=x` goes to the post). The results are
-never cached and ask search engines not to index them; see [Search](themes.md#search).
+working. An ID link in the same query wins (`/?p=12&s=x` goes to the post). A date does not
+(`/?s=x&m=201601` is a search, as in WordPress, though not narrowed to that month). The results
+are never cached and ask search engines not to index them; see [Search](themes.md#search).
 
 ## Applying an export
 
