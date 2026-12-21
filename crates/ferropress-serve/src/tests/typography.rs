@@ -89,6 +89,7 @@ async fn serve(
         authors: &AuthorDirectory::default(),
         menus: &crate::MenuSet::default(),
         index: &crate::ContentIndex::default(),
+        comment_counts: &crate::CommentCounts::default(),
         taxonomies: &crate::TaxonomySet::default(),
         widgets: &WidgetBoard::default(),
         features: crate::Features::default(),

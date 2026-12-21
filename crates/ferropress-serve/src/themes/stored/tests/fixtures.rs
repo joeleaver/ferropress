@@ -185,6 +185,7 @@ async fn gate_site(store: &Arc<dyn RhypeStore>) -> GateSite {
         ),
         authors: Arc::new(AuthorDirectory::default()),
         menus: Arc::new(MenuSet::default()),
+        comment_counts: Arc::default(),
         index: Arc::new(
             crate::load_content_index(store)
                 .await

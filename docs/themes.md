@@ -459,6 +459,7 @@ custom menu link (`nav.<location>[].href`) is sent as the author wrote it.
 | `newer.title` | string | single | Its title. Can be empty. |
 | `newer.url` | string | single | Its URL. |
 | `comments_open` | bool | single | The entry takes new comments. `false` once its author closed them, or while the site's comments are closed (Settings › Discussion); the comments island then lists the approved comments and says "Comments are closed" instead of showing its form. See [Closed comments](#closed-comments). |
+| `comment_count` | number | single | How many approved comments the entry has, replies included; pending, spam and trashed ones never count. Read when the page is served, so approving, unapproving, spamming or deleting a comment changes it at once, cached pages included. See [Comment counts](#comment-counts). |
 | `posts` | list | home | The posts on this page of the list. |
 | `posts[].title` | string | home | The post title. Can be empty (see below). |
 | `posts[].url` | string | home | The post's URL. |
@@ -474,6 +475,7 @@ custom menu link (`nav.<location>[].href`) is sent as the author wrote it.
 | `posts[].featured_image_width` | number or null | home | As `featured_image_width`. |
 | `posts[].featured_image_height` | number or null | home | As `featured_image_height`. |
 | `posts[].comments_open` | bool | home | As `comments_open`, for that row's entry: `false` once its author closed comments, or while the site's are closed. |
+| `posts[].comment_count` | number | home | As `comment_count`, for that row's post. |
 | `posts[].terms` | list | home | Its categories and tags. |
 | `posts[].terms[].name` | string | home | As `terms[].name`. |
 | `posts[].terms[].href` | string | home | As `terms[].href`. |
@@ -1075,6 +1077,28 @@ with a URL count; a draft, a scheduled post, a trashed one and a page never appe
 They are filled in on every request from what is published now, as the nav menus are, so
 publishing, unpublishing, trashing, redating, retitling or moving a post changes its
 neighbours' links at once, with no page rebuilt.
+
+## Comment counts
+
+`comment_count` on `single.html` (posts and pages) and `posts[].comment_count` on listing
+rows say how many approved comments the entry has, replies included, as WordPress's
+comment count does. Pending, spam and trashed comments never count. An imported site's
+counts are right from the start: the import brings each comment in with its WordPress
+status, and a running server counts each one as it arrives, while a server started after a
+command-line import counts them all as it starts.
+
+```jinja
+{% if comment_count %}
+  <a href="#fp-comments">{{ comment_count }} comment{{ "s" if comment_count != 1 }}</a>
+{% endif %}
+```
+
+The example theme prints it like that in the post's meta line, and on each listing row, where
+a row with none says "Leave a comment" while its comments are open.
+
+The count is read when a page is served, not baked into the cached page: a moderation decision
+changes it on the post's page and on every listing showing the post at once, and no page is
+rendered again for it, however busy the thread.
 
 ## Closed comments
 
