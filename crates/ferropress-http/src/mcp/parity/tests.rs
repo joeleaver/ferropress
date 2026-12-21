@@ -212,7 +212,9 @@ fn every_not_yet_names_its_unit_and_every_never_says_why() {
 }
 
 /// Each [`VISITOR_PARITY`] entry is a real public route: a request with sample words
-/// answers 200, through the router a visitor reaches. A new entry needs its sample here.
+/// answers 200 with the search answer's own `no-store` and `noindex` (the front page, which a
+/// lost `/?s=` route would fall through to, sends neither), through the router a visitor
+/// reaches. A new entry needs its sample here.
 #[tokio::test]
 async fn every_visitor_entry_is_really_served() {
     let dir = tempfile::tempdir().unwrap();
@@ -234,6 +236,29 @@ async fn every_visitor_entry_is_really_served() {
             .await
             .unwrap();
         assert_eq!(resp.status(), StatusCode::OK, "{entry:?}");
+        let header = |name: &str| {
+            resp.headers()
+                .get(name)
+                .and_then(|v| v.to_str().ok())
+                .map(str::to_owned)
+        };
+        if entry.path == "/?s=" {
+            assert_eq!(
+                header("cache-control").as_deref(),
+                Some("no-store"),
+                "{entry:?}"
+            );
+            assert_eq!(
+                header("x-robots-tag").as_deref(),
+                Some("noindex"),
+                "{entry:?}"
+            );
+        } else {
+            assert!(
+                header("content-type").is_some_and(|t| t.starts_with("application/json")),
+                "{entry:?}"
+            );
+        }
     }
 }
 

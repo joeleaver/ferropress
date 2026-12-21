@@ -70,7 +70,8 @@ maps are small enough to copy).
 
 ```
 search.query        the words as typed (trimmed, cut to 200 characters)
-search.total        how many entries match (at most 100 are listed)
+search.total        how many entries match
+search.listed       how many of them the pages list (at most 100)
 search.results[]    title, url, excerpt, dateline, kind ("post" or "page")
 search.pager        page, total_pages, newer, older; absent on a single page
 ```
