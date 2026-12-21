@@ -4,7 +4,7 @@ use super::*;
 use crate::content::version::{Summary, TEXT_COLOR_LOST, earlier_codes};
 
 /// A theme that declares these colours.
-struct Palette(&'static [&'static str]);
+pub(super) struct Palette(&'static [&'static str]);
 
 impl Styles for Palette {
     fn declares(&self, _: &str, _: &str) -> bool {
@@ -15,14 +15,14 @@ impl Styles for Palette {
     }
 }
 
-const THEME: Palette = Palette(&["accent", "vividred", "white"]);
+pub(super) const THEME: Palette = Palette(&["accent", "vividred", "white"]);
 
-fn convert(body: &str) -> Converted {
+pub(super) fn convert(body: &str) -> Converted {
     Fixture::new().convert_styled(body, 1, &THEME)
 }
 
 /// Each run's text and colour, of every block with runs, in order.
-fn colored(blocks: &[Block]) -> Vec<(String, Option<String>)> {
+pub(super) fn colored(blocks: &[Block]) -> Vec<(String, Option<String>)> {
     let mut out = Vec::new();
     for b in blocks {
         match &b.kind {
@@ -41,12 +41,12 @@ fn colored(blocks: &[Block]) -> Vec<(String, Option<String>)> {
     out
 }
 
-fn pair(text: &str, color: Option<&str>) -> (String, Option<String>) {
+pub(super) fn pair(text: &str, color: Option<&str>) -> (String, Option<String>) {
     (text.to_owned(), color.map(str::to_owned))
 }
 
 /// The body's note about colours and fonts its text loses, if any.
-fn lost_note(c: &Converted) -> Option<&str> {
+pub(super) fn lost_note(c: &Converted) -> Option<&str> {
     c.issues
         .iter()
         .find(|i| i.code == "style_dropped" && i.message.starts_with("colours and fonts"))

@@ -383,3 +383,32 @@ async fn a_results_page_waits_its_turn_to_read_the_store_and_is_refused_when_non
     drop(held);
     results_are(&site, "compost", &["/compost-basics"]).await;
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_match_in_a_pictures_words_shows_the_entrys_ordinary_excerpt() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let site = boot_live(tmp.path()).await;
+    let cookie = site.admin_session("editor").await;
+    let mut post = post_body("Digging", "digging", "published", "We dug a trench.");
+    let picture = json!({"uid": "i", "children": [], "kind": {"type": "image", "media": "",
+        "alt": "a wheelbarrow", "caption": [{"text": "By the greenhouse"}]}});
+    let blocks = post["block_tree"]["blocks"].as_array_mut().expect("blocks");
+    blocks.insert(0, picture);
+    create(&site, &cookie, post).await;
+    let token = token_for(&site.store, "agent", "editor").await;
+
+    for word in ["wheelbarrow", "greenhouse"] {
+        let html = results_are(&site, word, &["/digging"]).await;
+        assert!(html.contains("We dug a trench."), "{html}");
+        assert!(!html.contains("By the greenhouse"), "{html}");
+        let (_, _, body) = fetch(&site, &format!("/api/search?q={word}")).await;
+        let body: serde_json::Value = serde_json::from_str(&body).expect("JSON");
+        assert_eq!(body[0]["excerpt"], "We dug a trench.", "{body}");
+        let args = json!({"query": word});
+        let found = ok(&site.state, &token, "search_content", args).await;
+        assert_eq!(
+            found["results"][0]["excerpt"], "We dug a trench.",
+            "{found}"
+        );
+    }
+}

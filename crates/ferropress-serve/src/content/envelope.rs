@@ -20,7 +20,10 @@ use super::*;
 ///   frame there too).
 /// * 6 (0.14.0): a read-more break is its anchor
 ///   (`<span id="more" class="fp-more">`), and a listing row bakes its lead.
-pub(crate) const BODY_FORMAT: u32 = 6;
+/// * 7 (the release after 0.15.0): the body is unchanged, but the summary baked beside it
+///   ([`CachedPage::summary`], [`CachedHomePost::summary_head`]) leaves out pictures' alt
+///   texts and captions.
+pub(crate) const BODY_FORMAT: u32 = 7;
 
 /// Deserialize a `body_format`, refusing any value but [`BODY_FORMAT`].
 pub(crate) fn current_body_format<'de, D: serde::Deserializer<'de>>(d: D) -> Result<u32, D::Error> {
@@ -181,7 +184,7 @@ pub(crate) struct CachedHomePost {
     /// The author's own excerpt, as written (may be empty). Shown whole when it has text
     /// ([`listing_excerpt`]).
     pub own_excerpt: String,
-    /// The head of the body's plain text ([`summary_head`]), which the compose step cuts to
+    /// The head of the body's prose ([`summary_head`]), which the compose step cuts to
     /// the active theme's `[listing] excerpt_chars` when the author wrote no excerpt. Baked
     /// uncut because a listing envelope is theme-agnostic: a theme switch serves it as is.
     /// These two fields replaced a baked `excerpt` cut at a fixed length; an envelope from

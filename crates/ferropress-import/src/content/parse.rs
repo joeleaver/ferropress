@@ -48,10 +48,10 @@ impl Converter<'_, '_> {
                 let outer = std::mem::replace(&mut self.colors, colors);
                 let out = read(self, &doc);
                 let colors = std::mem::replace(&mut self.colors, outer);
-                let mut kept = self.in_runs_since(from);
-                kept.retain(|n| colors.has(*n));
+                let in_runs = self.in_runs_since(from);
+                self.link_color_moved |= colors.moved(&in_runs);
                 self.settle(&doc, from);
-                self.text_looks(&doc, &kept);
+                self.text_looks(&doc, &colors, &in_runs);
                 Ok(out)
             }
             Parsed::Text(text) => Err(text),

@@ -103,17 +103,10 @@ impl Converter<'_, '_> {
             )),
             "core/spacer" => out.extend(self.spacer_block(b)),
             "core/buttons" => self.buttons_block(b, out),
-            "core/columns" => {
-                self.container_text_look(b);
-                self.columns_block(b, out);
-            }
-            "core/media-text" => {
-                self.container_text_look(b);
-                self.media_text_block(b, out);
-            }
+            "core/columns" => self.under_container(b, |conv| conv.columns_block(b, out)),
+            "core/media-text" => self.under_container(b, |conv| conv.media_text_block(b, out)),
             "core/group" | "core/row" if is_row(b) => {
-                self.container_text_look(b);
-                self.row_block(b, out);
+                self.under_container(b, |conv| conv.row_block(b, out));
             }
             "core/group" if self.styled_group(b, out) => {}
             "core/block" => {
@@ -168,23 +161,25 @@ impl Converter<'_, '_> {
         self.html_into_looking(&html, look, out);
     }
 
-    /// The HTML `b` saved, exactly as it saved it, to convert the block from: the sizes of
-    /// the blocks inside it that the HTML doesn't have are reported.
+    /// The HTML `b` saved, to convert the block from, with the *Link* colours it doesn't have
+    /// ([`GBlock::html_with_link_colors`]): the sizes of the blocks inside it that the HTML
+    /// doesn't have are reported.
     pub(super) fn html_of(&mut self, b: &GBlock) -> String {
         self.sizes_inside(b);
-        b.html()
+        b.html_with_link_colors()
     }
 
     /// A container's pieces in order: its own HTML (a cover's background image) and its
-    /// inner blocks. Its own text colour and font are lost ([`Self::container_text_look`]).
+    /// inner blocks. Its own colours and font are lost ([`Self::under_container`]).
     pub(super) fn walk_pieces(&mut self, b: &GBlock, out: &mut Vec<Block>) {
-        self.container_text_look(b);
-        for piece in &b.inner {
-            match piece {
-                Inner::Block(inner) => self.map_block(inner, out),
-                Inner::Html(_) => self.walk_html(piece, out),
+        self.under_container(b, |conv| {
+            for piece in &b.inner {
+                match piece {
+                    Inner::Block(inner) => conv.map_block(inner, out),
+                    Inner::Html(_) => conv.walk_html(piece, out),
+                }
             }
-        }
+        });
     }
 
     /// A container's own HTML between its inner blocks.
@@ -455,33 +450,22 @@ impl Converter<'_, '_> {
         }
     }
 
-    /// `core/footnotes`: the post's `footnotes` meta, as a numbered list.
+    /// `core/footnotes`: the post's `footnotes` meta, as a numbered list. Its links keep the
+    /// block's *Link* colour; its text colour and font are lost.
     fn footnotes(&mut self, b: &GBlock, out: &mut Vec<Block>) {
         let notes: Vec<Value> = self
             .ctx
             .footnotes
             .and_then(|json| serde_json::from_str(json).ok())
             .unwrap_or_default();
-        let mut items = Vec::new();
-        for note in &notes {
-            let content = note
-                .get("content")
-                .and_then(Value::as_str)
-                .unwrap_or_default();
-            let mut f = self.block_flow(b);
-            let item = self.read_html(content, |conv, doc| {
-                let logged = conv.logged();
-                conv.inline_children(*doc.root_element(), &Style::default(), &mut f);
-                // Only the words after the last block among them are the note.
-                conv.discarded_since(logged);
-                let text = f.take_text();
-                (!text.is_empty()).then(|| conv.paragraph(text))
-            });
-            match item {
-                Ok(item) => items.extend(item),
-                Err(text) => items.extend(text),
+        let items = self.under_own_link_color(b, |conv| {
+            let mut items = Vec::new();
+            for note in &notes {
+                let content = note.get("content").and_then(Value::as_str);
+                items.extend(conv.footnote(b, content.unwrap_or_default()));
             }
-        }
+            items
+        });
         if items.is_empty() {
             if self
                 .ctx
@@ -496,12 +480,31 @@ impl Converter<'_, '_> {
             }
             return;
         }
+        self.container_text_look(b);
         self.issue(Issue::new(
             Level::Note,
             "footnotes_as_list",
             "footnotes became a numbered list at the end of the post",
         ));
         out.push(block_with(BlockKind::List { ordered: true }, items));
+    }
+
+    /// One note of the footnotes block `b`.
+    fn footnote(&mut self, b: &GBlock, content: &str) -> Vec<Block> {
+        let mut f = self.block_flow(b);
+        self.read_html(content, |conv, doc| {
+            let logged = conv.logged();
+            conv.inline_children(*doc.root_element(), &Style::default(), &mut f);
+            // Only the words after the last block among them are the note.
+            conv.discarded_since(logged);
+            let text = f.take_text();
+            if text.is_empty() {
+                Vec::new()
+            } else {
+                vec![conv.paragraph(text)]
+            }
+        })
+        .unwrap_or_else(|text| text)
     }
 }
 

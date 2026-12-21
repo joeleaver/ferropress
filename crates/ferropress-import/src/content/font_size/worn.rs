@@ -522,7 +522,8 @@ impl Converter<'_, '_> {
             self.settle(&doc, self.sizes.log.len());
             self.sizes.scope = outer;
             // Kept as plain text: no colour is kept.
-            self.text_looks(&doc, &HashSet::new());
+            let colors = self.text_colors(&doc);
+            self.text_looks(&doc, &colors, &HashSet::new());
         }
         plain_text(html)
     }

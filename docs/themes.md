@@ -102,12 +102,14 @@ max = 10
 
 A listing row's `post.excerpt` is the excerpt the author wrote, shown whole. When the author
 wrote none, it is derived from the post's body: its plain text, cut at a word boundary to at
-most `excerpt_chars` characters, with `…` when anything was cut. `excerpt_chars` defaults to
+most `excerpt_chars` characters, with `…` when anything was cut. Pictures' alt texts and
+captions are left out of it (since the release after 0.15.0); a body with no other words shows
+its first caption, else its first alt text. `excerpt_chars` defaults to
 155 and may be any whole number from 20 to 1000 (WordPress sites commonly showed about 270).
 It applies to every listing: the home page, the posts page, term archives, date archives and
 author archives, and to [search results](#search). It does not
 change an excerpt the author wrote, nor the page's meta description (the author's excerpt, or
-else one derived from the body at 155 characters).
+else one derived from the body the same way, at 155 characters).
 
 A value outside that range, a value that is not a whole number, or any other key under
 `[listing]` stops the theme from loading, with an error naming it, the same as any other
@@ -708,7 +710,7 @@ custom menu link (`nav.<location>[].href`) is sent as the author wrote it.
 | `search.results` | list | search | This page's results, best first. Empty when nothing matches (or there are no words). |
 | `search.results[].title` | string | search | The entry's title. Can be empty. |
 | `search.results[].url` | string | search | Its URL. |
-| `search.results[].excerpt` | string | search | Its author's excerpt, else the start of its text cut to the theme's `[listing] excerpt_chars`, as `posts[].excerpt`; can be empty. Plain text. |
+| `search.results[].excerpt` | string | search | Its author's excerpt, else the start of its text cut to the theme's `[listing] excerpt_chars`, as `posts[].excerpt`, even when the words found are in a picture's alt text or caption; can be empty. Plain text. |
 | `search.results[].dateline` | string or null | search | Its formatted publish date; null when it has none. |
 | `search.results[].kind` | string | search | `post` or `page`. |
 | `search.results[].author` | string or null | search | As `posts[].author`, for a post or a page. |

@@ -18,6 +18,7 @@ mod font_size_inside;
 mod forms;
 mod layout;
 mod lightbox;
+mod link_color;
 mod links;
 mod media_text;
 mod more;

@@ -3,6 +3,9 @@
 //! page, and the excerpt line of a listing row (WordPress's auto-excerpt, in characters rather
 //! than words).
 //!
+//! It is made of the body's prose: a picture's alt text and caption find an entry in search,
+//! but read as noise in the middle of its sentences ([`BlockTree::summary_text`]).
+//!
 //! Derived at BUILD time from the block tree (the one source the body itself renders from) and
 //! baked into the envelope, so a cache hit never re-parses anything, and the summary changes
 //! exactly when the body does — a content edit, which already regenerates the envelope.
@@ -11,7 +14,7 @@
 //! [`SUMMARY_MAX_CHARS`]. A listing row's excerpt is cut at the active theme's
 //! `[listing] excerpt_chars` ([`EXCERPT_CHARS_DEFAULT`] when it declares none), which is not
 //! known when the row is baked: a listing envelope is theme-agnostic, so a theme switch must not
-//! need it rebuilt. So a row bakes the head of its plain text, [`summary_head`] (at most
+//! need it rebuilt. So a row bakes the head of its text, [`summary_head`] (at most
 //! [`EXCERPT_CHARS_MAX`] + 1 characters), and the compose step cuts that head to the theme's
 //! length ([`listing_excerpt`]), which gives exactly what cutting the whole text would.
 
@@ -64,22 +67,16 @@ pub(crate) fn derive_summary(text: &str, max_chars: usize) -> String {
     cut_collapsed(&collapse(text), max_chars)
 }
 
-/// The auto-summary of a block tree's plain text (the meta description's).
+/// The auto-summary of a block tree (the meta description's).
 pub(crate) fn tree_summary(tree: &BlockTree) -> String {
-    derive_summary(&tree.plaintext(), SUMMARY_MAX_CHARS)
+    derive_summary(&tree.summary_text(), SUMMARY_MAX_CHARS)
 }
 
-/// What a listing row bakes for its derived excerpt: the block tree's plain text, whitespace
-/// collapsed, cut (anywhere, not at a word) to at most [`EXCERPT_CHARS_MAX`] + 1 characters.
-/// [`listing_excerpt`] cuts it to the theme's length at compose time.
+/// What a listing row bakes for its derived excerpt: the block tree's
+/// [`summary_text`](BlockTree::summary_text), whitespace collapsed, cut (anywhere, not at a
+/// word) to at most [`EXCERPT_CHARS_MAX`] + 1 characters. [`listing_excerpt`] cuts it to the theme's length at compose time.
 pub(crate) fn summary_head(tree: &BlockTree) -> String {
-    plaintext_head(&tree.plaintext())
-}
-
-/// [`summary_head`] of an entry's stored plain text (its `plaintext` field), for the keyword
-/// index, which reads entries off change snapshots and never parses a block tree.
-pub(crate) fn plaintext_head(text: &str) -> String {
-    let collapsed = collapse(text);
+    let collapsed = collapse(&tree.summary_text());
     match collapsed.char_indices().nth(EXCERPT_CHARS_MAX + 1) {
         Some((end, _)) => collapsed[..end].to_owned(),
         None => collapsed,

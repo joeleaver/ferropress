@@ -28,6 +28,7 @@ mod form_validate;
 mod more;
 mod size;
 mod style;
+mod text;
 mod validate;
 
 pub use color::{COLOR_NAME_MAX, TextColor, is_color_name, is_hex_color, is_text_color};
@@ -131,7 +132,16 @@ impl BlockTree {
 
     /// Parse + validate the persisted `Value::Json` form.
     pub fn from_json_value(value: serde_json::Value) -> crate::error::Result<Self> {
-        let tree: BlockTree = serde_json::from_value(value)?;
+        Self::current(serde_json::from_value(value)?)
+    }
+
+    /// [`Self::from_json_value`] of a value the caller keeps, without a copy of it.
+    pub fn from_json_ref(value: &serde_json::Value) -> crate::error::Result<Self> {
+        Self::current(<BlockTree as serde::Deserialize>::deserialize(value)?)
+    }
+
+    /// `tree`, as stored, at the schema version this build reads.
+    fn current(tree: BlockTree) -> crate::error::Result<Self> {
         // TODO: if tree.schema_version > BLOCK_SCHEMA_VERSION -> Validation error;
         // if older, route through a registered block-tree migration.
         Ok(tree)
@@ -140,23 +150,6 @@ impl BlockTree {
     /// Serialize to a `serde_json::Value` for storage in a `Value::Json` field.
     pub fn to_json_value(&self) -> crate::error::Result<serde_json::Value> {
         Ok(serde_json::to_value(self)?)
-    }
-
-    /// Flatten the tree to its plain reading text — the projection the persisted
-    /// `plaintext` field carries for `@vectorize` semantic search. Every editor
-    /// save re-derives this so the search index tracks the edited body. Prose runs
-    /// (paragraph / heading / quote / list items), code, and an image's alt text and
-    /// caption, and a button's label contribute; structural-only kinds (`List` and `Gallery` wrappers,
-    /// `Separator`, `More`, `Embed`, `Custom`) do not (their prose, if any, rides on child
-    /// blocks). Blocks are separated by newlines; a line break inside a block (a
-    /// `\n` in a run, see [`InlineRun`]) stays a newline, which reads as the same
-    /// whitespace.
-    pub fn plaintext(&self) -> String {
-        let mut out = String::new();
-        for block in &self.blocks {
-            block.push_plaintext(&mut out);
-        }
-        out.trim().to_owned()
     }
 
     /// The set of plugin ids referenced by [`Custom`](BlockKind::Custom) blocks
@@ -203,62 +196,8 @@ impl BlockTree {
 }
 
 impl Block {
-    /// Append this block's reading text (then recurse into children) to `out`.
-    fn push_plaintext(&self, out: &mut String) {
-        match &self.kind {
-            BlockKind::Paragraph { runs, .. }
-            | BlockKind::Heading { runs, .. }
-            | BlockKind::Quote { runs } => {
-                for run in runs {
-                    out.push_str(&run.text);
-                }
-                out.push('\n');
-            }
-            BlockKind::Code { source, .. } => {
-                out.push_str(source);
-                out.push('\n');
-            }
-            BlockKind::Button { label, .. } => {
-                out.push_str(label);
-                out.push('\n');
-            }
-            BlockKind::Image { alt, caption, .. } => {
-                if !alt.is_empty() {
-                    out.push_str(alt);
-                    out.push('\n');
-                }
-                if !caption.is_empty() {
-                    for run in caption {
-                        out.push_str(&run.text);
-                    }
-                    out.push('\n');
-                }
-            }
-            // `List` / `Gallery` / `Layout` / `Cell` hold their content as children;
-            // `Separator` is a rule, `More` a break, and `Spacer` empty space;
-            // `Embed`/`Custom` carry no prose to index (a URL / opaque plugin payload).
-            BlockKind::List { .. }
-            | BlockKind::Gallery { .. }
-            | BlockKind::Layout { .. }
-            | BlockKind::Cell { .. }
-            | BlockKind::Spacer { .. }
-            | BlockKind::Separator {}
-            | BlockKind::More { .. }
-            | BlockKind::Embed { .. }
-            | BlockKind::Custom { .. } => {}
-            // A form's inputs are not reading text (a field's label is the form's, not
-            // the page's), and an embed only names a form.
-            BlockKind::FormField { .. }
-            | BlockKind::FormSubmit { .. }
-            | BlockKind::FormEmbed { .. } => {}
-        }
-        for child in &self.children {
-            child.push_plaintext(out);
-        }
-    }
-
     /// Collect this block's plugin id (when it is a [`Custom`](BlockKind::Custom)
-    /// block) then recurse into EVERY child, mirroring [`Block::push_plaintext`]'s
+    /// block) then recurse into EVERY child, mirroring [`BlockTree::plaintext`]'s
     /// traversal shape: the `for child in &self.children` recursion runs
     /// unconditionally AFTER inspecting `kind`. That is load-bearing — a `Custom`
     /// block can nest arbitrary blocks (including another plugin's `Custom` block)

@@ -241,7 +241,7 @@ pub(super) async fn build_galley(
 /// Project published posts + their batched [`RowLinks`] into [`CachedHomePost`] rows — the ONE
 /// row-shaping rule [`build_galley`] and [`build_archive`] share, so a home row and an archive
 /// row can never independently drift on which fields they carry. A row bakes the author's
-/// excerpt and the head of its body's plain text ([`summary_head`]), from which the compose
+/// excerpt and the head of its body's prose ([`summary_head`]), from which the compose
 /// step derives the excerpt at the theme's length; its `body` is the published render with its
 /// media rewritten as [`render_body_responsive`] does for the permalink (the rows' images
 /// looked up together), baked with `bake`; the title and excerpts stay as stored, for

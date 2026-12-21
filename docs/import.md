@@ -226,9 +226,12 @@ one counts as having reported `lightbox_lost`. Converter 18 (also 0.15.0) keeps
 [enlarge on click](#enlarge-on-click) on images and galleries, which converter 17 and older
 dropped without a word (17 linked a Lightbox Block gallery's pictures to their files instead):
 an entry they made whose body now holds a picture or gallery that enlarges counts as having
-reported `enlarge_dropped`. For a
-version-0
-record, which kept no codes, what it reported is worked out from what each version
+reported `enlarge_dropped`. Converter 19 (the release after 0.15.0) gives a link's words
+their own [colour](#text-colour), or none, where converters 15 to 18 put the colour of the text
+around the link on them and dropped a block's *Link* colour, and reads `unset`, and `revert`
+on anything but a link, as the colour around the element, where those took them for none: an entry they made in which some
+words come out in another colour now counts as having reported `link_color_forced`.
+For a version-0 record, which kept no codes, what it reported is worked out from what each version
 changed: a body that now holds a layout or a spacer was flattened
 (`layout_flattened`), unless its stored body already holds one (it was imported by
 0.9.0, whose conversion this is). It is converted again only when it is as the
@@ -1064,7 +1067,30 @@ holds ([Text colours](themes.md#text-colours)):
   colour of the same name, so the words look as they did whatever theme is active.
 
 What the words are drawn in is the nearest colour around them, as in a browser: a paragraph's
-or heading's own colour is on all its words, unless some set their own. These are reported
+or heading's own colour is on all its words, unless some set their own, or are a link's.
+
+**A link's words** (converter 19, the release after 0.15.0) keep a colour set on the `<a>` or
+inside it, or else their block's *Link* colour, and never one merely around the link. A theme
+gives links a colour of their own, which beats one from around them, so in
+`<span style="color:#555">see <a href="/x">this</a></span>` the old site drew "see" in `#555`
+and "this" as a link, and so does the import. Nothing is reported: the link never showed that
+colour.
+
+- **A block's *Link* colour** (the block editor's `style.elements.link.color.text`) is on every
+  link in the block that has no colour of its own, except one that is a button
+  (`wp-element-button`, `wp-block-button__link`). Of two blocks, one in the other, the inner
+  one's counts, whatever it is. The editor sets it along with the text colour while the two are
+  the same, so a paragraph given a text colour in the sidebar often has its links in that colour
+  too, and they stay so. A footnotes block's is on the links in the notes. Its hover colour is
+  not read: the theme draws a link's hover.
+- **`inherit`, `currentcolor` and `unset`**, on the `<a>` or as the *Link* colour, ask for the
+  colour around the link, so the link keeps that one. `initial` and `revert` are the browser's
+  own colour, not the theme's, and are reported, unless the link becomes plain words.
+- **A link that becomes plain words** (an unsafe or empty address, a link around a heading)
+  leaves them the colour they were drawn in. If that was the theme's link colour, they take the
+  colour around the link.
+
+These are reported
 with the other colours and fonts (`style_dropped`), not kept:
 
 - **A colour on a real background.** The two were chosen together, and the theme draws no
@@ -1073,12 +1099,13 @@ with the other colours and fonts (`style_dropped`), not kept:
   `background-color` or `background`, a `has-<slug>-background-color` or `has-background`
   class, a `<mark>`, which browsers highlight). A transparent background (`transparent`,
   `rgba(…, 0)`, as the block editor writes on every inline colour) is none.
-- **A group's, column's or cover's text colour.** It is not passed down to the blocks in
-  it.
+- **A group's, column's or cover's text colour**, or its *Link* colour when it is another
+  one and a link in it was drawn in it. Neither is passed down to the blocks in it. Nor is a
+  footnotes block's text colour to its notes.
 - **Words that became something without colours**: code, a button's label, text kept plain
   (a shortcode's caption).
 - **A colour that is no colour**: an unknown palette slug, a `var(--…)` of the old theme,
-  `inherit`, a value CSS would ignore.
+  a value CSS would ignore.
 
 A re-run converts an entry again when converter 14 or older made it and its body now keeps a
 colour ([Re-running after an upgrade](#re-running-after-an-upgrade)), under the usual rules:
@@ -1289,6 +1316,7 @@ could not be imported).
 | `style_lost` | Note | never reported by this converter: what converter 6 and older did with a look the active theme now has a style for (dropped it), named so a re-run converts those entries again ([Re-running after an upgrade](#re-running-after-an-upgrade)) |
 | `font_size_dropped` | Note | a font size the active theme doesn't declare, a custom one (`22px`), or one on text that did not become a paragraph or heading of that size ([Font sizes](#font-sizes)) → dropped, the text kept at the theme's size; reported once per body for each size and reason |
 | `text_color_lost` | Note | never reported by this converter: what converter 14 and older did with the colour of words this one keeps (dropped it), named so a re-run converts those entries again ([Re-running after an upgrade](#re-running-after-an-upgrade)) |
+| `link_color_forced` | Note | never reported by this converter: what converters 15 to 18 did with a link inside coloured text (put the text's colour on it) or in a block with a *Link* colour (dropped it), or with a colour of `unset` or `revert` (took it for none), named so a re-run converts those entries again ([Re-running after an upgrade](#re-running-after-an-upgrade)) |
 | `font_size_lost` | Note | never reported by this converter: what converter 10 and older did with a font size the active theme declares (dropped it), named so a re-run converts those entries again ([Re-running after an upgrade](#re-running-after-an-upgrade)) |
 | `button_flattened` | Note | never reported by this converter: what converter 4 and older did with a button (its link in a paragraph), named so a re-run converts those entries again ([Re-running after an upgrade](#re-running-after-an-upgrade)) |
 | `text_align_dropped` | Note | never reported by this converter: what converter 5 and older did with a paragraph's or heading's alignment (dropped it), named so a re-run converts those entries again ([Re-running after an upgrade](#re-running-after-an-upgrade)) |

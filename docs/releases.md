@@ -459,6 +459,16 @@ so this upgrade, like every one, can't be rolled back.
   posts page's item on posts, archives, search results and the 404 page, as WordPress's
   `current_page_parent` is; `aria_current` means what it did. The example theme uses it
   ([`docs/themes.md`](themes.md#the-posts-pages-menu-item), *The posts page's menu item*).
+- **Excerpts leave out pictures' words.** A derived excerpt (listings, search results, the page's
+  description) no longer runs alt texts and captions into the sentences around them. Search still
+  finds an entry by them ([Listing excerpts](themes.md#listing-excerpts)).
+- **Re-running an import fixes links in coloured text.** A link inside coloured text took the
+  text's colour; it now shows in the theme's link colour, as in WordPress,
+  unless the link or its block (the editor's *Link* colour) sets one. The converter version
+  is now 19, so a re-run converts those entries again and leaves alone the ones edited since
+  ([`docs/import.md`](import.md), *Text colour*).
+- **Pages render again.** Pages and listings cached before the upgrade are rendered once more on
+  their next request or regeneration.
 
 ## Pointing the server at the archive's directories
 
