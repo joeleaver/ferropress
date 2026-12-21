@@ -88,7 +88,7 @@ pub(super) fn validate_title(raw: &str) -> Result<String, AdminError> {
 ///
 /// Custom HTML's `html` is sanitized as a KIND-SPECIFIC post-coerce step OUTSIDE
 /// the form machinery (no `ControlKind` sanitizes HTML — `TextArea` accepts any
-/// string verbatim). For an EMPTY-schema kind (`pages`/`search`/`meta`) this
+/// string verbatim). For an EMPTY-schema kind (`pages`/`meta`) this
 /// naturally returns an empty map regardless of what was submitted — `fields()`
 /// and `defaults()` are both empty, so there is nothing to coerce or reject.
 pub(super) fn build_config(

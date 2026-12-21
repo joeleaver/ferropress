@@ -360,16 +360,16 @@ mod tests {
     fn the_composite_response_reads_into_the_screen_types() {
         let wire = json!({
             "areas": [{"key": "sidebar", "label": "Sidebar", "declared": true, "system": false}],
-            "widgets": [{"id": 1, "area": "sidebar", "widget_order": 0, "kind": "search",
+            "widgets": [{"id": 1, "area": "sidebar", "widget_order": 0, "kind": "meta",
                          "title": "", "config": {}, "rev": 2}],
-            "kinds": [{"id": "search", "label": "Search", "description": "A search box.",
+            "kinds": [{"id": "meta", "label": "Meta", "description": "Feed links.",
                        "schema": {"sections": []}}],
             "refs": {}
         });
         let c: api::WidgetsComposite = serde_json::from_value(wire).unwrap();
         assert_eq!(c.areas[0].key, "sidebar");
         assert_eq!(c.widgets[0].rev, 2);
-        assert_eq!(c.kinds[0].label, "Search");
+        assert_eq!(c.kinds[0].label, "Meta");
     }
 
     #[test]
