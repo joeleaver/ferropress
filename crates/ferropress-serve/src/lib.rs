@@ -90,7 +90,8 @@ pub use content::{
 };
 pub use content_index::{ContentEntry, ContentIndex, ContentIndexHandle, load_content_index};
 pub use feed::{
-    FeedFormat, FeedRoute, feed_route, serve_comments_feed, serve_feed, serve_term_feed,
+    FeedFormat, FeedRoute, entry_feed_path, feed_route, serve_comments_feed,
+    serve_entry_comments_feed, serve_feed, serve_term_feed,
 };
 pub use health::RegenHealth;
 pub use hierarchy::{BackfillReport, backfill_page_paths, join_page_path};
@@ -142,6 +143,12 @@ const FORMS_CLOSED_CACHE_PREFIX: &str = "prerender-forms-closed";
 /// `{prefix}/{term_path}/page/{n}.html` — a term slugged `page` is unrepresentable
 /// (reserved at create), so the two shapes can never collide.
 pub(crate) const TERM_ARCHIVE_CACHE_PREFIX: &str = "prerender/listing/term";
+
+/// The LISTING subtree every post's and page's own comments feed (`<permalink>/feed`) is
+/// cached under, one envelope per entry keyed by its type and id
+/// ([`feed::entry_comments_feed_cache_key`]): `{prefix}/post-{id}.json`, `{prefix}/page-{id}.json`.
+/// Evicted one entry at a time on a comment change, and whole on `reading.feed_items`.
+pub(crate) const ENTRY_COMMENTS_FEED_CACHE_PREFIX: &str = "prerender/listing/entry-comments";
 
 /// Map a request path to its deterministic, traversal-safe prerender-cache key.
 ///

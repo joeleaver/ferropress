@@ -166,6 +166,44 @@ impl RedirectMap {
         })
     }
 
+    /// The comments feed of a post or page that moved: `{base}/feed` or `{base}/feed/atom`,
+    /// when the table redirects `{base}` (a chain followed as in [`lookup`](Self::lookup)) to
+    /// a local path with no `?query`/`#fragment`. Answers that destination DECODED (as posts
+    /// and pages store their paths), for the caller to check it is a live post or page, and
+    /// `{that path}/feed` (or `…/feed/atom`) with the chain's status. An imported post's old
+    /// permalink (`/2023/11/06/hello-world`) records one redirect, not one per feed, as
+    /// WordPress's old-slug redirect also carries the feed along. The read path asks this only
+    /// once the request has found nothing else, so it never hides anything at the path itself.
+    pub fn lookup_moved_feed(&self, path: &str) -> Option<(String, RedirectTarget)> {
+        let key = lookup_key(path)?;
+        let (base, feed) = match key.strip_suffix("/feed/atom") {
+            Some(base) => (base, "/feed/atom"),
+            None => (key.strip_suffix("/feed")?, "/feed"),
+        };
+        if base.is_empty() {
+            return None;
+        }
+        let (to, status) = self.follow(base)?;
+        let Destination::Local {
+            path: entry,
+            suffix,
+        } = to
+        else {
+            return None;
+        };
+        if !suffix.is_empty() {
+            return None;
+        }
+        let decoded = ferropress_core::decode_request_path(entry)?;
+        Some((
+            decoded,
+            RedirectTarget {
+                to: format!("{}{feed}", to.location().trim_end_matches('/')),
+                status,
+            },
+        ))
+    }
+
     /// Follow the redirect at `start` (a key in the escaped form) to its FINAL destination —
     /// bounded by [`MAX_REDIRECT_HOPS`] with a visited-set, so a stray chain or cycle can never
     /// loop — with the status the hops promise together. `None` when `start` is no source.
@@ -275,6 +313,11 @@ impl RedirectHandle {
         archive_owns: impl Fn(&str) -> bool,
     ) -> Option<RedirectTarget> {
         self.current().lookup_archive_page(path, archive_owns)
+    }
+
+    /// [`RedirectMap::lookup_moved_feed`] on the current table.
+    pub fn lookup_moved_feed(&self, path: &str) -> Option<(String, RedirectTarget)> {
+        self.current().lookup_moved_feed(path)
     }
 }
 

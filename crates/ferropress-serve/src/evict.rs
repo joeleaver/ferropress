@@ -112,6 +112,45 @@ impl ServeEngine {
             .await
     }
 
+    /// Evict `entry`'s own comments feed at commit `commit`.
+    pub(super) async fn evict_entry_comments_feed(
+        &self,
+        entry: crate::comment_counts::Entry,
+        commit: u64,
+    ) -> CoreResult<()> {
+        self.cache
+            .evict(&feed::entry_comments_feed_cache_key(entry), commit)
+            .await
+    }
+
+    /// Evict every post's and page's own comments feed at commit `commit`.
+    pub(super) async fn evict_entry_comments_feeds(&self, commit: u64) -> CoreResult<()> {
+        let prefix = BlobKey(crate::ENTRY_COMMENTS_FEED_CACHE_PREFIX.to_owned());
+        self.cache.evict_prefix(&prefix, commit).await
+    }
+
+    /// Evict the comments feed of the entry a `Comment` change is on, keeping the comment
+    /// counts current on the way. The counts handle remembers every comment's entry, a deleted
+    /// one's too; a delete it does not know is of a comment no entry's feed lists (on nothing,
+    /// or cascaded from an entry whose delete already evicted its feed). Without the handle
+    /// (tests), a create or update reads the entry from the store, and a delete, whose links
+    /// are gone, evicts every entry's feed.
+    pub(super) async fn apply_comment_to_entry_feed(&self, change: &Change) -> CoreResult<()> {
+        let entry = match (&self.comment_counts, change.kind) {
+            (Some(counts), _) => counts.apply_comment_change(&self.store, change).await?,
+            (None, ChangeKind::Delete) => {
+                return self.evict_entry_comments_feeds(change.version).await;
+            }
+            (None, ChangeKind::Create | ChangeKind::Update) => {
+                crate::comment_counts::read_entry(&self.store, change.object_id).await?
+            }
+        };
+        match entry {
+            Some(entry) => self.evict_entry_comments_feed(entry, change.version).await,
+            None => Ok(()),
+        }
+    }
+
     /// Evict the sitemap prerender cache entry (`prerender/listing/sitemap.json`) at commit
     /// `commit` — a tombstone no older build can replace. Called for every `Post`, `Page`,
     /// `Taxonomy` and `Term` change: any of them can add, drop, move or re-date a sitemap URL
