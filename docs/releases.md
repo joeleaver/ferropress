@@ -444,7 +444,6 @@ supported, so back up first ([Upgrading is roll-forward only](#upgrading-is-roll
 - **Upgrade every instance sharing a store together.** While a 0.15.0 instance still answers beside
   a 0.16.0 one, comments can show without dates, comments on a static front page fail, and a shared
   page cache is rendered back and forth.
-
 - **Imports work when the old site is gone.** The admin's Import screen and MCP
   (`add_import_archive`, then `import_wordpress` with `uploads_archive_id`) take a zip, tar.gz or
   tar of the old site's `wp-content/uploads`, up to 4 GiB, sent in parts. It is held on the disk
