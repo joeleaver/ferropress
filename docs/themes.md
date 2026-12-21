@@ -471,13 +471,16 @@ its own address (`/welcome`) redirects there (301), its query kept, as in WordPr
 pages (`/welcome/team`) and its comments feed (`/welcome/feed`) keep their addresses. The
 redirect follows the setting: nothing is recorded, and it stops when another homepage is picked
 or this one is unpublished. It is sent with `Cache-Control: no-store`, so no browser or CDN goes
-on redirecting after that. A redirect recorded at the address (**Redirects**) comes first.
+on redirecting after that. A redirect recorded at the address (**Redirects**) comes first, and
+so does a term archive there. As the query is kept, one that means something at `/` works from
+the page's address too: `/welcome?s=words` arrives at the search results.
 
 Core links the page at `/` everywhere, so a theme has nothing to do: the menus (its item is the
 current one at `/`), the Pages, Navigation Menu and Recent Comments widgets, the sitemap, search
 results, the feeds and the canonical URL. A link to the page's own address in a post's or
 page's content is shown as one to `/` too (what is stored stays as written). Only a menu item's
-custom URL and a link typed into a widget's own text stay as typed, and arrive by the redirect.
+custom URL and a link typed into a widget's own text stay as typed, and arrive by the redirect
+(the menu item is still the current one at `/`).
 All of it changes on the next request after the setting does.
 
 ### The posts page

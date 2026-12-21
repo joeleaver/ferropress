@@ -259,7 +259,12 @@ fn compose_node(node: &MenuNode, links: &Links<'_>, depth: usize) -> Option<Menu
             };
             let aria_current = links
                 .current_path
-                .map(|cp| href_is_current(&resolved.href, resolved.local, cp))
+                .map(|cp| {
+                    href_is_current(&resolved.href, resolved.local, cp)
+                        || (cp == "/"
+                            && !resolved.local
+                            && is_front_pages_own(&resolved.href, links))
+                })
                 .unwrap_or(false);
             // A site path is sent percent-encoded once; a custom URL exactly as written.
             let href = if resolved.local {
@@ -328,6 +333,15 @@ fn href_is_current(href: &str, local: bool, current_path: &str) -> bool {
     let path_only = href.split(['#', '?']).next().unwrap_or(href);
     ferropress_core::decode_request_path(path_only)
         .is_some_and(|decoded| normalize_path(&decoded) == normalize_path(current_path))
+}
+
+/// Whether a custom URL is the static front page's own address. It stays as typed, and a
+/// visitor who follows it is redirected to `/`: the item is the current one there.
+fn is_front_pages_own(url: &str, links: &Links<'_>) -> bool {
+    links
+        .index
+        .front_page_href(links.front_page_id)
+        .is_some_and(|own| href_is_current(url, false, own))
 }
 
 /// Read the whole menu set from the store: scan [`MenuLocation`](ferropress_core::MenuLocation)

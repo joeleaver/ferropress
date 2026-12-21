@@ -102,7 +102,8 @@ fn resolves_content_and_custom_targets() {
 }
 
 /// The static front page is linked at `/` and current there. Only the page: a post with the
-/// same id keeps its address, and so does a hand-typed link.
+/// same id keeps its address, and so does a hand-typed link, which is current at `/` too (the
+/// redirect takes it there).
 #[test]
 fn the_static_front_page_is_linked_at_the_root() {
     let index = sample_index();
@@ -127,9 +128,13 @@ fn the_static_front_page_is_linked_at_the_root() {
         [
             (Some("/hello"), false),
             (Some("/"), true),
-            (Some("/about"), false)
+            (Some("/about"), true)
         ]
     );
+
+    // With the latest posts at `/`, the page's items are current at its own address only.
+    let nav = set.compose(&index, &TaxonomySet::default(), None, Some("/"));
+    assert!(nav["primary"].iter().all(|item| !item.aria_current));
 }
 
 #[test]

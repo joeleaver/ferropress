@@ -4,6 +4,7 @@
 
 use ferropress_core::{COMMENT_TYPE, PAGE_TYPE};
 
+use super::archives::seed_taxonomy;
 use super::live_site::{LiveSite, boot_live, unescape_html};
 use super::*;
 
@@ -220,6 +221,50 @@ async fn redirects_and_a_posts_page_never_loop_with_it() {
     answers(&site, "/welcome", MOVED, Some("/start")).await;
     answers(&site, "/start", MOVED, Some("/")).await;
     answers(&site, "/", StatusCode::OK, None).await;
+}
+
+/// A redirect recorded at the front page's address, and a term archive there, come first.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_recorded_redirect_and_a_term_archive_at_the_address_win() {
+    let dir = tempfile::tempdir().unwrap();
+    let (site, cookie, pages) = site(dir.path()).await;
+    show_on_front(&site, &cookie, pages.welcome).await;
+    answers(&site, "/welcome", MOVED, Some("/")).await;
+    let recorded = HashMap::from(
+        [
+            ("from_path", Value::String("/welcome".to_owned())),
+            ("to_path", Value::String("/about".to_owned())),
+            ("status_code", Value::U32(308)),
+        ]
+        .map(|(k, v)| (k.to_owned(), v)),
+    );
+    site.store
+        .create(&TypeName::from("Redirect"), recorded)
+        .await
+        .unwrap();
+    answers(
+        &site,
+        "/welcome",
+        StatusCode::PERMANENT_REDIRECT,
+        Some("/about"),
+    )
+    .await;
+
+    // Straight into the store: a save refuses a page at a live archive's address.
+    seed_taxonomy(&site.store, "category", true).await;
+    let term = serde_json::json!({ "taxonomy": "category", "slug": "fiction", "name": "Fiction" });
+    call(&site, &cookie, "POST", "/admin/api/terms", term).await;
+    let path = |path: &str| HashMap::from([("path".to_owned(), Value::String(path.to_owned()))]);
+    let page = TypeName::from(PAGE_TYPE);
+    let id = ObjectId(pages.welcome);
+    let set = |to| site.store.update(&page, id, path(to));
+    set("start").await.unwrap();
+    answers(&site, "/start", MOVED, Some("/")).await;
+    set("category/fiction").await.unwrap();
+    // Once `/start` is gone, the page's address is the archive's.
+    answers(&site, "/start", StatusCode::NOT_FOUND, None).await;
+    answers(&site, "/category/fiction", StatusCode::OK, None).await;
+    shows(&site, "/category/fiction", &["Fiction"], &["Come in."]).await;
 }
 
 /// The menus, the widgets, the comments feed and the links written in a post name the front
