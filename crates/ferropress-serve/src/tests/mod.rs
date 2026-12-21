@@ -269,6 +269,7 @@ mod archive_feeds;
 mod body_format;
 mod cache_race;
 mod closed_comments;
+mod comment_counts;
 mod counting_store;
 mod date_archives;
 mod external_theme;

@@ -101,6 +101,7 @@ fn single(widgets: &BTreeMap<String, Vec<WidgetCtx>>) -> serde_json::Value {
         terms: chips(),
         body: "<p>b</p>",
         comments_open: false,
+        comment_count: 3,
         older: Some(NeighbourCtx {
             title: "Before".to_owned(),
             url: "/before".to_owned(),
@@ -181,6 +182,7 @@ fn home(widgets: &BTreeMap<String, Vec<WidgetCtx>>, archive: ArchiveCtx) -> serd
             featured_image_width: Some(400),
             featured_image_height: Some(300),
             comments_open: true,
+            comment_count: 2,
         }],
         total: 30,
     })

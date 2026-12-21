@@ -44,6 +44,7 @@ use futures_core::stream::BoxStream;
 use super::*;
 use crate::authors::{AuthorDirectory, load_author_directory};
 use crate::cache::RegenRunning;
+use crate::comment_counts::{CommentLedger, load_comment_counts};
 use crate::content_index::{ContentIndex, load_content_index};
 use crate::health::{ESCALATE_AFTER, Stall, Stalls};
 use crate::imported_links::{ImportedLinks, load_imported_links};
@@ -106,6 +107,7 @@ struct Snapshot {
     authors: Option<AuthorDirectory>,
     menus: Option<MenuSet>,
     content_index: Option<ContentIndex>,
+    comment_counts: Option<CommentLedger>,
     taxonomies: Option<TaxonomySet>,
     imported_links: Option<ImportedLinks>,
     widgets: Option<WidgetBoard>,
@@ -277,6 +279,10 @@ impl ServeEngine {
                 Some(_) => Some(load_content_index(&self.store).await?),
                 None => None,
             },
+            comment_counts: match self.comment_counts {
+                Some(_) => Some(load_comment_counts(&self.store).await?),
+                None => None,
+            },
             taxonomies: match self.taxonomies {
                 Some(_) => Some(load_taxonomies(&self.store).await?),
                 None => None,
@@ -310,6 +316,9 @@ impl ServeEngine {
             handle.set(next);
         }
         if let (Some(handle), Some(next)) = (&self.content_index, snapshot.content_index) {
+            handle.set(next);
+        }
+        if let (Some(handle), Some(next)) = (&self.comment_counts, snapshot.comment_counts) {
             handle.set(next);
         }
         if let (Some(handle), Some(next)) = (&self.taxonomies, snapshot.taxonomies) {

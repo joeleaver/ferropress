@@ -89,6 +89,7 @@ async fn serve_with(
             authors: &AuthorDirectory::default(),
             menus: &crate::MenuSet::default(),
             index: &index,
+            comment_counts: &crate::CommentCounts::default(),
             taxonomies,
             widgets: &WidgetBoard::default(),
             features: crate::Features::default(),
@@ -262,6 +263,7 @@ async fn a_listing_envelope_with_a_baked_excerpt_is_rebuilt() {
     // The galley as the previous format wrote it: the excerpt baked at the fixed length.
     let mut legacy = serde_json::to_value(crate::content::CachedFront::Galley {
         rows: vec![crate::content::CachedHomePost {
+            id: 1,
             title: "Legacy".to_owned(),
             url: "/story".to_owned(),
             own_excerpt: String::new(),

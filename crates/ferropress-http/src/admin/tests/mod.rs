@@ -216,6 +216,7 @@ mod import_cancel;
 mod import_cancel_last;
 /// The cards fixture end to end: cards with buttons, button groups, and a re-run.
 mod import_cards;
+mod import_comment_count;
 mod import_comment_status;
 /// The Divi fixture end to end: Divi Builder pages as layouts, a dry run, and a re-run.
 mod import_divi;
