@@ -25,6 +25,31 @@ enum Load {
     Error,
 }
 
+/// What stands where a visitor would write a comment.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Compose {
+    /// Nothing yet: the list, which says whether comments are open, is on its way.
+    Waiting,
+    /// The "Comments are closed." line.
+    Closed,
+    /// The "awaiting moderation" confirmation.
+    Sent,
+    Form,
+}
+
+/// Closed wins over everything. A failed list keeps the form: only the server's answers say a
+/// thread is closed, so without one the island doesn't know, and hiding the form would take it
+/// from every open page too. Posting to a thread that is closed after all is refused, and that
+/// refusal clears `open`.
+fn compose(load: Load, open: bool, submitted: bool) -> Compose {
+    match (open, load, submitted) {
+        (false, _, _) => Compose::Closed,
+        (true, Load::Loading, _) => Compose::Waiting,
+        (true, _, true) => Compose::Sent,
+        (true, _, false) => Compose::Form,
+    }
+}
+
 /// A display-ready comment row (presentation fields precomputed so the `rsx!`
 /// `for` body stays purely declarative). `depth > 0` is a reply.
 #[derive(Clone, PartialEq)]
@@ -106,8 +131,8 @@ pub fn comments_island(target: Target) -> NodeHandle {
 
     let comments = Signal::new(Vec::<CommentDto>::new());
     let load = Signal::new(Load::Loading);
-    // Whether the entry takes new comments: open until the list says otherwise (and kept
-    // open when the list fails, so a visitor can still try to post, as before).
+    // Whether the entry takes new comments: open until the list, or a refused
+    // post, says otherwise (see `compose`).
     let open = Signal::new(true);
 
     // Compose-form state.
@@ -166,17 +191,14 @@ pub fn comments_island(target: Target) -> NodeHandle {
                 p { class: "fp-state", "No comments yet — start the conversation." }
             }
 
-            if !open.get() {
-                p { class: "fp-closed", "Comments are closed." }
-            } else if matches!(load.get(), Load::Loading) {
-                ""
-            } else if submitted.get() {
-                div { class: "fp-confirm",
+            match compose(load.get(), open.get(), submitted.get()) {
+                Compose::Waiting => "",
+                Compose::Closed => p { class: "fp-closed", "Comments are closed." },
+                Compose::Sent => div { class: "fp-confirm",
                     strong { "Thanks for your comment." }
                     "It's awaiting moderation and will appear once approved."
-                }
-            } else {
-                div { class: "fp-form",
+                },
+                Compose::Form => div { class: "fp-form",
                     div { class: "fp-form-title", "Leave a comment" }
                     div { class: "fp-row",
                         div { class: "fp-field",
@@ -255,7 +277,23 @@ pub fn comments_island(target: Target) -> NodeHandle {
 
 #[cfg(test)]
 mod tests {
-    use super::{CommentDto, rows};
+    use super::{CommentDto, Compose, Load, compose, rows};
+
+    /// A closed thread never has a form, an open one waits for the list, and a list that
+    /// can't be fetched leaves the form.
+    #[test]
+    fn the_form_shows_only_where_comments_are_not_known_to_be_closed() {
+        for load in [Load::Loading, Load::Ready, Load::Error] {
+            for submitted in [false, true] {
+                assert_eq!(compose(load, false, submitted), Compose::Closed);
+            }
+        }
+        assert_eq!(compose(Load::Loading, true, false), Compose::Waiting);
+        assert_eq!(compose(Load::Ready, true, false), Compose::Form);
+        assert_eq!(compose(Load::Error, true, false), Compose::Form);
+        assert_eq!(compose(Load::Ready, true, true), Compose::Sent);
+        assert_eq!(compose(Load::Error, true, true), Compose::Sent);
+    }
 
     /// Each row prints the date the server sent, untouched, whatever the timestamp says.
     #[test]
