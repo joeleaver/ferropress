@@ -10,6 +10,7 @@ use ferropress_import::page_template::{WpPageTemplate, page_template_name};
 use ferropress_import::report::{Issue, Level};
 use ferropress_serve::page_templates::{self, PageTemplateOption};
 
+use super::Conversion;
 use super::source::{Entry, Kind};
 use super::write::{Request, TemplateChoice};
 use super::{EXCERPT_MAX_CHARS, tree_json};
@@ -25,8 +26,7 @@ use crate::import::{Run, decode_slug};
 pub(super) fn main_fingerprint(
     entry: &Entry<'_>,
     request: &Request,
-    media: &BTreeMap<u64, Option<String>>,
-    external: &BTreeMap<String, Option<String>>,
+    conversion: &Conversion,
 ) -> String {
     let mut h = Hasher::new("entry");
     h.str(&entry.fingerprint)
@@ -37,11 +37,12 @@ pub(super) fn main_fingerprint(
     for t in &request.terms {
         h.u64(*t);
     }
-    answers(&mut h, media);
+    answers(&mut h, &conversion.media);
     // Only the images from other sites that are shown from a fetched media item, and only
     // when there are any: an entry fingerprinted before images were fetched keeps its
     // fingerprint, and one whose images are fetched now is written again with them.
-    let fetched: Vec<(&String, &String)> = external
+    let fetched: Vec<(&String, &String)> = conversion
+        .external
         .iter()
         .filter_map(|(url, token)| token.as_ref().map(|t| (url, t)))
         .collect();
@@ -49,6 +50,14 @@ pub(super) fn main_fingerprint(
         h.str("external").u64(fetched.len() as u64);
         for (url, token) in fetched {
             h.str(url).str(token);
+        }
+    }
+    // Only the links a site file answers, and only when there are any, for the same reason:
+    // an entry whose link got its file here since is written again with it.
+    if !conversion.files.is_empty() {
+        h.str("files").u64(conversion.files.len() as u64);
+        for (href, to) in &conversion.files {
+            h.str(href).str(to);
         }
     }
     // Hashed only when the theme offers it, so an entry with no template (every entry

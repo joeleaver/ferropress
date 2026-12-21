@@ -26,7 +26,8 @@ use ferropress_core::error::{CoreError, Result};
 use ferropress_core::query::Edge;
 use ferropress_core::value::{ObjectId, TypeName, Value};
 use ferropress_core::{
-    MEDIA_TYPE, MEDIA_USAGE_TYPE, PAGE_TYPE, POST_TYPE, encode_path, is_media_token, media_url,
+    MEDIA_TYPE, MEDIA_USAGE_TYPE, PAGE_TYPE, POST_TYPE, SITE_FILE_TYPE, encode_path,
+    is_media_token, media_url,
 };
 use ferropress_serve::{
     ContentIndex, ImportedTarget, SEARCH_PARAM, author_archive_url, is_date_archive,
@@ -117,6 +118,7 @@ async fn target_url(state: &AppState, named: &Named) -> Result<Option<String>> {
             ImportedTarget::Post(id) => index.canonical_href(POST_TYPE, id, front),
             ImportedTarget::Page(id) => index.canonical_href(PAGE_TYPE, id, front),
             ImportedTarget::Term(id) => state.taxonomies.current().archive_href(id),
+            ImportedTarget::SiteFile(id) => site_file_path(state, id).await?,
             ImportedTarget::Media(id) => public_media_url(state, &index, id).await?,
             ImportedTarget::User(id) => {
                 // Already encoded for sending.
@@ -132,6 +134,22 @@ async fn target_url(state: &AppState, named: &Named) -> Result<Option<String>> {
         }
     }
     Ok(None)
+}
+
+/// The path of site file `id`, which anyone may ask for.
+async fn site_file_path(state: &AppState, id: u64) -> Result<Option<String>> {
+    match state
+        .store
+        .get(&TypeName::from(SITE_FILE_TYPE), ObjectId(id))
+        .await
+    {
+        Ok(row) => Ok(match row.get("path") {
+            Some(Value::String(path)) => Some(path.clone()),
+            _ => None,
+        }),
+        Err(CoreError::NotFound { .. }) => Ok(None),
+        Err(e) => Err(e),
+    }
 }
 
 /// The own URL of media item `id` (where the import sends an attachment's old page), when a

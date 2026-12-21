@@ -48,7 +48,7 @@ pub(in super::super) fn import_view(screen: ImportScreen) -> NodeHandle {
             } else {
                 div { class: "wrap imp",
                     p { class: "imp__intro",
-                        "Bring a WordPress site\u{2019}s posts, pages, images, comments and menus here from \
+                        "Bring a WordPress site\u{2019}s posts, pages, images, documents, comments and menus here from \
                          its export file (in WordPress: Tools \u{203a} Export \u{203a} All content). Try it \
                          first: a dry run shows everything the import would do and changes nothing. \
                          Running it again later brings only what changed."

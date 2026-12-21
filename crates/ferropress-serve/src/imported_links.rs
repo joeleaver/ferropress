@@ -43,7 +43,9 @@ use ferropress_core::import_records::{AUTHOR_ID_KIND, CATEGORY_ID_KIND};
 use ferropress_core::query::{Change, ChangeKind};
 use ferropress_core::store::RhypeStore;
 use ferropress_core::value::{TypeName, Value};
-use ferropress_core::{IMPORT_RECORD_TYPE, MEDIA_TYPE, PAGE_TYPE, POST_TYPE, TERM_TYPE, USER_TYPE};
+use ferropress_core::{
+    IMPORT_RECORD_TYPE, MEDIA_TYPE, PAGE_TYPE, POST_TYPE, SITE_FILE_TYPE, TERM_TYPE, USER_TYPE,
+};
 use parking_lot::RwLock;
 
 /// What every WordPress import's source starts with (`wp:example.com`).
@@ -58,6 +60,8 @@ pub enum ImportedTarget {
     Post(u64),
     Page(u64),
     Media(u64),
+    /// An attachment that is not an image.
+    SiteFile(u64),
     Term(u64),
     User(u64),
 }
@@ -68,6 +72,7 @@ impl ImportedTarget {
             POST_TYPE => Some(Self::Post(id)),
             PAGE_TYPE => Some(Self::Page(id)),
             MEDIA_TYPE => Some(Self::Media(id)),
+            SITE_FILE_TYPE => Some(Self::SiteFile(id)),
             TERM_TYPE => Some(Self::Term(id)),
             USER_TYPE => Some(Self::User(id)),
             _ => None,
@@ -342,6 +347,7 @@ mod tests {
             (1, "wp:a.test", "post", "5", POST_TYPE, 50),
             (2, "wp:a.test", "page", "6", PAGE_TYPE, 60),
             (3, "wp:a.test", "media", "7", MEDIA_TYPE, 70),
+            (8, "wp:a.test", "media", "10", SITE_FILE_TYPE, 90),
             (4, "wp:a.test", CATEGORY_ID_KIND, "5", TERM_TYPE, 80),
             (5, "wp:a.test", "term", "category:news", TERM_TYPE, 80),
             (6, "wp:a.test", "comment", "9", "Comment", 90),
@@ -350,6 +356,7 @@ mod tests {
         assert_eq!(links.item(5, ""), [ImportedTarget::Post(50)]);
         assert_eq!(links.item(6, ""), [ImportedTarget::Page(60)]);
         assert_eq!(links.item(7, ""), [ImportedTarget::Media(70)]);
+        assert_eq!(links.item(10, ""), [ImportedTarget::SiteFile(90)]);
         assert_eq!(links.category(5, ""), [ImportedTarget::Term(80)]);
         for id in [8, 9] {
             assert!(links.item(id, "").is_empty(), "{id}");
