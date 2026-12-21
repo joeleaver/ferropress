@@ -301,6 +301,7 @@ mod recent_posts;
 mod redirect_feed;
 mod responsive_images;
 mod search_feature;
+mod search_results;
 mod seo_meta;
 mod settings_theme;
 mod sitemap;

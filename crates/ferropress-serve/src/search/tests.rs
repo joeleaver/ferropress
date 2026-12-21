@@ -236,20 +236,64 @@ fn pages_are_found_by_their_path_and_never_collide_with_a_post() {
 }
 
 #[test]
-fn the_summary_is_the_excerpt_else_the_start_of_the_text() {
+fn the_excerpt_is_the_authors_else_the_start_of_the_text_cut_to_the_length_asked() {
     let handle = SearchIndexHandle::default();
     let mut with_excerpt = post("a", "Beans", "the text", "2024-01-01T00:00:00Z");
     with_excerpt["excerpt"] = json!("  Written by hand.  ");
     put(&handle, 1, with_excerpt);
+    let text = "word ".repeat(300);
     put(
         &handle,
         2,
-        post("b", "Beans", &"word ".repeat(100), "2023-01-01T00:00:00Z"),
+        post("b", "Beans", &text, "2023-01-01T00:00:00Z"),
     );
     let hits = handle.rank_now(&Query::parse("beans")).hits;
-    assert_eq!(hits[0].shown.summary, "Written by hand.");
-    assert!(hits[1].shown.summary.ends_with('…'));
-    assert!(hits[1].shown.summary.chars().count() <= 156);
+    // The author's own excerpt is shown whole at every length, as a listing row's is.
+    for chars in [20, 155, 1000] {
+        assert_eq!(hits[0].shown.excerpt(chars), "Written by hand.");
+    }
+    // The derived one is cut exactly as a listing row's would be at that length.
+    for chars in [20, 155, 270, 1000] {
+        assert_eq!(
+            hits[1].shown.excerpt(chars),
+            crate::content::derive_summary(&text, chars),
+            "at {chars}"
+        );
+    }
+    assert_eq!(
+        hits[1].shown.default_excerpt(),
+        crate::content::derive_summary(&text, crate::content::EXCERPT_CHARS_DEFAULT)
+    );
+}
+
+#[test]
+fn an_entry_takes_comments_unless_its_snapshot_says_false() {
+    let handle = SearchIndexHandle::default();
+    for (id, open) in [(1, None), (2, Some(true)), (3, Some(false))] {
+        let mut fields = post(&format!("p{id}"), "Beans", "", "2024-01-01T00:00:00Z");
+        if let Some(open) = open {
+            fields["comments_open"] = json!(open);
+        }
+        put(&handle, id, fields);
+    }
+    let open = |id| {
+        handle
+            .rank_now(&Query::parse("beans"))
+            .hits
+            .into_iter()
+            .find(|hit| hit.key.id == id)
+            .map(|hit| hit.shown.comments_open)
+    };
+    assert_eq!(open(1), Some(true));
+    assert_eq!(open(2), Some(true));
+    assert_eq!(open(3), Some(false));
+    // Reopening is an ordinary change.
+    put(
+        &handle,
+        3,
+        json!({"status": "published", "slug": "p3", "title": "Beans", "comments_open": true}),
+    );
+    assert_eq!(open(3), Some(true));
 }
 
 #[test]
@@ -331,6 +375,23 @@ async fn a_search_waits_its_turn_and_is_refused_when_none_comes() {
 }
 
 #[tokio::test]
+async fn reading_a_results_page_takes_turns_apart_from_the_rankings() {
+    let handle = SearchIndexHandle::default();
+    put(&handle, 1, post("a", "Squash", "", "2024-01-01T00:00:00Z"));
+    let mut held = Vec::new();
+    for _ in 0..MAX_CONCURRENT {
+        held.push(handle.read_turn().await.expect("a turn"));
+    }
+    // Pages waiting on a slow store hold up no ranking.
+    let query = Query::parse("squash");
+    assert_eq!(handle.search(&query).await.expect("answers").total, 1);
+    tokio::time::pause();
+    assert_eq!(handle.read_turn().await.err(), Some(SearchError::Busy));
+    held.pop();
+    assert!(handle.read_turn().await.is_ok());
+}
+
+#[tokio::test]
 async fn the_index_loads_only_published_entries_from_the_store() {
     use ferropress_core::value::{FieldMap, Value as StoreValue};
     use std::sync::Arc;
@@ -363,8 +424,10 @@ fn the_front_page_is_linked_at_the_root_and_nothing_else_is() {
         shown: EntryShown {
             title: "Home".to_owned(),
             path: "/home".to_owned(),
-            summary: String::new(),
+            own_excerpt: String::new(),
+            summary_head: String::new(),
             published_at: None,
+            comments_open: true,
         },
     };
     assert_eq!(hit(EntryKind::Page, 7).public_path(Some(7)), "/");

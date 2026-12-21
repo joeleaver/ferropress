@@ -3,19 +3,21 @@
 //!
 //! It holds only PUBLISHED posts and pages with a permalink (the same gate as the content
 //! index): an entry leaves on the change that unpublishes, trashes, schedules or deletes it.
-//! It keeps no text, only each entry's title, path, summary and publish date, and per word a
-//! count of its uses in the title and in the text. Words are shared (`Arc<str>`) between the
+//! It keeps no text, only what a result shows of each entry (its title, path, excerpt, the start
+//! of its text, publish date and whether it takes comments), and per word a count of its uses
+//! in the title and in the text. Words are shared (`Arc<str>`) between the
 //! word table and the entries that hold them, so a common word is stored once.
 
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 
+use ferropress_core::comments_open::{COMMENTS_OPEN_FIELD, comments_open};
 use ferropress_core::query::{Change, ChangeKind};
 use ferropress_core::value::{Value, rfc3339_to_millis};
 use ferropress_core::{Object, PAGE_TYPE, POST_TYPE, Status};
 
 use super::words::words;
-use crate::content::{SUMMARY_MAX_CHARS, derive_summary};
+use crate::content::{EXCERPT_CHARS_DEFAULT, listing_excerpt, plaintext_head};
 use crate::content_index::href_from_fields;
 
 /// Whether an entry is a post or a page.
@@ -58,11 +60,32 @@ pub struct EntryShown {
     pub title: String,
     /// The decoded public path: `/<slug>` for a post, `/<path>` for a page.
     pub path: String,
-    /// The author's excerpt, else the start of the text cut at a word, at most
-    /// [`SUMMARY_MAX_CHARS`] characters.
-    pub summary: String,
+    /// The author's own excerpt, trimmed (may be empty).
+    pub own_excerpt: String,
+    /// The head of the entry's plain text ([`plaintext_head`]), which [`Self::excerpt`] cuts
+    /// to a length when the author wrote no excerpt. Kept uncut, as a listing row bakes it,
+    /// so the results page can follow the active theme's `[listing] excerpt_chars`.
+    pub summary_head: String,
     /// The publish instant, epoch milliseconds UTC.
     pub published_at: Option<i64>,
+    /// Whether the entry's own setting takes new comments
+    /// ([`ferropress_core::comments_open::comments_open`]); the site's setting is applied
+    /// when the page is shown.
+    pub comments_open: bool,
+}
+
+impl EntryShown {
+    /// The excerpt a result shows, as a listing row's: the author's own, whole, else the start
+    /// of the text cut at a word to `chars` characters ([`listing_excerpt`]).
+    pub fn excerpt(&self, chars: usize) -> String {
+        listing_excerpt(&self.own_excerpt, &self.summary_head, chars)
+    }
+
+    /// The excerpt at the default listing length ([`EXCERPT_CHARS_DEFAULT`]), for the
+    /// surfaces no theme shapes: `/api/search` and MCP's `search_content`.
+    pub fn default_excerpt(&self) -> String {
+        self.excerpt(EXCERPT_CHARS_DEFAULT)
+    }
 }
 
 /// One indexed entry.
@@ -115,6 +138,8 @@ struct PreparedEntry {
 pub(super) struct Fields<'a> {
     pub(super) string: &'a dyn Fn(&str) -> Option<String>,
     pub(super) published_at: Option<i64>,
+    /// The entry's own comments setting, read as [`comments_open`] reads it.
+    pub(super) comments_open: bool,
 }
 
 impl KeywordIndex {
@@ -140,6 +165,7 @@ impl KeywordIndex {
         let fields = Fields {
             string: &string,
             published_at: obj.get("published_at").and_then(Value::as_datetime),
+            comments_open: comments_open(obj),
         };
         let key = EntryKey { kind, id: obj.id.0 };
         self.install(Prepared {
@@ -173,9 +199,15 @@ impl KeywordIndex {
             Some(other) => other.as_i64(),
             None => None,
         };
+        // As `comments_open` reads a stored object: only an explicit `false` closes them.
+        let comments_open = !matches!(
+            snapshot.get(COMMENTS_OPEN_FIELD),
+            Some(serde_json::Value::Bool(false))
+        );
         let fields = Fields {
             string: &string,
             published_at,
+            comments_open,
         };
         Some(Prepared {
             key,
@@ -249,11 +281,7 @@ fn prepare(type_name: &str, fields: &Fields<'_>) -> Option<PreparedEntry> {
     let title = (fields.string)("title").unwrap_or_default();
     let text = (fields.string)("plaintext").unwrap_or_default();
     let excerpt = (fields.string)("excerpt").unwrap_or_default();
-    let summary = if excerpt.trim().is_empty() {
-        derive_summary(&text, SUMMARY_MAX_CHARS)
-    } else {
-        excerpt.trim().to_owned()
-    };
+    let summary_head = plaintext_head(&text);
     let mut uses: BTreeMap<String, Uses> = BTreeMap::new();
     for word in words(&title) {
         let u = uses.entry(word).or_default();
@@ -269,8 +297,10 @@ fn prepare(type_name: &str, fields: &Fields<'_>) -> Option<PreparedEntry> {
         shown: EntryShown {
             title,
             path,
-            summary,
+            own_excerpt: excerpt.trim().to_owned(),
+            summary_head,
             published_at: fields.published_at,
+            comments_open: fields.comments_open,
         },
         text_words: text_len,
         uses,

@@ -12,7 +12,7 @@ use super::failures::FailureLog;
 use crate::analytics::with_analytics;
 use crate::cache::RenderTicket;
 use crate::content::{
-    Chrome, FormResult, ResolveError, Resolved, SearchPage, form_result_fallback,
+    Chrome, FormResult, ResolveError, Resolved, SearchPage, excerpt_chars_of, form_result_fallback,
     not_found_fallback, render_theme_form_result, render_theme_not_found, render_theme_search,
     search_fallback, serve_path,
 };
@@ -180,8 +180,9 @@ impl Serving {
     /// [`render_search`](Self::render_search) before the analytics snippet is added.
     async fn themed_search(&self, chrome: &Chrome<'_>, page: SearchPage<'_>) -> String {
         const PATH: &str = "/?s=";
+        let excerpt_chars = excerpt_chars_of(&self.live);
         match render_theme_search(&self.live, chrome, page).await {
-            None => search_fallback(chrome.settings, page),
+            None => search_fallback(chrome, page, excerpt_chars),
             Some(Ok(html)) => html,
             Some(Err(error)) => {
                 if let Some(fallback) = self.fallback_for(&error, PATH)
@@ -191,7 +192,7 @@ impl Serving {
                     return html;
                 }
                 tracing::error!(error = %error, "theme search.html failed to render; serving the core fallback");
-                search_fallback(chrome.settings, page)
+                search_fallback(chrome, page, excerpt_chars)
             }
         }
     }

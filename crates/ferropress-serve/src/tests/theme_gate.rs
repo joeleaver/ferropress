@@ -157,6 +157,7 @@ pub(super) async fn seeded_site() -> Site {
         scans: AtomicUsize::new(0),
         inner: Arc::clone(&store),
         writes: AtomicUsize::new(0),
+        id_reads: AtomicUsize::new(0),
     });
     let read_store: Arc<dyn RhypeStore> = counting.clone();
     let chrome = ChromeSnapshot {
