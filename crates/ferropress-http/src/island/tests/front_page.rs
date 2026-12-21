@@ -6,6 +6,8 @@ use super::closed_comments::{comment, comment_count, listing, set_open};
 use super::site_closed_comments::set_site_open;
 use super::*;
 use crate::island::comments::COMMENTS_CLOSED_MESSAGE;
+use ferropress_core::hook::{HookDispatcher, HookEvent};
+use std::sync::Mutex;
 
 /// A visitor's comment posted from `/`, on the page `page`.
 fn from_root(page: ObjectId, parent: Option<ObjectId>) -> serde_json::Value {
@@ -76,15 +78,54 @@ async fn a_closed_front_page_refuses_comments_by_id() {
     assert_eq!(comment_count(&store).await, 1, "nothing was written");
 }
 
-/// An id is held to the same publish gate as a path, and a request naming nothing (what an
+/// Records the `slug` each `comment.create` hook is given.
+#[derive(Default)]
+struct SeenSlugs(Mutex<Vec<serde_json::Value>>);
+
+impl HookDispatcher for SeenSlugs {
+    fn dispatch(&self, event: HookEvent) -> ferropress_core::Result<HookEvent> {
+        let slug = event.payload["slug"].clone();
+        self.0.lock().expect("lock").push(slug);
+        Ok(event)
+    }
+
+    fn has_hooks(&self, name: &str) -> bool {
+        name == "comment.create"
+    }
+}
+
+/// The moderation hook gets the entry's own path however the request named it, and `page`
+/// wins over a `slug` sent beside it.
+#[tokio::test]
+async fn the_hook_gets_the_pages_own_path_and_page_wins_over_slug() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let (store, state, page, _) = a_commented_page(tmp.path()).await;
+    seed_page(&store, "other", Status::Published).await;
+    let seen = Arc::new(SeenSlugs::default());
+    let state = state.with_hook_dispatcher(seen.clone());
+
+    let mut both = from_root(page, None);
+    both["slug"] = "other".into();
+    for body in [from_root(page, None), comment("welcome", None), both] {
+        let (status, created) = post_json(&state, "/api/comments", body).await;
+        assert_eq!(status, StatusCode::CREATED, "{created}");
+    }
+    assert_eq!(*seen.0.lock().expect("lock"), ["welcome"; 3]);
+
+    let (_, _, listed) = listing(&state, &format!("page={}&slug=other", page.0)).await;
+    assert_eq!(listed[0]["body"], "first!", "{listed}");
+}
+
+/// An id is held to the same publish gate as a path, only a page's id names a page, and a request naming nothing (what an
 /// island bundle from before `page` posts at `/`) stays a 400.
 #[tokio::test]
 async fn only_a_published_page_answers_to_its_id() {
     let tmp = tempfile::tempdir().expect("tempdir");
     let (store, state) = boot_state(tmp.path());
     let draft = seed_page(&store, "draft", Status::Draft).await;
+    let post = seed_post(&store, "a-post", Status::Published).await;
 
-    for id in [draft, ObjectId(999_999)] {
+    for id in [draft, post, ObjectId(999_999)] {
         let (status, _) = get_json(&state, &format!("/api/comments?page={}", id.0)).await;
         assert_eq!(status, StatusCode::NOT_FOUND, "{id:?}");
         let (status, _) = post_json(&state, "/api/comments", from_root(id, None)).await;

@@ -1367,10 +1367,10 @@ A theme without the line still has the feeds; readers just don't discover them f
 
 A page shown as the static front page has its one comment thread both at `/` and at its own
 address: approved comments are listed, a visitor can post, and closed comments are closed. A
-theme needs nothing for that beyond `id="fp-comments"` in the page's template. Core adds the
-shown page's id to the head of the page it serves at `/`
-(`<meta name="fp-comments-page" content="42">`), just before the head closes, and the island
-lists and posts by that id. A comment therefore goes to the page the visitor was reading, even
+theme needs nothing for that beyond `id="fp-comments"` in the page's template and a written-out
+`</head>` (or `<body>`) tag, which HTML would let it omit. Core adds the shown page's id to the
+head of the page it serves at `/` (`<meta name="fp-comments-page" content="42">`), just before
+the head closes, and the island lists and posts by that id. A comment therefore goes to the page the visitor was reading, even
 when the front page setting changed while they wrote. At `/` with no static front page there is
 no thread, and an `id="fp-comments"` element there stays empty.
 

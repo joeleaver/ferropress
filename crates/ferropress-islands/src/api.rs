@@ -211,7 +211,8 @@ pub async fn fetch_search(query: &str) -> Result<Vec<SearchHit>, String> {
 #[cfg(test)]
 mod tests {
     use super::{
-        COMMENTS_CLOSED_MESSAGE, NewComment, PostError, Target, open_from_header, refusal,
+        COMMENTS_CLOSED_MESSAGE, COMMENTS_PAGE_META, NewComment, PostError, Target,
+        open_from_header, refusal,
     };
 
     #[test]
@@ -225,6 +226,15 @@ mod tests {
         assert_eq!(Target::of(Some("42"), "/"), Some(Target::Page(42)));
         assert_eq!(Target::of(None, "/"), None, "a listing at / has no thread");
         assert_eq!(Target::of(Some("nonsense"), "/"), None);
+    }
+
+    /// The server writes the `<meta>` under the name read here. The two crates share no code, so
+    /// this reads the server's source.
+    #[test]
+    fn the_front_page_marker_has_the_servers_name() {
+        let server = include_str!("../../ferropress-serve/src/comment_target.rs");
+        let written = format!("pub const COMMENTS_PAGE_META: &str = {COMMENTS_PAGE_META:?};");
+        assert!(server.contains(&written), "{written}");
     }
 
     /// What the API reads: `slug` or `page` as a field of its own, in the query and the body.

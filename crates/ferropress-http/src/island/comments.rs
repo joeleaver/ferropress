@@ -498,10 +498,10 @@ pub async fn create(
     let relation_field = match entity_type {
         POST_TYPE => "post",
         PAGE_TYPE => "page",
-        // `resolve_published_entity` only ever returns POST_TYPE / PAGE_TYPE.
+        // `resolve_target` only ever returns POST_TYPE / PAGE_TYPE.
         other => {
             return Err(ApiError::Internal(CoreError::Store(format!(
-                "unexpected entity type {other} from slug resolution"
+                "unexpected entity type {other} for a comment's target"
             ))));
         }
     };
