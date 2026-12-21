@@ -73,8 +73,8 @@ pub(crate) fn tree_summary(tree: &BlockTree) -> String {
 }
 
 /// What a listing row bakes for its derived excerpt: the block tree's
-/// [`summary_text`](BlockTree::summary_text), whitespace collapsed, cut (anywhere, not at a word) to at most [`EXCERPT_CHARS_MAX`] + 1 characters.
-/// [`listing_excerpt`] cuts it to the theme's length at compose time.
+/// [`summary_text`](BlockTree::summary_text), whitespace collapsed, cut (anywhere, not at a
+/// word) to at most [`EXCERPT_CHARS_MAX`] + 1 characters. [`listing_excerpt`] cuts it to the theme's length at compose time.
 pub(crate) fn summary_head(tree: &BlockTree) -> String {
     let collapsed = collapse(&tree.summary_text());
     match collapsed.char_indices().nth(EXCERPT_CHARS_MAX + 1) {

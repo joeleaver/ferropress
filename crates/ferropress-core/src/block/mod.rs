@@ -132,7 +132,12 @@ impl BlockTree {
 
     /// Parse + validate the persisted `Value::Json` form.
     pub fn from_json_value(value: serde_json::Value) -> crate::error::Result<Self> {
-        let tree: BlockTree = serde_json::from_value(value)?;
+        Self::from_json_ref(&value)
+    }
+
+    /// [`Self::from_json_value`] of a value the caller keeps, without a copy of it.
+    pub fn from_json_ref(value: &serde_json::Value) -> crate::error::Result<Self> {
+        let tree = <BlockTree as serde::Deserialize>::deserialize(value)?;
         // TODO: if tree.schema_version > BLOCK_SCHEMA_VERSION -> Validation error;
         // if older, route through a registered block-tree migration.
         Ok(tree)

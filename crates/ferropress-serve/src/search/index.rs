@@ -323,7 +323,7 @@ fn prepare(type_name: &str, fields: &Fields<'_>) -> Option<PreparedEntry> {
 /// The [`summary_head`] of a stored body. One that doesn't parse has none (logged), as in a
 /// listing row: the entry is still found, by its title and text.
 fn body_head(block_tree: &serde_json::Value, path: &str) -> String {
-    match BlockTree::from_json_value(block_tree.clone()) {
+    match BlockTree::from_json_ref(block_tree) {
         Ok(tree) => summary_head(&tree),
         Err(e) => {
             tracing::warn!(
