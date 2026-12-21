@@ -171,6 +171,7 @@ async fn nested_page_resolves_at_its_full_path_only() {
                 &theme,
                 &NoCustomBlocks,
                 &Chrome {
+                    now: 0,
                     settings: &SiteSettings::defaults(),
                     authors: &AuthorDirectory::default(),
                     menus: &crate::MenuSet::default(),
@@ -355,6 +356,7 @@ async fn a_page_template_renders_a_different_layout() {
                 &theme,
                 &NoCustomBlocks,
                 &Chrome {
+                    now: 0,
                     settings: &SiteSettings::defaults(),
                     authors: &AuthorDirectory::default(),
                     menus: &crate::MenuSet::default(),
@@ -396,6 +398,7 @@ async fn render_page_with(
     path: &str,
 ) -> String {
     let chrome = Chrome {
+        now: 0,
         settings: &SiteSettings::defaults(),
         authors: &AuthorDirectory::default(),
         menus: &crate::MenuSet::default(),
@@ -568,6 +571,7 @@ async fn front_page_that_is_a_page_honors_its_template() {
         &theme,
         &NoCustomBlocks,
         &Chrome {
+            now: 0,
             settings: &settings,
             authors: &AuthorDirectory::default(),
             menus: &crate::MenuSet::default(),

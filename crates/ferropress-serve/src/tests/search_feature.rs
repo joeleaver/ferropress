@@ -17,6 +17,7 @@ async fn page(dir: &Path, path: &str, features: Features) -> String {
         &theme,
         &NoCustomBlocks,
         &Chrome {
+            now: 0,
             settings: &SiteSettings::defaults(),
             authors: &AuthorDirectory::default(),
             menus: &crate::MenuSet::default(),
@@ -75,6 +76,7 @@ async fn the_builtin_masthead_offers_search_only_when_the_server_has_it() {
         let html = crate::render_not_found(
             &theme,
             &Chrome {
+                now: 0,
                 settings: &SiteSettings::defaults(),
                 authors: &AuthorDirectory::default(),
                 menus: &crate::MenuSet::default(),

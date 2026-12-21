@@ -305,6 +305,7 @@ mod archives;
 mod author_archives;
 mod comment_dates;
 mod comment_moderation;
+mod current_year;
 mod date_archives;
 mod entry_comment_feeds;
 mod error_pages;

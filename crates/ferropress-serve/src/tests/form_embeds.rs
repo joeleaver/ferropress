@@ -110,6 +110,7 @@ async fn serve_from(
     );
     let widgets = WidgetBoard::default();
     let chrome = Chrome {
+        now: 0,
         settings,
         authors: &authors,
         menus: &menus,
@@ -391,6 +392,7 @@ async fn a_result_page_has_the_sites_typography_and_analytics() {
         form_title: "Joe's list".to_owned(),
     };
     let chrome = Chrome {
+        now: 0,
         settings: &settings,
         authors: &AuthorDirectory::default(),
         menus: &crate::MenuSet::default(),

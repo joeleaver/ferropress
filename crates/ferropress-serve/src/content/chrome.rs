@@ -27,6 +27,9 @@ pub struct Features {
 /// envelope holds only a page's theme-agnostic body; this is the rest.
 #[derive(Clone, Copy)]
 pub struct Chrome<'a> {
+    /// The instant the page is served at (epoch millis): what `site.current_year` is read
+    /// from. Taken per request like the rest, so a cached page never keeps an old year.
+    pub now: i64,
     pub settings: &'a SiteSettings,
     pub authors: &'a AuthorDirectory,
     pub menus: &'a MenuSet,
@@ -40,6 +43,11 @@ pub struct Chrome<'a> {
 }
 
 impl Chrome<'_> {
+    /// The live `site.*` fields.
+    pub(super) fn site(&self) -> SiteCtx<'_> {
+        SiteCtx::new(self.settings, self.now)
+    }
+
     /// The address of the archive of the author `user`, to link a byline to
     /// ([`super::author_archive_url`]).
     pub(crate) fn author_url(&self, user: u64) -> Option<String> {
@@ -49,11 +57,31 @@ impl Chrome<'_> {
     /// The live nav menus on the page at `current_path` (`None` on a page that is no menu
     /// item's target). The static front page is linked at `/`, and current there.
     pub(super) fn nav(&self, current_path: Option<&str>) -> BTreeMap<String, Vec<MenuItemCtx>> {
+        self.nav_under(current_path, None)
+    }
+
+    /// [`nav`](Self::nav) on a page that belongs to the site's posts: a post, a page of the
+    /// post listing, an archive, search results or a 404, the pages WordPress marks the posts
+    /// page's item on. That item is their [`current_parent`](MenuItemCtx::current_parent);
+    /// with no live posts page, none is.
+    pub(super) fn posts_nav(
+        &self,
+        current_path: Option<&str>,
+    ) -> BTreeMap<String, Vec<MenuItemCtx>> {
+        self.nav_under(current_path, self.posts_page().map(|p| p.href))
+    }
+
+    fn nav_under(
+        &self,
+        current_path: Option<&str>,
+        parent_path: Option<&str>,
+    ) -> BTreeMap<String, Vec<MenuItemCtx>> {
         self.menus.compose(
             self.index,
             self.taxonomies,
             self.settings.front_page_id,
             current_path,
+            parent_path,
         )
     }
 
@@ -75,6 +103,7 @@ impl Chrome<'_> {
 /// [`chrome`]: ChromeSnapshot::chrome
 #[derive(Clone)]
 pub struct ChromeSnapshot {
+    pub now: i64,
     pub settings: Arc<SiteSettings>,
     pub authors: Arc<AuthorDirectory>,
     pub menus: Arc<MenuSet>,
@@ -88,6 +117,7 @@ pub struct ChromeSnapshot {
 impl ChromeSnapshot {
     pub fn chrome(&self) -> Chrome<'_> {
         Chrome {
+            now: self.now,
             settings: &self.settings,
             authors: &self.authors,
             menus: &self.menus,

@@ -187,6 +187,7 @@ async fn endless_scroll_script_is_a_structural_noop_on_a_single_post_page() {
         &theme,
         &NoCustomBlocks,
         &Chrome {
+            now: 0,
             settings: &SiteSettings::defaults(),
             authors: &AuthorDirectory::default(),
             menus: &crate::MenuSet::default(),

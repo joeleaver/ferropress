@@ -281,6 +281,7 @@ async fn not_found_with(engine: &ThemeEngine, path: &str) -> String {
     crate::render_not_found(
         engine,
         &Chrome {
+            now: 0,
             settings: &ferropress_render_form::SiteSettings::default(),
             authors: &AuthorDirectory::default(),
             menus: &crate::MenuSet::default(),

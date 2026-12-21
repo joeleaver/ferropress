@@ -105,6 +105,9 @@ impl MenuSet {
     /// label-only entry keeping its subtree. `current_path` (the normalized request path, or
     /// `None` for a preview) marks the active item via EXACT normalized-path equality.
     /// `front_page_id` is the page shown at `/` (the setting): an item naming it links there.
+    /// `parent_path` is the address of the page this one belongs under (the posts page, for a
+    /// post or an archive; decoded, like `current_path`): the item linking there is marked
+    /// [`current_parent`](MenuItemCtx::current_parent).
     ///
     /// A location whose forest composes to nothing is OMITTED from the map, so the theme's
     /// `{% if menus.<location> %}` cleanly falls back to its default chrome.
@@ -114,12 +117,14 @@ impl MenuSet {
         taxonomies: &TaxonomySet,
         front_page_id: Option<u64>,
         current_path: Option<&str>,
+        parent_path: Option<&str>,
     ) -> BTreeMap<String, Vec<MenuItemCtx>> {
         let links = Links {
             index,
             taxonomies,
             front_page_id,
             current_path,
+            parent_path,
         };
         let mut out = BTreeMap::new();
         for (location, forest) in &self.by_location {
@@ -149,6 +154,10 @@ pub struct MenuItemCtx {
     pub new_tab: bool,
     /// `true` iff this item's href is the current page (EXACT normalized-path equality).
     pub aria_current: bool,
+    /// `true` iff this item links to the page the current one belongs under (the posts page,
+    /// while a post, an archive, search results or a 404 is shown) and is not itself current:
+    /// an item never carries both flags.
+    pub current_parent: bool,
     pub children: Vec<MenuItemCtx>,
 }
 
@@ -160,6 +169,8 @@ struct Links<'a> {
     front_page_id: Option<u64>,
     /// The page the menu is shown on, if an item can be current there.
     current_path: Option<&'a str>,
+    /// The page that one belongs under, if any.
+    parent_path: Option<&'a str>,
 }
 
 /// A target resolved to its live href + (for content) its live title.
@@ -266,6 +277,10 @@ fn compose_node(node: &MenuNode, links: &Links<'_>, depth: usize) -> Option<Menu
                             && is_front_pages_own(&resolved.href, links))
                 })
                 .unwrap_or(false);
+            let current_parent = !aria_current
+                && links
+                    .parent_path
+                    .is_some_and(|pp| href_is_current(&resolved.href, resolved.local, pp));
             // A site path is sent percent-encoded once; a custom URL exactly as written.
             let href = if resolved.local {
                 encode_path(&resolved.href)
@@ -277,6 +292,7 @@ fn compose_node(node: &MenuNode, links: &Links<'_>, depth: usize) -> Option<Menu
                 href: Some(href),
                 new_tab: node.new_tab,
                 aria_current,
+                current_parent,
                 children,
             })
         }
@@ -291,6 +307,7 @@ fn compose_node(node: &MenuNode, links: &Links<'_>, depth: usize) -> Option<Menu
                     href: None,
                     new_tab: false,
                     aria_current: false,
+                    current_parent: false,
                     children,
                 })
             }
@@ -312,6 +329,7 @@ pub(crate) fn compose_forest(
         taxonomies,
         front_page_id,
         current_path: None,
+        parent_path: None,
     };
     forest
         .iter()
@@ -319,13 +337,13 @@ pub(crate) fn compose_forest(
         .collect()
 }
 
-/// Whether `href` addresses the current page: EXACT equality of the two normalized paths
-/// (never a prefix, so `/` isn't "current" on every page). `current_path` is decoded (the
-/// request path as the page fallback decoded it, or a listing's own decoded href). A `local`
-/// href is a decoded site path, compared as it is; a custom URL is written as a link would be
-/// (`/caf%C3%A9`, or `/café`), so its path is decoded first exactly as a request for it would
-/// be, after its `?query`/`#fragment` is stripped. An external URL never equals the
-/// site-relative request path.
+/// Whether `href` addresses the page at `current_path`: EXACT equality of the two
+/// normalized paths (never a prefix, so `/` isn't "current" on every page). `current_path`
+/// is decoded (the request path as the page fallback decoded it, or a listing's own decoded
+/// href). A `local` href is a decoded site path, compared as it is; a custom URL is written
+/// as a link would be (`/caf%C3%A9`, or `/café`), so its path is decoded first exactly as a
+/// request for it would be, after its `?query`/`#fragment` is stripped. An external URL
+/// never equals the site-relative request path.
 fn href_is_current(href: &str, local: bool, current_path: &str) -> bool {
     if local {
         return normalize_path(href) == normalize_path(current_path);

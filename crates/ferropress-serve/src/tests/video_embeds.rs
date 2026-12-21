@@ -54,6 +54,7 @@ async fn the_page_plays_a_video_and_the_feed_links_to_it() {
     );
     let widgets = WidgetBoard::default();
     let chrome = Chrome {
+        now: 0,
         settings: &settings,
         authors: &authors,
         menus: &menus,

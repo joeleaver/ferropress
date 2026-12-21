@@ -28,6 +28,7 @@ async fn home_page_2_serves_the_next_slice_with_self_canonical_and_title() {
         &theme,
         &NoCustomBlocks,
         &Chrome {
+            now: 0,
             settings: &settings,
             authors: &AuthorDirectory::default(),
             menus: &crate::MenuSet::default(),
@@ -96,6 +97,7 @@ async fn archive_page_2_serves_the_next_slice_with_self_canonical_and_title() {
         &theme,
         &NoCustomBlocks,
         &Chrome {
+            now: 0,
             settings: &settings,
             authors: &AuthorDirectory::default(),
             menus: &crate::MenuSet::default(),
@@ -153,6 +155,7 @@ async fn home_out_of_range_page_is_404_with_no_write_through() {
         &theme,
         &NoCustomBlocks,
         &Chrome {
+            now: 0,
             settings: &settings,
             authors: &AuthorDirectory::default(),
             menus: &crate::MenuSet::default(),
@@ -192,6 +195,7 @@ async fn archive_out_of_range_page_is_404_with_no_write_through() {
         &theme,
         &NoCustomBlocks,
         &Chrome {
+            now: 0,
             settings: &SiteSettings::defaults(),
             authors: &AuthorDirectory::default(),
             menus: &crate::MenuSet::default(),
@@ -237,6 +241,7 @@ async fn out_of_range_home_page_arms_the_range_gate_on_a_cold_cache() {
         &theme,
         &NoCustomBlocks,
         &Chrome {
+            now: 0,
             settings: &SiteSettings::defaults(),
             authors: &AuthorDirectory::default(),
             menus: &crate::MenuSet::default(),
@@ -270,6 +275,7 @@ async fn out_of_range_home_page_arms_the_range_gate_on_a_cold_cache() {
         &theme,
         &NoCustomBlocks,
         &Chrome {
+            now: 0,
             settings: &SiteSettings::defaults(),
             authors: &AuthorDirectory::default(),
             menus: &crate::MenuSet::default(),
@@ -307,6 +313,7 @@ async fn out_of_range_archive_page_arms_the_range_gate_on_a_cold_cache() {
         &theme,
         &NoCustomBlocks,
         &Chrome {
+            now: 0,
             settings: &SiteSettings::defaults(),
             authors: &AuthorDirectory::default(),
             menus: &crate::MenuSet::default(),
@@ -341,6 +348,7 @@ async fn out_of_range_archive_page_arms_the_range_gate_on_a_cold_cache() {
         &theme,
         &NoCustomBlocks,
         &Chrome {
+            now: 0,
             settings: &SiteSettings::defaults(),
             authors: &AuthorDirectory::default(),
             menus: &crate::MenuSet::default(),
@@ -384,6 +392,7 @@ async fn nested_page_shaped_like_a_pager_suffix_falls_through() {
         &theme,
         &NoCustomBlocks,
         &Chrome {
+            now: 0,
             settings: &SiteSettings::defaults(),
             authors: &AuthorDirectory::default(),
             menus: &crate::MenuSet::default(),
@@ -467,6 +476,7 @@ async fn static_front_page_2_is_404() {
         &theme,
         &NoCustomBlocks,
         &Chrome {
+            now: 0,
             settings: &settings,
             authors: &AuthorDirectory::default(),
             menus: &crate::MenuSet::default(),
@@ -511,6 +521,7 @@ async fn old_tuple_variant_galley_blob_self_heals() {
         &theme,
         &NoCustomBlocks,
         &Chrome {
+            now: 0,
             settings: &SiteSettings::defaults(),
             authors: &AuthorDirectory::default(),
             menus: &crate::MenuSet::default(),
@@ -564,6 +575,7 @@ async fn pager_hooks_present_in_built_in_theme_markup() {
         &theme,
         &NoCustomBlocks,
         &Chrome {
+            now: 0,
             settings: &settings,
             authors: &AuthorDirectory::default(),
             menus: &crate::MenuSet::default(),

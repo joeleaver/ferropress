@@ -31,6 +31,7 @@ fn site() -> SiteCtx<'static> {
         url: "https://example.com",
         logo: Some("/media/x"),
         noindex: false,
+        current_year: 2026,
     }
 }
 
@@ -42,6 +43,7 @@ fn nav() -> BTreeMap<String, Vec<MenuItemCtx>> {
             href: Some("/".to_owned()),
             new_tab: false,
             aria_current: true,
+            current_parent: false,
             children: Vec::new(),
         }],
     )])
