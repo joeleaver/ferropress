@@ -314,3 +314,31 @@ fn a_theme_with_an_out_of_range_excerpt_length_does_not_load() {
         "{err}"
     );
 }
+
+#[tokio::test]
+async fn a_pictures_words_stay_out_of_the_excerpt_and_the_description() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (store, blobs, builtin) = boot(tmp.path());
+    let dir = tmp.path().join("themes");
+    write_theme(&dir, "plain", "");
+    let plain = crate::themes::ThemeRegistry::load_dir(&dir)
+        .build("plain")
+        .unwrap();
+    let paragraph = |text: &str| serde_json::json!({"uid": text, "kind": {"type": "paragraph", "runs": [{"text": text}]}});
+    let body = serde_json::json!({"schema_version": 1, "blocks": [
+        paragraph("We dug."),
+        {"uid": "i", "kind": {"type": "image", "media": "m", "alt": "a wheelbarrow",
+            "caption": [{"text": "By the greenhouse"}]}},
+        paragraph("Then it rained."),
+    ]});
+    seed_post_with_block_tree(&store, "dug", Status::Published, body).await;
+
+    let none = TaxonomySet::default();
+    let html = serve(&store, &blobs, &plain, &none, "/").await;
+    assert_eq!(excerpts(&html), ["We dug. Then it rained."]);
+    let html = serve(&store, &blobs, &builtin, &none, "/dug").await;
+    assert!(
+        html.contains("<meta name=\"description\" content=\"We dug. Then it rained.\">"),
+        "{html}"
+    );
+}

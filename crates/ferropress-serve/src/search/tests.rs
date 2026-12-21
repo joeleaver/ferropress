@@ -20,8 +20,22 @@ fn change(kind: ChangeKind, type_name: &str, id: u64, fields: Option<Value>) -> 
 fn post(slug: &str, title: &str, text: &str, published_at: &str) -> Value {
     json!({
         "status": "published", "slug": slug, "title": title, "plaintext": text,
+        "block_tree": {"schema_version": 1, "blocks": [paragraph(text)]},
         "excerpt": "", "published_at": published_at,
     })
+}
+
+fn paragraph(text: &str) -> Value {
+    json!({"uid": "p", "kind": {"type": "paragraph", "runs": [{"text": text}]}})
+}
+
+/// `fields` with the body `blocks`, its plain text derived as a save derives it.
+fn with_body(mut fields: Value, blocks: Value) -> Value {
+    let body = json!({"schema_version": 1, "blocks": blocks});
+    let tree = ferropress_core::BlockTree::from_json_value(body.clone()).expect("a body");
+    fields["plaintext"] = json!(tree.plaintext());
+    fields["block_tree"] = body;
+    fields
 }
 
 fn put(handle: &SearchIndexHandle, id: u64, fields: Value) {
@@ -294,6 +308,34 @@ fn an_entry_takes_comments_unless_its_snapshot_says_false() {
         json!({"status": "published", "slug": "p3", "title": "Beans", "comments_open": true}),
     );
     assert_eq!(open(3), Some(true));
+}
+
+#[test]
+fn a_pictures_words_find_an_entry_and_stay_out_of_its_excerpt() {
+    let handle = SearchIndexHandle::default();
+    let image = json!({"uid": "i", "kind": {"type": "image", "media": "m",
+        "alt": "a wheelbarrow", "caption": [{"text": "By the greenhouse"}]}});
+    let dated = |slug| post(slug, "Notes", "", "2024-01-01T00:00:00Z");
+    let blocks = json!([paragraph("We dug."), image, paragraph("Then it rained.")]);
+    put(&handle, 1, with_body(dated("dug"), blocks));
+    // Nothing but a picture: its caption is what there is to show.
+    put(&handle, 2, with_body(dated("photo"), json!([image])));
+    // A body that can't be read is still found, and shows nothing.
+    let mut broken = dated("broken");
+    broken["plaintext"] = json!("a wheelbarrow in the greenhouse");
+    broken["block_tree"] = json!({"blocks": 3});
+    put(&handle, 3, broken);
+
+    for query in ["wheelbarrow", "greenhouse"] {
+        let mut hits = handle.rank_now(&Query::parse(query)).hits;
+        hits.sort_by_key(|h| h.key.id);
+        let shown: Vec<_> = hits.iter().map(|h| h.shown.default_excerpt()).collect();
+        assert_eq!(
+            shown,
+            ["We dug. Then it rained.", "By the greenhouse", ""],
+            "{query}"
+        );
+    }
 }
 
 #[test]

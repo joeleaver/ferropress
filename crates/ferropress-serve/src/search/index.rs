@@ -14,10 +14,10 @@ use std::sync::Arc;
 use ferropress_core::comments_open::{COMMENTS_OPEN_FIELD, comments_open};
 use ferropress_core::query::{Change, ChangeKind};
 use ferropress_core::value::{Value, rfc3339_to_millis};
-use ferropress_core::{Object, PAGE_TYPE, POST_TYPE, Status};
+use ferropress_core::{BlockTree, Object, PAGE_TYPE, POST_TYPE, Status};
 
 use super::words::words;
-use crate::content::{EXCERPT_CHARS_DEFAULT, listing_excerpt, plaintext_head};
+use crate::content::{EXCERPT_CHARS_DEFAULT, listing_excerpt, summary_head};
 use crate::content_index::href_from_fields;
 
 /// Whether an entry is a post or a page.
@@ -62,9 +62,11 @@ pub struct EntryShown {
     pub path: String,
     /// The author's own excerpt, trimmed (may be empty).
     pub own_excerpt: String,
-    /// The head of the entry's plain text ([`plaintext_head`]), which [`Self::excerpt`] cuts
-    /// to a length when the author wrote no excerpt. Kept uncut, as a listing row bakes it,
-    /// so the results page can follow the active theme's `[listing] excerpt_chars`.
+    /// The head of the body's prose ([`summary_head`]), which [`Self::excerpt`] cuts to a
+    /// length when the author wrote no excerpt; empty when they did. Kept uncut, as a listing
+    /// row bakes it, so the results page can follow the active theme's `[listing]
+    /// excerpt_chars`. An entry found by a picture's alt text or caption, which the prose
+    /// leaves out, shows the same.
     pub summary_head: String,
     /// The publish instant, epoch milliseconds UTC.
     pub published_at: Option<i64>,
@@ -137,6 +139,8 @@ struct PreparedEntry {
 /// snapshot alike.
 pub(super) struct Fields<'a> {
     pub(super) string: &'a dyn Fn(&str) -> Option<String>,
+    /// The body, as stored.
+    pub(super) block_tree: Option<&'a serde_json::Value>,
     pub(super) published_at: Option<i64>,
     /// The entry's own comments setting, read as [`comments_open`] reads it.
     pub(super) comments_open: bool,
@@ -164,6 +168,10 @@ impl KeywordIndex {
         };
         let fields = Fields {
             string: &string,
+            block_tree: match obj.get("block_tree") {
+                Some(Value::Json(json)) => Some(json),
+                _ => None,
+            },
             published_at: obj.get("published_at").and_then(Value::as_datetime),
             comments_open: comments_open(obj),
         };
@@ -206,6 +214,7 @@ impl KeywordIndex {
         );
         let fields = Fields {
             string: &string,
+            block_tree: snapshot.get("block_tree").filter(|v| !v.is_null()),
             published_at,
             comments_open,
         };
@@ -281,7 +290,11 @@ fn prepare(type_name: &str, fields: &Fields<'_>) -> Option<PreparedEntry> {
     let title = (fields.string)("title").unwrap_or_default();
     let text = (fields.string)("plaintext").unwrap_or_default();
     let excerpt = (fields.string)("excerpt").unwrap_or_default();
-    let summary_head = plaintext_head(&text);
+    let own_excerpt = excerpt.trim().to_owned();
+    let summary_head = match fields.block_tree {
+        Some(json) if own_excerpt.is_empty() => body_head(json, &path),
+        _ => String::new(),
+    };
     let mut uses: BTreeMap<String, Uses> = BTreeMap::new();
     for word in words(&title) {
         let u = uses.entry(word).or_default();
@@ -297,7 +310,7 @@ fn prepare(type_name: &str, fields: &Fields<'_>) -> Option<PreparedEntry> {
         shown: EntryShown {
             title,
             path,
-            own_excerpt: excerpt.trim().to_owned(),
+            own_excerpt,
             summary_head,
             published_at: fields.published_at,
             comments_open: fields.comments_open,
@@ -305,4 +318,19 @@ fn prepare(type_name: &str, fields: &Fields<'_>) -> Option<PreparedEntry> {
         text_words: text_len,
         uses,
     })
+}
+
+/// The [`summary_head`] of a stored body. One that doesn't parse has none (logged), as in a
+/// listing row: the entry is still found, by its title and text.
+fn body_head(block_tree: &serde_json::Value, path: &str) -> String {
+    match BlockTree::from_json_value(block_tree.clone()) {
+        Ok(tree) => summary_head(&tree),
+        Err(e) => {
+            tracing::warn!(
+                error = %e, path,
+                "could not parse a searchable entry's block tree; its results show no excerpt",
+            );
+            String::new()
+        }
+    }
 }

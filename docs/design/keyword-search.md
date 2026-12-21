@@ -42,7 +42,7 @@ Three choices were open: a stored index (new types in the store), a store query 
   load once, then apply each change from the feed. A search costs only memory reads.
 
 **Memory on a large site.** The index keeps no text: per entry its title, address, the
-author's excerpt, the start of its text (at most 1,001 characters, the most a theme's
+author's excerpt or else the start of its prose (at most 1,001 characters, the most a theme's
 `[listing] excerpt_chars` can cut; 155 before the release after 0.15.0, so up to about 10 MB
 more on a site of ten thousand entries), its publish date and whether it takes comments, and per distinct word a list of (entry, count in
 title, count in text). Ten thousand posts of a thousand words each, about 300 distinct words
@@ -60,7 +60,7 @@ longer than the server takes to apply that change. A server that falls behind it
 reseeds (the resync path) reseeds this index too.
 
 **Applying a change.** The change carries the entry's full scalar snapshot (title, status,
-`plaintext`, excerpt, slug or path, publish date), so the index updates with no store read. An
+`plaintext`, body, excerpt, slug or path, publish date), so the index updates with no store read. An
 entry's old words are removed and its new ones added, under a write lock held only for that
 entry, so a large site doesn't copy its whole index per edit (unlike the content index, whose
 maps are small enough to copy).
@@ -82,6 +82,11 @@ search.pager        page, total_pages, newer, older; absent on a single page
 ```
 
 A result's excerpt is cut to the theme's `[listing] excerpt_chars`, as a listing row's is.
+Words are matched in `plaintext`, which holds pictures' alt texts and captions, but the excerpt
+is derived from the body without them, as a listing row's is (`BlockTree::summary_text`): in the
+middle of the prose they read as noise. So an entry found only by a picture's words shows its
+ordinary excerpt, there and in `/api/search` and `search_content`. The index parses the body for
+this only when the author wrote no excerpt; nothing about it is stored.
 Its byline, terms and featured image are links, which no change snapshot carries, so the page
 reads them for the results it lists only: one batched read per relation and kind (a post's
 author, terms and featured image, a page's author and featured image) and one for the media,

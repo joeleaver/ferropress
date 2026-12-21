@@ -26,7 +26,7 @@ fn long_text() -> String {
 }
 
 /// Seed a published `type_name` entry at `slug` titled `title`, its text `text`, as the admin
-/// stores one (the keyword index reads `plaintext`).
+/// stores one (the keyword index reads `plaintext` for its words and the body for its excerpt).
 async fn seed_entry(
     store: &Arc<dyn RhypeStore>,
     type_name: &str,
@@ -42,6 +42,10 @@ async fn seed_entry(
     fields.insert("status".to_owned(), Value::String("published".to_owned()));
     fields.insert("title".to_owned(), Value::String(title.to_owned()));
     fields.insert("plaintext".to_owned(), Value::String(text.to_owned()));
+    let body = serde_json::json!({"schema_version": 1, "blocks": [
+        {"uid": "p", "kind": {"type": "paragraph", "runs": [{"text": text}]}}
+    ]});
+    fields.insert("block_tree".to_owned(), Value::Json(body));
     fields.insert("excerpt".to_owned(), Value::String(String::new()));
     fields.insert(
         "published_at".to_owned(),
