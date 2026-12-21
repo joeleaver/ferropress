@@ -49,7 +49,8 @@ pub(super) fn minimal_with_files(edits: &[(&str, &str, &str)]) -> ThemeUnderChec
         .expect("the edited example theme must still load, so the contract check is what fails")
 }
 
-pub(super) fn copy_dir(from: &Path, to: &Path) {
+/// Copy the directory tree at `from` to `to`.
+pub(crate) fn copy_dir(from: &Path, to: &Path) {
     std::fs::create_dir_all(to).unwrap();
     for entry in std::fs::read_dir(from).unwrap() {
         let entry = entry.unwrap();
