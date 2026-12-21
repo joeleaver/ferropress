@@ -60,6 +60,15 @@ impl Text {
         }
     }
 
+    /// Words already accounted for in the document they were read from (it has been
+    /// settled), so whatever they become logs nothing more.
+    pub(crate) fn settled(runs: Vec<InlineRun>) -> Self {
+        Text {
+            runs,
+            ..Text::default()
+        }
+    }
+
     pub(crate) fn runs(&self) -> &[InlineRun] {
         &self.runs
     }
