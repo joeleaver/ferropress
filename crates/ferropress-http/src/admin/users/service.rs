@@ -13,6 +13,7 @@ use tokio::sync::MutexGuard;
 
 use ferropress_auth::hash_password;
 use ferropress_core::USER_TYPE;
+use ferropress_core::author_slug::{self, AUTHOR_SLUG_FIELD};
 use ferropress_core::error::CoreError;
 use ferropress_core::role::{Capability, Role};
 use ferropress_core::session::set_password_hash;
@@ -86,13 +87,14 @@ pub async fn create(
     ensure_free(state, "email", &email, None)
         .await
         .map_err(|e| e.on_field("email"))?;
-    let fields = users::new_user_fields(NewUser {
+    let mut fields = users::new_user_fields(NewUser {
         username,
         display_name,
         email,
         role,
         password_hash,
     });
+    author_slug::add_author_slug(state.store.as_ref(), &mut fields).await?;
     let id = state
         .store
         .create(&TypeName::from(USER_TYPE), fields)
@@ -262,6 +264,14 @@ async fn ensure_free(
 fn unique_to_conflict(err: CoreError) -> AdminError {
     match err {
         CoreError::UniqueViolation { field, .. } => {
+            if field == AUTHOR_SLUG_FIELD {
+                // Taken between the free-slug check and the write, by a writer outside the
+                // user lock (the CLI, another instance): nothing about the input was wrong.
+                return AdminError::Conflict(
+                    "another account was given the same author address at the same moment; try again"
+                        .to_owned(),
+                );
+            }
             let (name, key) = if field == "slug" {
                 ("username", "username")
             } else {
@@ -280,6 +290,9 @@ fn user_row(row: &Object, posts: usize, pages: usize) -> Result<UserRow, AdminEr
         id: row.id.0,
         username: str_field(row, "slug").unwrap_or_default(),
         display_name: str_field(row, "display_name").unwrap_or_default(),
+        author_slug: author_slug::author_slug_of(row)
+            .unwrap_or_default()
+            .to_owned(),
         email: str_field(row, "email").unwrap_or_default(),
         role: role_of(row)?,
         password_set: str_field(row, "password_hash").is_some_and(|h| !h.is_empty()),

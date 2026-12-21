@@ -17,6 +17,8 @@ pub(super) struct UserForm {
     pub(super) display_name: String,
     pub(super) email: String,
     pub(super) role: String,
+    /// Shown, never sent: the author address can't be edited.
+    pub(super) author_slug: String,
 }
 
 impl UserForm {
@@ -27,6 +29,7 @@ impl UserForm {
             display_name: row.display_name.clone(),
             email: row.email.clone(),
             role: row.role.clone(),
+            author_slug: row.author_slug.clone(),
         }
     }
 
@@ -170,6 +173,7 @@ mod tests {
             id,
             username: username.to_owned(),
             display_name: display.to_owned(),
+            author_slug: String::new(),
             email: format!("{username}@x.test"),
             role: role.to_owned(),
             password_set: true,
@@ -204,6 +208,7 @@ mod tests {
             display_name: "  ".to_owned(),
             email: " bo@x.test".to_owned(),
             role: "author".to_owned(),
+            author_slug: String::new(),
         };
         let body = new_user(&form, " pass word ");
         assert_eq!(body.username, "bo");

@@ -33,6 +33,8 @@ async fn an_administrator_creates_promotes_and_deletes_a_user_with_reassignment(
     let ed = created["user"]["id"].as_u64().unwrap();
     assert_eq!(created["user"]["role"], "editor");
     assert_eq!(created["user"]["password_set"], false);
+    // The author address comes from the display name, never the username.
+    assert_eq!(created["user"]["author_slug"], "ed-itor");
     assert!(created["user"].get("password_hash").is_none());
     // No password: the account can't sign in, whatever is tried.
     for guess in ["", "hunter2hunter2"] {
@@ -79,6 +81,10 @@ async fn an_administrator_creates_promotes_and_deletes_a_user_with_reassignment(
     .await;
     assert_eq!(changed["user"]["role"], "author");
     assert_eq!(changed["user"]["display_name"], "Ed");
+    assert_eq!(
+        changed["user"]["author_slug"], "ed-itor",
+        "a rename keeps the author address"
+    );
 
     // Ed authors a post; deleting Ed needs an heir, then the post is Jane's.
     let ed_token = {

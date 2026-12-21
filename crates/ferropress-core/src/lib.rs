@@ -22,6 +22,7 @@
 
 pub mod actor;
 pub mod api_tokens;
+pub mod author_slug;
 pub mod block;
 pub mod bootstrap;
 pub mod comments_open;

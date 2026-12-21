@@ -215,6 +215,19 @@ fn account_fields(screen: UsersScreen, new: bool) -> NodeHandle {
                     }
                 }
             }
+            if !new {
+                div { class: "setrow",
+                    div { class: "setrow__label", "Author address" }
+                    div { class: "setrow__control",
+                        p { class: "setrow__value",
+                            {move || screen.form.with(|f| author_address(&f.author_slug))}
+                        }
+                        p { class: "setrow__help",
+                            "Their posts are listed here when they have published any. Made from the display name when the account was made; a rename keeps it."
+                        }
+                    }
+                }
+            }
             div { class: "setrow",
                 div { class: "setrow__label", aria-hidden: "true", "Email" }
                 div { class: "setrow__control",
@@ -394,5 +407,14 @@ fn delete_button(screen: UsersScreen, needs_heir: bool) -> NodeHandle {
                 {move || if busy.get() == Busy::Deleting { "Deleting\u{2026}" } else { "Delete user" }}
             }
         }
+    }
+}
+
+/// The author archive's address for `slug`, as the Users screen shows it.
+fn author_address(slug: &str) -> String {
+    if slug.is_empty() {
+        "\u{2014}".to_owned()
+    } else {
+        format!("/author/{slug}")
     }
 }
