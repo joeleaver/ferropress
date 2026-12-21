@@ -497,11 +497,9 @@ impl Converter<'_, '_> {
     /// A text node, by the flow's rules, in the colour it keeps.
     fn text(&mut self, node: NodeRef<Node>, text: &str, style: &Style, f: &mut Flow) {
         let colored;
-        let linked = style.href.is_some();
-        self.link_color_moved |= linked && self.colors.link_differs(node);
-        let style = match self.colors.of(node, linked) {
+        let style = match self.colors.take(node, style.href.is_some()) {
             Some(color) => {
-                colored = style.with_color(Some(color.clone()));
+                colored = style.with_color(Some(color));
                 &colored
             }
             None => style,

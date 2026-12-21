@@ -97,7 +97,8 @@ impl Issue {
 
     /// Attach the raw source this issue is about, shortened to a readable length.
     pub fn with_detail(mut self, detail: impl AsRef<str>) -> Self {
-        self.detail = Some(clip(detail.as_ref()));
+        let source = crate::content::without_link_colors(detail.as_ref());
+        self.detail = Some(clip(&source));
         self
     }
 }

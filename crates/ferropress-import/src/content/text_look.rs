@@ -15,9 +15,11 @@
 //! A font size set as a CSS `font-size` or a `has-<slug>-font-size` class is accounted for by
 //! [`super::font_size`]; only `<font size>`, which that doesn't read, is counted here. A
 //! `core/button` block in a group of buttons has its own colours reported with the button
-//! ([`super::buttons`]), so its link's are not counted again. A container block whose inner blocks are converted one by
-//! one (a group, a column) saves its colours on a wrapper with no text of its own: those are
-//! read from its attributes ([`Converter::container_text_look`]).
+//! ([`super::buttons`]), so its link's are not counted again. A container block whose inner
+//! blocks are converted one by one (a group, a column) saves its colours on a wrapper with no
+//! text of its own: those are read from its attributes ([`Converter::under_container`]).
+//! Which text colour words were drawn in, and whether they lost it, is
+//! [`super::text_color`]'s to say.
 
 use std::collections::{BTreeSet, HashSet};
 use std::rc::Rc;
@@ -27,8 +29,9 @@ use scraper::{ElementRef, Html, Node};
 
 use super::Converter;
 use super::buttons::STYLE_DROPPED;
-use super::gutenberg::{GBlock, Inner, LINK_COLOR_ATTR, preset_as_css};
+use super::gutenberg::GBlock;
 use super::html::DROPPED;
+use super::text_color::{Color, Colors, Place, Setting};
 use crate::report::{Issue, Level, MAX_DETAIL_CHARS};
 
 /// What a place sets for its text.
@@ -57,42 +60,24 @@ impl Kind {
     }
 }
 
-/// The values one element sets, by [`Kind`]. `Some("")` resets to the page's default.
+/// The values one element sets, by [`Kind`]. `Some("")` resets to the page's default. (Its
+/// text colour is [`Look::color`].)
 type Set = [Option<String>; 4];
 
-/// What one element sets for its text: the values, and the colour a run keeps for the
-/// text colour it sets ([`super::text_color`]), if it can keep one.
+/// What one element sets for its text.
 #[derive(Debug, Default)]
 pub(crate) struct Look {
     set: Set,
-    pub(crate) kept: Option<String>,
-    /// Whether it asks for the colour around it (`color: inherit`).
-    inherits_color: bool,
+    /// The text colour ([`super::text_color`]).
+    pub(crate) color: Option<Setting>,
+    /// The colour converters 15 to 18 kept for it (`Some(None)`: none), if they read one.
+    pub(crate) before: Option<Option<Rc<str>>>,
 }
 
 impl Look {
-    /// Whether it sets a text colour, or resets it.
-    pub(crate) fn set_color(&self) -> bool {
-        self.set[Kind::Color.index()].is_some()
-    }
-
-    /// Whether the colour around `el`, which has this look, stops at it: a link is drawn in
-    /// the theme's link colour, or its block's ([`block_link_color`]), not the one it would
-    /// inherit, unless it asks for that one.
-    pub(crate) fn stops_color(&self, el: ElementRef) -> bool {
-        el.value().name() == "a" && el.value().attr("href").is_some() && !self.inherits_color
-    }
-
     /// The background it sets: `Some("")` resets it, `None` leaves it as it is.
     pub(crate) fn background(&self) -> Option<&str> {
         self.set[Kind::Background.index()].as_deref()
-    }
-
-    fn color(&mut self, value: Option<String>, kept: impl FnOnce(&str) -> Option<String>) {
-        if let Some(v) = value {
-            self.kept = if v.is_empty() { None } else { kept(&v) };
-            self.set[Kind::Color.index()] = Some(v);
-        }
     }
 }
 
@@ -139,23 +124,28 @@ type Around = [Option<usize>; 4];
 
 impl Converter<'_, '_> {
     /// Count the places in `doc`, a document the conversion read, that set a look its text
-    /// loses. The text nodes in `kept` kept their colour ([`super::text_color`]): a colour
-    /// is lost only on the rest. Nor is one from outside a link lost on the link's words,
-    /// which were never drawn in it ([`Look::stops_color`]).
-    pub(crate) fn text_looks(&mut self, doc: &Html, kept: &HashSet<NodeId>) {
+    /// loses. Its text colours are in `colors`, which says which were lost
+    /// ([`Colors::lost`]), given the text nodes whose words are in a block's runs.
+    pub(crate) fn text_looks(&mut self, doc: &Html, colors: &Colors, in_runs: &HashSet<NodeId>) {
         let mut open: Vec<Open> = Vec::new();
-        // Each step carries, by kind, the value in effect and the place that set it, and the
-        // block's Link colour.
-        let mut left: Vec<(NodeRef<Node>, Around, Option<Rc<str>>)> =
-            vec![(*doc.root_element(), Default::default(), None)];
-        while let Some((node, mut around, mut block_link)) = left.pop() {
+        // The text colours lost, in order. A step compares no values, however long they are.
+        let mut lost: Vec<(NodeId, &Rc<Color>)> = Vec::new();
+        let mut seen = HashSet::new();
+        // Each step carries, by kind, the value in effect and the place that set it.
+        let mut left: Vec<(NodeRef<Node>, Around)> =
+            vec![(*doc.root_element(), Default::default())];
+        while let Some((node, mut around)) = left.pop() {
             match node.value() {
                 Node::Text(t) if !t.trim().is_empty() => {
-                    let colored = kept.contains(&node.id());
-                    for (kind, i) in KINDS.into_iter().zip(around) {
-                        if let Some(i) = i.filter(|_| !(colored && kind == Kind::Color)) {
-                            open[i].shown = true;
+                    for i in around.into_iter().flatten() {
+                        open[i].shown = true;
+                    }
+                    match colors.lost(node.id(), in_runs) {
+                        Some((color, Place::At(el))) if seen.insert((el, Rc::as_ptr(color))) => {
+                            lost.push((el, color));
                         }
+                        Some((_, Place::Outside)) => self.outside.lost = true,
+                        _ => {}
                     }
                 }
                 Node::Element(e) if DROPPED.contains(&e.name()) => {}
@@ -163,18 +153,7 @@ impl Converter<'_, '_> {
                     let Some(el) = ElementRef::wrap(node) else {
                         continue;
                     };
-                    let mut look = self.looks_of(el);
-                    if look.stops_color(el) {
-                        around[Kind::Color.index()] = None;
-                        if !look.set_color() && takes_link_color(el) {
-                            look.set[Kind::Color.index()] =
-                                block_link.as_deref().map(str::to_owned);
-                        }
-                    }
-                    if let Some(value) = block_link_color(el) {
-                        block_link = Some(Rc::from(value));
-                    }
-                    for (kind, value) in KINDS.into_iter().zip(look.set) {
+                    for (kind, value) in KINDS.into_iter().zip(self.looks_of(el).set) {
                         let Some(value) = value else { continue };
                         let now = &mut around[kind.index()];
                         if now.is_some_and(|i| open[i].value == value) {
@@ -195,13 +174,18 @@ impl Converter<'_, '_> {
                         });
                         *now = Some(open.len() - 1);
                     }
-                    left.extend(
-                        node.children()
-                            .rev()
-                            .map(|c| (c, around, block_link.clone())),
-                    );
+                    left.extend(node.children().rev().map(|c| (c, around)));
                 }
                 _ => {}
+            }
+        }
+        // A block's text and *Link* colours may be the same one: lost once.
+        let mut once = HashSet::new();
+        for (el, color) in lost {
+            if once.insert((el, color.shown()))
+                && let Some(el) = doc.tree.get(el).and_then(ElementRef::wrap)
+            {
+                self.text_color_lost(color.shown(), opener(el));
             }
         }
         for place in open.into_iter().filter(|p| p.shown && !p.value.is_empty()) {
@@ -218,7 +202,10 @@ impl Converter<'_, '_> {
             return look;
         }
         if e.name() == "font" {
-            look.color(e.attr("color").and_then(css_value), |v| self.css_color(v));
+            if let Some(value) = e.attr("color") {
+                look.color = self.setting(value, false);
+                look.before = self.kept_before(value);
+            }
             look.set[Kind::Font.index()] = e.attr("face").and_then(css_value);
             look.set[Kind::Size.index()] = e.attr("size").and_then(css_value);
         }
@@ -226,83 +213,87 @@ impl Converter<'_, '_> {
             // A browser draws a `<mark>` on yellow unless it says otherwise.
             look.set[Kind::Background.index()] = Some("highlight".to_owned());
         }
+        let mut classed = false;
         for class in e.classes() {
             match class_look(class) {
                 Some((Kind::Color, slug)) => {
-                    look.color(Some(slug.to_owned()), |v| self.slug_color(v));
+                    classed = true;
+                    look.color = Some(self.slug_setting(slug));
+                    look.before = Some(self.slug_color(slug).map(Rc::from));
                 }
                 Some((kind, slug)) => look.set[kind.index()] = Some(slug.to_owned()),
                 None => {}
             }
         }
-        let set = &mut look.set;
-        let mut style_color = None;
-        if let Some(style) = e.attr("style") {
-            for decl in style.split(';') {
-                let Some((key, value)) = decl.split_once(':') else {
+        // The last declaration wins, as in CSS; one that changes nothing doesn't.
+        let mut color = None;
+        for decl in e.attr("style").unwrap_or_default().split(';') {
+            let Some((key, value)) = decl.split_once(':') else {
+                continue;
+            };
+            let kind = match key.trim().to_ascii_lowercase().as_str() {
+                "color" => {
+                    color = self.setting(value, e.name() == "a").or(color);
+                    look.before = self.kept_before(value).or(look.before);
                     continue;
-                };
-                let kind = match key.trim().to_ascii_lowercase().as_str() {
-                    "color" => Kind::Color,
-                    "background-color" | "background" => Kind::Background,
-                    "font-family" => Kind::Font,
-                    _ => continue,
-                };
-                // The last declaration wins, as in CSS; one that changes nothing doesn't.
-                let value_set =
-                    css_value(value).filter(|_| kind != Kind::Color || !inherits(value));
-                match value_set {
-                    Some(v) if kind == Kind::Background && is_transparent(&v) => {
-                        set[kind.index()] = None;
-                    }
-                    v @ Some(_) if kind == Kind::Color => style_color = v,
-                    v @ Some(_) => set[kind.index()] = v,
-                    None if kind == Kind::Color => look.inherits_color = inherits(value),
-                    None => {}
                 }
+                "background-color" | "background" => Kind::Background,
+                "font-family" => Kind::Font,
+                _ => continue,
+            };
+            match css_value(value) {
+                Some(v) if kind == Kind::Background && is_transparent(&v) => {
+                    look.set[kind.index()] = None;
+                }
+                v @ Some(_) => look.set[kind.index()] = v,
+                None => {}
             }
         }
-        look.color(style_color, |v| self.css_color(v));
+        // WordPress's colour classes are `!important`: the colour around the element is not
+        // asked for over one.
+        if !(classed && matches!(color, Some(Setting::Around))) {
+            look.color = color.or(look.color);
+        }
         look
     }
 
+    /// The colour converters 15 to 18 kept for the CSS `value` of an element's `color`
+    /// (`Some(None)`: none), if they read it as setting one. They took `unset` and `revert`
+    /// for the page's own colour, and passed over `inherit`.
+    fn kept_before(&self, value: &str) -> Option<Option<Rc<str>>> {
+        let value = css_value(value)?;
+        Some(match value.as_str() {
+            "" => None,
+            v => self.css_color(v).map(Rc::from),
+        })
+    }
+
     /// Count a container block's own text colour and font, from its attributes: what it
-    /// saved is a wrapper around its inner blocks, with no text of its own. So is its *Link*
-    /// colour, when it holds a link and the colour is another than its text's.
-    pub(crate) fn container_text_look(&mut self, b: &GBlock) {
+    /// saved is a wrapper around its inner blocks, with no text of its own. Gives the colour.
+    pub(super) fn container_text_look(&mut self, b: &GBlock) -> Option<String> {
         let style = b.attrs.get("style");
         let at = |path: &[&str]| {
             path.iter()
                 .try_fold(style?, |v, k| v.get(k))
                 .and_then(|v| v.as_str())
-                .filter(|v| !v.trim().is_empty())
-                .map(str::to_owned)
+                .map(|v| v.strip_prefix("var:preset|color|").unwrap_or(v))
         };
-        let color = b
-            .attr_str("textColor")
-            .map(str::to_owned)
-            .or_else(|| at(&["color", "text"]));
+        let color = b.attr_str("textColor").or_else(|| at(&["color", "text"]));
         let font = b
             .attr_str("fontFamily")
-            .map(str::to_owned)
             .or_else(|| at(&["typography", "fontFamily"]));
-        let text = [
-            color.as_deref().map(preset_as_css),
-            b.attr_str("textColor")
-                .map(|slug| preset_as_css(&format!("var:preset|color|{slug}"))),
-        ];
-        let link = b
-            .link_color()
-            .filter(|l| !text.iter().flatten().any(|t| t == l) && holds_link(b));
-        for (kind, value) in [
-            (Kind::Color, color),
-            (Kind::Color, link),
-            (Kind::Font, font),
-        ] {
-            if let Some(value) = value.filter(|v| !v.trim().is_empty()) {
-                self.look_lost(kind, value.trim().to_owned(), b.opener().to_owned());
+        let [color, font] = [color, font].map(|v| v.map(str::trim).filter(|v| !v.is_empty()));
+        for (kind, value) in [(Kind::Color, color), (Kind::Font, font)] {
+            if let Some(value) = value {
+                self.look_lost(kind, value.to_owned(), b.opener().to_owned());
             }
         }
+        color.map(str::to_ascii_lowercase)
+    }
+
+    /// Count a place, with the start tag `tag`, that set a text colour now lost.
+    pub(super) fn text_color_lost(&mut self, shown: &str, tag: String) {
+        self.look_lost(Kind::Color, shown.to_owned(), tag);
     }
 
     fn look_lost(&mut self, kind: Kind, value: String, tag: String) {
@@ -387,50 +378,28 @@ fn class_look(class: &str) -> Option<(Kind, &str)> {
     (!slug.is_empty()).then_some((kind, slug))
 }
 
-/// A CSS value as the report shows it: trimmed, lowercase, without `!important`. `None` for
-/// one that changes nothing (`inherit`, `currentcolor`, empty); `Some("")` for one that goes
-/// back to the page's default (`initial`, `unset`, `revert`).
-fn css_value(value: &str) -> Option<String> {
+/// A CSS value as the report shows it: trimmed, lowercase, without `!important`.
+pub(super) fn css_text(value: &str) -> String {
     let value = value.to_ascii_lowercase().replace("!important", "");
-    let value = value.trim();
-    match value {
+    value.trim().to_owned()
+}
+
+/// [`css_text`] of a background or font (and of a text colour, as converters 15 to 18 read
+/// it: [`Converter::kept_before`]). `None` for one that changes nothing (`inherit`,
+/// `currentcolor`, empty); `Some("")` for one that goes back to the page's default
+/// (`initial`, `unset`, `revert`).
+fn css_value(value: &str) -> Option<String> {
+    let value = css_text(value);
+    match value.as_str() {
         "" | "inherit" | "currentcolor" => None,
         "initial" | "unset" | "revert" | "revert-layer" => Some(String::new()),
-        v => Some(v.to_owned()),
+        _ => Some(value),
     }
-}
-
-/// The *Link* colour of the block whose element `el` is
-/// ([`GBlock::html_with_link_colors`]).
-pub(super) fn block_link_color(el: ElementRef) -> Option<String> {
-    el.value().attr(LINK_COLOR_ATTR).and_then(css_value)
-}
-
-/// Whether the link `el` is drawn in its block's *Link* colour: WordPress's rule for that
-/// colour leaves out links that are buttons.
-pub(super) fn takes_link_color(el: ElementRef) -> bool {
-    !el.value()
-        .classes()
-        .any(|c| matches!(c, "wp-element-button" | "wp-block-button__link"))
-}
-
-/// Whether the HTML in `b`, at any depth, has a link.
-fn holds_link(b: &GBlock) -> bool {
-    b.inner.iter().any(|piece| match piece {
-        Inner::Html(h) => h.contains("<a ") || h.contains("<A "),
-        Inner::Block(inner) => holds_link(inner),
-    })
-}
-
-/// Whether a CSS colour is the one around the element (`unset` is `inherit` for a colour).
-fn inherits(value: &str) -> bool {
-    let value = value.to_ascii_lowercase().replace("!important", "");
-    matches!(value.trim(), "inherit" | "currentcolor" | "unset")
 }
 
 /// Whether a background colour draws nothing: the block editor writes
 /// `background-color:rgba(0, 0, 0, 0)` on every inline colour it makes.
-fn is_transparent(value: &str) -> bool {
+pub(super) fn is_transparent(value: &str) -> bool {
     let compact: String = value.chars().filter(|c| !c.is_whitespace()).collect();
     compact.is_empty()
         || compact == "transparent"
@@ -444,7 +413,7 @@ fn is_transparent(value: &str) -> bool {
 /// An element's start tag, for the report.
 fn opener(el: ElementRef) -> String {
     let mut tag = format!("<{}", el.value().name());
-    for (key, value) in el.value().attrs().filter(|(k, _)| *k != LINK_COLOR_ATTR) {
+    for (key, value) in el.value().attrs() {
         tag.push_str(&format!(" {key}=\"{value}\""));
     }
     tag.push('>');

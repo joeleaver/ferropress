@@ -91,14 +91,16 @@ use super::Converted;
 ///   gallery's pictures to their files (see [`ENLARGE_DROPPED`]).
 /// - **19**: a link's words keep only a colour set on the `<a>` or inside it, or else their
 ///   block's own *Link* colour, as the old site drew them, where versions 15 to 18 put a
-///   colour from around the link on them, and dropped the *Link* colour, without a word
-///   (see [`LINK_COLOR_FORCED`]).
+///   colour from around the link on them, and dropped the *Link* colour, without a word;
+///   and `unset` and `revert`, which those took for no colour, are the colour around the
+///   element, as `inherit` is wherever it stands (see [`LINK_COLOR_FORCED`]).
 pub const CONVERTER_VERSION: u64 = 19;
 
 /// What converters 15 to 18 did with a link inside coloured text: they put the text's colour
-/// on the link's words, which hid the theme's link colour. They never reported it;
-/// [`earlier_codes`] assumes it for a body in which this converter draws a link in another
-/// colour than the text around it, so a re-run converts that entry again. Converters before 15 kept no colour at all.
+/// on the link's words, which hid the theme's link colour, or its block's. They never reported
+/// it; [`earlier_codes`] assumes it for a body in which this converter gives some words
+/// another colour than they did, or none, so a re-run converts that entry again. Converters
+/// before 15 kept no colour at all.
 pub const LINK_COLOR_FORCED: &str = "link_color_forced";
 
 /// What a converter before version 17 lost of a Lightbox Block gallery: all of it. It
@@ -227,8 +229,8 @@ pub struct Summary {
     pub holds_lightbox: bool,
     /// An image or gallery that enlarges on click.
     pub holds_enlarge: bool,
-    /// A link that shows another colour than the text around it, or none.
-    pub holds_link_in_color: bool,
+    /// Words, a link's as a rule, in another colour than converters 15 to 18 gave them.
+    pub holds_moved_color: bool,
 }
 
 impl Summary {
@@ -274,7 +276,7 @@ impl Summary {
             }),
             holds_more: converted.tree.more_at().is_some(),
             holds_lightbox: converted.lightbox,
-            holds_link_in_color: converted.link_color_moved,
+            holds_moved_color: converted.link_color_moved,
             holds_enlarge: holds(&converted.tree.blocks, &|k| {
                 matches!(
                     k,
@@ -350,7 +352,7 @@ pub fn earlier_codes(
     if version < 18 && now.holds_enlarge {
         codes.insert(ENLARGE_DROPPED);
     }
-    if (15..19).contains(&version) && now.holds_link_in_color {
+    if (15..19).contains(&version) && now.holds_moved_color {
         codes.insert(LINK_COLOR_FORCED);
     }
     codes

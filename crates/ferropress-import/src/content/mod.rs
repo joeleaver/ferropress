@@ -65,6 +65,7 @@ pub use font_size::matching_size;
 pub use gutenberg::{GBlock, Inner, parse as parse_blocks};
 pub use styles::{CARD, NoStyles, Signals, Styles, container_style};
 pub use text_color::matching_color;
+pub(crate) use text_color::without_link_colors;
 pub use version::CONVERTER_VERSION;
 
 /// What the importer has made of the old site's objects, for rewriting links.
@@ -152,8 +153,8 @@ pub struct Converted {
     /// Whether it held a Lightbox Block gallery (`lbb/lightbox`), which a converter
     /// before version 17 left out.
     pub lightbox: bool,
-    /// Whether a link's words were in a colour from outside the link, which they don't keep
-    /// ([`text_color`]).
+    /// Whether some words, a link's as a rule, are in another colour than converters 15 to 18
+    /// gave them, or in none ([`text_color`]).
     pub link_color_moved: bool,
 }
 
@@ -232,7 +233,7 @@ pub(crate) struct Converter<'c, 'a> {
     pub(crate) image_repicked: bool,
     /// Whether the body holds a Lightbox Block gallery ([`lightbox`]).
     pub(crate) lightbox: bool,
-    /// Whether a link's words show another colour than the one around the link
+    /// Whether some words took another colour than converters 15 to 18 gave them
     /// ([`text_color`]).
     pub(crate) link_color_moved: bool,
     /// Which text came to wear its font size.
@@ -241,6 +242,8 @@ pub(crate) struct Converter<'c, 'a> {
     lost_looks: text_look::LostLooks,
     /// The colour each text node of the document being read keeps.
     pub(crate) colors: text_color::Colors,
+    /// The *Link* colour around the documents being read.
+    pub(crate) outside: text_color::Outside,
     /// Whether the walk is in a `core/button` block, whose own colours are reported with it.
     pub(crate) in_button_block: bool,
 }
@@ -269,6 +272,7 @@ impl<'c, 'a> Converter<'c, 'a> {
             sizes: font_size::worn::Sizes::default(),
             lost_looks: text_look::LostLooks::default(),
             colors: text_color::Colors::default(),
+            outside: text_color::Outside::default(),
             in_button_block: false,
         }
     }
