@@ -151,6 +151,7 @@ pub(crate) fn image_block(node: &DocNode) -> Block {
             align: None,
             href: None,
             width,
+            enlarge: false,
         },
         Vec::new(),
     )
