@@ -1,5 +1,7 @@
 # Rust
 /target/
+# cargo-alt's second build dir (a parallel build that doesn't block `cargo check`).
+/target-alt/
 # xtask is a separate (excluded) crate with its own target dir, which the root
 # `/target/` rule above does not cover.
 /xtask/target/
