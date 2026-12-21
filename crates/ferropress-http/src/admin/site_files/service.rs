@@ -67,6 +67,33 @@ pub async fn list(state: &AppState, who: &AuthedUser) -> Result<Vec<SiteFileRow>
     Ok(rows)
 }
 
+/// Whether [`upload`] would take a new file at `path`, a site of `count` files, as far as can
+/// be told without its bytes: the path and what else may hold it, and the [`MAX_FILES`] cap.
+/// An import asks before it downloads the file, and in a dry run.
+pub(crate) async fn check_new(
+    state: &AppState,
+    who: &AuthedUser,
+    path: &str,
+    count: usize,
+) -> Result<(), AdminError> {
+    who.require(Capability::ManageSiteFiles)?;
+    let path = validate_path(path)?;
+    let _guard = state.redirect_lock.lock().await;
+    claims::check_free(state, &path).await?;
+    check_room(count)
+}
+
+/// Refuse a new file on a site that holds `count` already, the most it may.
+fn check_room(count: usize) -> Result<(), AdminError> {
+    if count >= MAX_FILES {
+        return Err(AdminError::Conflict(format!(
+            "the site has {count} site files, the most it may hold ({MAX_FILES}); \
+             delete one first"
+        )));
+    }
+    Ok(())
+}
+
 /// Publish a file at a path, or replace the one there (see the [module docs](self)).
 /// Answers whether a new file was created (`false`: replaced) and the file as stored.
 pub async fn upload(
@@ -92,13 +119,7 @@ pub async fn upload(
         Some(_) => {}
         None => {
             claims::check_free(state, &path).await?;
-            let count = state.store.scan(&site_file_type()).await?.len();
-            if count >= MAX_FILES {
-                return Err(AdminError::Conflict(format!(
-                    "the site has {count} site files, the most it may hold ({MAX_FILES}); \
-                     delete one first"
-                )));
-            }
+            check_room(state.store.scan(&site_file_type()).await?.len())?;
         }
     }
 

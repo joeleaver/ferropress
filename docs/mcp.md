@@ -390,7 +390,8 @@ Administrator's request has room for it (up to six times 64 MiB, plus the envelo
 other token's requests stay within the ordinary limit, about 245 MiB, and a larger one is
 answered `413` before its body is read. Import a larger export with the CLI.
 
-An import downloads every image, so it can take minutes. A call waits up to 20 seconds for the job;
+An import downloads every image and document (PDF, text and CSV files become
+[site files](import.md#files)), so it can take minutes. A call waits up to 20 seconds for the job;
 one still running then is answered with `"status": "running"` and its `progress` (the step, of
 seven, and how many of its objects are done), and `get_import_job` waits again, as often as
 needed. A finished job answers its `result`: `tally` per kind of object (created, updated,
@@ -399,8 +400,8 @@ count), and a page of the findings (50 unless `findings_limit` says otherwise, a
 most 500; page with `findings_offset`, or ask for one `level`). Jobs are kept in memory for an
 hour after they end, and every Administrator sees every job (`list_import_jobs`).
 
-**When the old site is gone**, its images can't be downloaded. `add_import_archive` takes a zip or
-tar.gz of its `wp-content/uploads` folder, up to 4 GiB, and `import_wordpress` reads images from it
+**When the old site is gone**, its images and documents can't be downloaded. `add_import_archive` takes a zip or
+tar.gz of its `wp-content/uploads` folder, up to 4 GiB, and `import_wordpress` reads them from it
 (`uploads_archive_id`, for the dry run and the import). One of up to 16 MiB goes in one call, as
 `data_base64` alone. A larger one is announced with its `size`, then sent in parts of up to
 16 MiB, each with the `archive_id` and the `offset` it starts at, until `archive.ready`. No agent

@@ -390,18 +390,23 @@ fn target_of(run: &Run<'_>, item: &Item) -> (Option<LinkTarget>, String) {
         }
         _ => {
             let url = item.meta("_menu_item_url").unwrap_or_default().trim();
-            match run.urls.classify(url) {
+            let old = run.urls.classify(url);
+            let file = || {
+                let url = run.files.link(&run.urls, old.as_ref(), url)?;
+                Some(LinkTarget::Custom { url })
+            };
+            match old {
                 // A link to the old site's own content points at what it became.
                 Some(OldTarget::Item(id)) if run.items.contains_key(&id) => entry_target(run, id),
                 Some(OldTarget::Item(id)) => match run.media.get(&id) {
                     Some(m) => (Some(media_link(m)), url.to_owned()),
-                    None => (None, url.to_owned()),
+                    None => (file(), url.to_owned()),
                 },
                 Some(OldTarget::Media { attachment, .. }) => match run.media.get(&attachment) {
                     Some(m) => (Some(media_link(m)), url.to_owned()),
-                    None => (None, url.to_owned()),
+                    None => (file(), url.to_owned()),
                 },
-                Some(OldTarget::Upload { .. }) => (None, url.to_owned()),
+                Some(OldTarget::Upload { .. }) => (file(), url.to_owned()),
                 None if url.is_empty() => (None, String::new()),
                 // Another old-site address (the home page, an archive) keeps its path on
                 // the new site; anything else is an outside link, kept as it is.

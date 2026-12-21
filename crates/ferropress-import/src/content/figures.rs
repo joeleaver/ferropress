@@ -18,6 +18,7 @@ use super::html::{Flow, sole_image};
 use super::inline::Style;
 use super::{Converter, block};
 use crate::report::{Issue, Level};
+use crate::urls::LinkTarget;
 
 /// What a block's attributes (or a shortcode's) say about an image, over what its
 /// HTML says.
@@ -178,7 +179,7 @@ impl Converter<'_, '_> {
         let Some(media) = token else {
             return ImageOutcome::Fallback(self.image_fallback(
                 &src,
-                target.is_some(),
+                target.as_ref(),
                 &alt,
                 hint.caption,
             ));
@@ -218,11 +219,17 @@ impl Converter<'_, '_> {
     fn image_fallback(
         &mut self,
         src: &str,
-        on_old_site: bool,
+        target: Option<&LinkTarget>,
         alt: &str,
         caption: Text,
     ) -> Vec<Block> {
-        let (code, message) = if on_old_site {
+        let here = self.ctx.resolve.file(target, src);
+        let (code, message) = if here.is_some() {
+            (
+                "media_unresolved",
+                "an image this site serves as a file, not from its media library, became a link to it",
+            )
+        } else if target.is_some() {
             (
                 "media_unresolved",
                 "an image whose file was not imported became a link to where it was",
@@ -245,7 +252,7 @@ impl Converter<'_, '_> {
                 runs: vec![InlineRun {
                     text,
                     marks: Vec::new(),
-                    href: Some(src.to_owned()),
+                    href: Some(here.unwrap_or_else(|| src.to_owned())),
                     new_window: false,
                     color: None,
                 }],
@@ -492,17 +499,23 @@ impl Converter<'_, '_> {
             ));
             return;
         }
+        let target = self.ctx.urls.classify(src);
+        let here = self.ctx.resolve.file(target.as_ref(), src).is_some();
         let href = self.link(src);
-        self.issue(
-            Issue::new(
+        let (level, message) = if here {
+            (
+                Level::Note,
+                format!("a {what} became a link to its file, which this site serves"),
+            )
+        } else {
+            (
                 Level::Warning,
-                "non_image_media",
                 format!(
                     "a {what} became a link to its file (Ferropress media holds images only; host the file and update the link)"
                 ),
             )
-            .with_detail(src),
-        );
+        };
+        self.issue(Issue::new(level, "non_image_media", message).with_detail(src));
         if let Some(href) = href {
             let text = src.rsplit('/').next().unwrap_or(src).to_owned();
             f.out.push(block(BlockKind::Paragraph {

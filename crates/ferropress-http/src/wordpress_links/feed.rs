@@ -122,8 +122,8 @@ impl Feed {
                     href.map(|href| encode_path(&self.format.below(&href)))
                 }
                 ImportedTarget::User(id) => self.of_author(state, id).await?,
-                // An image has no comments here.
-                ImportedTarget::Media(_) => None,
+                // An image or a file has no comments here.
+                ImportedTarget::Media(_) | ImportedTarget::SiteFile(_) => None,
             };
             if url.is_some() {
                 return Ok(url);
