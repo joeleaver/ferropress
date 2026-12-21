@@ -178,6 +178,7 @@ pub(crate) fn edited(theme: &str, path: &str, n: u32) -> String {
 /// chrome and theme options the store holds.
 async fn gate_site(store: &Arc<dyn RhypeStore>) -> GateSite {
     let chrome = ChromeSnapshot {
+        now: 0,
         settings: Arc::new(
             crate::settings::load_site_settings(store)
                 .await

@@ -85,6 +85,7 @@ async fn serve(
     path: &str,
 ) -> String {
     let chrome = Chrome {
+        now: 0,
         settings,
         authors: &AuthorDirectory::default(),
         menus: &crate::MenuSet::default(),

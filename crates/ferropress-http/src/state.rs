@@ -218,7 +218,7 @@ pub struct AppState {
     /// and before [`taxonomy_lock`](Self::taxonomy_lock) (see there); the Redirects API
     /// holds it alone.
     pub redirect_lock: Arc<tokio::sync::Mutex<()>>,
-    /// "Now" for the admin's content writes: the `updated_at`/`created_at` stamps and
+    /// "Now" for served pages (`site.current_year`) and the admin's content writes: the `updated_at`/`created_at` stamps and
     /// whether a chosen publish date is in the future (Scheduled). The system clock
     /// unless set with [`with_scheduled_publisher`](Self::with_scheduled_publisher),
     /// which shares the publisher's clock so both agree on what is due.
@@ -392,6 +392,7 @@ impl AppState {
     /// page is framed from a single moment of every handle.
     pub fn chrome(&self) -> ChromeSnapshot {
         ChromeSnapshot {
+            now: self.clock.now_millis(),
             settings: self.settings.current(),
             authors: self.authors.current(),
             menus: self.menus.current(),

@@ -39,7 +39,7 @@
 </div>
 <footer class="site-foot">
   {% if nav.footer %}<nav aria-label="Footer">{{ menu(nav.footer) }}</nav>{% endif %}
-  <p>&copy; {{ site.title }}</p>
+  <p>&copy; {{ site.current_year }} {{ site.title }}</p>
 </footer>
 <script type="module">
 import init from '/_fp/islands/ferropress_islands.js';

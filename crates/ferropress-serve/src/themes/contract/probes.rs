@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 pub(crate) fn base_ctx() -> Value {
     json!({
         "page_title": "Sample", "page_description": null, "canonical": null,
-        "site": {"title": "Sample Site", "tagline": "", "url": "https://example.com", "logo": null, "noindex": false},
+        "site": {"title": "Sample Site", "tagline": "", "url": "https://example.com", "logo": null, "noindex": false, "current_year": 2026},
         "preview_status": null, "nav": {}, "widgets": {},
         "features": {"search": true, "semantic_search": false},
     })

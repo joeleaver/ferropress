@@ -468,7 +468,7 @@ pub(crate) fn sample_context(is_home: bool, posts: serde_json::Value) -> serde_j
         "page_title": "Sample",
         "page_description": "A sample page.",
         "canonical": "https://example.com/sample",
-        "site": {"title": "Sample Site", "tagline": "A tagline", "url": "https://example.com", "logo": null, "noindex": false},
+        "site": {"title": "Sample Site", "tagline": "A tagline", "url": "https://example.com", "logo": null, "noindex": false, "current_year": 2026},
         "is_home": is_home,
         "preview_status": null,
         "nav": menus,

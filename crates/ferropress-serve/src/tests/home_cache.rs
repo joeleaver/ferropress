@@ -32,6 +32,7 @@ async fn serve_front_galley_read_through_populates_cache() {
         &theme,
         &NoCustomBlocks,
         &Chrome {
+            now: 0,
             settings: &SiteSettings::defaults(),
             authors: &AuthorDirectory::default(),
             menus: &crate::MenuSet::default(),
@@ -126,6 +127,7 @@ async fn serve_front_cache_hit_composes_from_stored_galley() {
         &theme,
         &NoCustomBlocks,
         &Chrome {
+            now: 0,
             settings: &SiteSettings::defaults(),
             authors: &AuthorDirectory::default(),
             menus: &crate::MenuSet::default(),
@@ -177,6 +179,7 @@ async fn serve_front_static_read_through_then_hit() {
         &theme,
         &NoCustomBlocks,
         &Chrome {
+            now: 0,
             settings: &settings,
             authors: &AuthorDirectory::default(),
             menus: &crate::MenuSet::default(),
@@ -221,6 +224,7 @@ async fn serve_front_static_read_through_then_hit() {
         &theme,
         &NoCustomBlocks,
         &Chrome {
+            now: 0,
             settings: &settings,
             authors: &AuthorDirectory::default(),
             menus: &crate::MenuSet::default(),
@@ -391,6 +395,7 @@ async fn setting_change_evicts_home_only_for_front_shaping_keys() {
         &theme,
         &NoCustomBlocks,
         &Chrome {
+            now: 0,
             settings: &settings,
             authors: &AuthorDirectory::default(),
             menus: &crate::MenuSet::default(),
@@ -458,6 +463,7 @@ async fn home_galley_byline_stays_live_on_cached_front_without_regen() {
         &theme,
         &NoCustomBlocks,
         &Chrome {
+            now: 0,
             settings: &settings,
             authors: &dir1,
             menus: &crate::MenuSet::default(),
@@ -508,6 +514,7 @@ async fn home_galley_byline_stays_live_on_cached_front_without_regen() {
         &theme,
         &NoCustomBlocks,
         &Chrome {
+            now: 0,
             settings: &settings,
             authors: &dir2,
             menus: &crate::MenuSet::default(),
@@ -563,6 +570,7 @@ async fn corrupt_home_cache_entry_is_rejected_and_self_heals() {
         &theme,
         &NoCustomBlocks,
         &Chrome {
+            now: 0,
             settings: &SiteSettings::defaults(),
             authors: &AuthorDirectory::default(),
             menus: &crate::MenuSet::default(),
@@ -613,6 +621,7 @@ async fn delete_evicts_home_even_without_a_slug_on_the_change() {
         &theme,
         &NoCustomBlocks,
         &Chrome {
+            now: 0,
             settings: &settings,
             authors: &AuthorDirectory::default(),
             menus: &crate::MenuSet::default(),

@@ -34,6 +34,7 @@ async fn serve(
         theme,
         &NoCustomBlocks,
         &Chrome {
+            now: 0,
             settings,
             authors: &AuthorDirectory::default(),
             menus: &crate::MenuSet::default(),
@@ -189,6 +190,7 @@ async fn a_post_or_page_at_a_date_path_wins_over_the_archive() {
     not_found(&store, &blobs, &theme, &paged, "/2024/page/2").await;
     let index = index_of(&store).await;
     let chrome = Chrome {
+        now: 0,
         settings: &paged,
         authors: &AuthorDirectory::default(),
         menus: &crate::MenuSet::default(),
@@ -255,6 +257,7 @@ async fn the_uncached_resolver_agrees() {
     let settings = SiteSettings::defaults();
     let index = index_of(&store).await;
     let chrome = Chrome {
+        now: 0,
         settings: &settings,
         authors: &AuthorDirectory::default(),
         menus: &crate::MenuSet::default(),
@@ -344,6 +347,7 @@ async fn an_empty_period_answers_without_loading_posts() {
     let store: Arc<dyn RhypeStore> = counting.clone();
     let settings = SiteSettings::defaults();
     let chrome = Chrome {
+        now: 0,
         settings: &settings,
         authors: &AuthorDirectory::default(),
         menus: &crate::MenuSet::default(),

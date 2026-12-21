@@ -448,6 +448,9 @@ so this upgrade, like every one, can't be rolled back.
   feeds and links in content name it at `/`. Nothing is recorded: pick another homepage and the
   old one is back at its address ([`docs/themes.md`](themes.md#the-static-front-page), *The
   static front page*).
+- **Themes can show the current year.** `site.current_year` is the year in the site's timezone,
+  read when a page is served, for a copyright line that never goes stale. The example theme's
+  footer uses it ([`docs/themes.md`](themes.md#the-current-year), *The current year*).
 
 ## Pointing the server at the archive's directories
 

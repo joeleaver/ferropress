@@ -173,6 +173,7 @@ impl Live {
 
     fn chrome(&self) -> Chrome<'_> {
         Chrome {
+            now: 0,
             settings: &self.settings,
             authors: &self.authors,
             menus: &self.menus,

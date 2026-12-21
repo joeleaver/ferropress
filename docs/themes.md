@@ -542,6 +542,7 @@ custom menu link (`nav.<location>[].href`) is sent as the author wrote it.
 | `site.url` | string | all | The site's public base URL ("Site address"); empty when unset. |
 | `site.logo` | string or null | all | URL of the site logo image, when one is set. |
 | `site.noindex` | bool | all | The owner asked search engines not to index the site; emit `<meta name="robots" content="noindex">`. |
+| `site.current_year` | number | all | The year it is now in the site's timezone, for a copyright line. Read when the page is served, so cached pages change at New Year too. See [The current year](#the-current-year). |
 | `nav` | object | all | The menus assigned to the theme's nav locations. |
 | `nav.<location>` | list | all | The items of the menu in that location. Absent when no menu (or an empty one) is assigned, so test it with `{% if nav.primary %}`. |
 | `nav.<location>[].label` | string | all | The item's text. |
@@ -1333,6 +1334,28 @@ with a URL count; a draft, a scheduled post, a trashed one and a page never appe
 They are filled in on every request from what is published now, as the nav menus are, so
 publishing, unpublishing, trashing, redating, retitling or moving a post changes its
 neighbours' links at once, with no page rebuilt.
+
+## The current year
+
+New in the release after 0.15.0. `site.current_year` is the year it is now, in the site's
+timezone (**Settings › General**), on every page and preview:
+
+```jinja
+<p>&copy; {{ site.current_year }} {{ site.title }}</p>
+```
+
+It is an ordinary number, not a placeholder, so a theme can compare it or calculate with it.
+A range that starts with the site's first year:
+
+```jinja
+&copy; {% if site.current_year > 2019 %}2019–{% endif %}{{ site.current_year }}
+```
+
+It is read when a page is served, not baked into the cached page: every page shows the new year
+from midnight on 1 January in the site's timezone, and follows a change of timezone at once,
+with no page rendered again for it.
+
+An older server gives a theme no `site.current_year`, and it prints as nothing there.
 
 ## Comment counts
 

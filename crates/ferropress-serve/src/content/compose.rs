@@ -136,7 +136,7 @@ pub(super) async fn compose_single(
         None
     };
 
-    let mut site = SiteCtx::from(chrome.settings);
+    let mut site = chrome.site();
     if preview_status.is_some() {
         // A preview is an authenticated view of unpublished (or not-yet-live) content:
         // keep it out of every index no matter what the site setting says.
@@ -476,7 +476,7 @@ pub(super) async fn compose_listing(
         page_description,
         canonical,
         meta,
-        site: SiteCtx::from(chrome.settings),
+        site: chrome.site(),
         is_home: false,
         preview_status: None,
         nav: chrome.nav(current_path.as_deref()),

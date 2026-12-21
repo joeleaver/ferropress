@@ -27,6 +27,9 @@ pub struct Features {
 /// envelope holds only a page's theme-agnostic body; this is the rest.
 #[derive(Clone, Copy)]
 pub struct Chrome<'a> {
+    /// The instant the page is served at (epoch millis): what `site.current_year` is read
+    /// from. Taken per request like the rest, so a cached page never keeps an old year.
+    pub now: i64,
     pub settings: &'a SiteSettings,
     pub authors: &'a AuthorDirectory,
     pub menus: &'a MenuSet,
@@ -40,6 +43,11 @@ pub struct Chrome<'a> {
 }
 
 impl Chrome<'_> {
+    /// The live `site.*` fields.
+    pub(super) fn site(&self) -> SiteCtx<'_> {
+        SiteCtx::new(self.settings, self.now)
+    }
+
     /// The address of the archive of the author `user`, to link a byline to
     /// ([`super::author_archive_url`]).
     pub(crate) fn author_url(&self, user: u64) -> Option<String> {
@@ -75,6 +83,7 @@ impl Chrome<'_> {
 /// [`chrome`]: ChromeSnapshot::chrome
 #[derive(Clone)]
 pub struct ChromeSnapshot {
+    pub now: i64,
     pub settings: Arc<SiteSettings>,
     pub authors: Arc<AuthorDirectory>,
     pub menus: Arc<MenuSet>,
@@ -88,6 +97,7 @@ pub struct ChromeSnapshot {
 impl ChromeSnapshot {
     pub fn chrome(&self) -> Chrome<'_> {
         Chrome {
+            now: self.now,
             settings: &self.settings,
             authors: &self.authors,
             menus: &self.menus,

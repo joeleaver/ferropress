@@ -99,6 +99,7 @@ async fn home_rebuild_honors_new_posts_per_page_after_eviction() {
         &theme,
         &NoCustomBlocks,
         &Chrome {
+            now: 0,
             settings: &settings0,
             authors: &AuthorDirectory::default(),
             menus: &crate::MenuSet::default(),
@@ -141,6 +142,7 @@ async fn home_rebuild_honors_new_posts_per_page_after_eviction() {
         &theme,
         &NoCustomBlocks,
         &Chrome {
+            now: 0,
             settings: &settings1,
             authors: &AuthorDirectory::default(),
             menus: &crate::MenuSet::default(),
@@ -193,6 +195,7 @@ async fn home_rebuild_reflects_edited_static_front_after_eviction() {
         &theme,
         &NoCustomBlocks,
         &Chrome {
+            now: 0,
             settings: &settings,
             authors: &AuthorDirectory::default(),
             menus: &crate::MenuSet::default(),
@@ -254,6 +257,7 @@ async fn home_rebuild_reflects_edited_static_front_after_eviction() {
         &theme,
         &NoCustomBlocks,
         &Chrome {
+            now: 0,
             settings: &settings,
             authors: &AuthorDirectory::default(),
             menus: &crate::MenuSet::default(),
@@ -319,6 +323,7 @@ async fn structurally_drifted_home_envelope_is_rejected_and_self_heals() {
             &theme,
             &NoCustomBlocks,
             &Chrome {
+                now: 0,
                 settings: &SiteSettings::defaults(),
                 authors: &AuthorDirectory::default(),
                 menus: &crate::MenuSet::default(),
@@ -396,6 +401,7 @@ async fn cached_and_uncached_front_page_are_byte_for_byte_identical() {
         &theme,
         &NoCustomBlocks,
         &Chrome {
+            now: 0,
             settings: &settings,
             authors: &dir,
             menus: &crate::MenuSet::default(),
@@ -418,6 +424,7 @@ async fn cached_and_uncached_front_page_are_byte_for_byte_identical() {
         &theme,
         &NoCustomBlocks,
         &Chrome {
+            now: 0,
             settings: &settings,
             authors: &dir,
             menus: &crate::MenuSet::default(),
@@ -440,6 +447,7 @@ async fn cached_and_uncached_front_page_are_byte_for_byte_identical() {
         &theme,
         &NoCustomBlocks,
         &Chrome {
+            now: 0,
             settings: &settings,
             authors: &dir,
             menus: &crate::MenuSet::default(),

@@ -65,6 +65,7 @@ async fn serve_with(
         theme,
         &NoCustomBlocks,
         &Chrome {
+            now: 0,
             settings,
             authors: &AuthorDirectory::default(),
             menus: &crate::MenuSet::default(),

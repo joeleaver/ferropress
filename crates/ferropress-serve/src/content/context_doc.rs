@@ -31,6 +31,7 @@ fn site() -> SiteCtx<'static> {
         url: "https://example.com",
         logo: Some("/media/x"),
         noindex: false,
+        current_year: 2026,
     }
 }
 

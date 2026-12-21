@@ -7,15 +7,15 @@
 //! proves what a reader sees went from the old content to the new, which a check that a
 //! cache key exists cannot.
 
+use std::collections::BTreeMap;
 use std::future::Future;
-use std::time::{Duration, Instant};
+use std::path::PathBuf;
+use std::time::{Duration, Instant, SystemTime};
 
 use ferropress_core::ports::BlobKey;
 
 use super::*;
-use crate::{
-    Chrome, ContentIndexHandle, MenuHandle, RegenFeed, Resolved, TaxonomyHandle, WidgetHandle,
-};
+use crate::{ContentIndexHandle, MenuHandle, RegenFeed, Resolved, TaxonomyHandle, WidgetHandle};
 
 /// How long a test waits for the regen loop to apply a change before failing.
 const WAIT: Duration = Duration::from_secs(10);
@@ -48,7 +48,7 @@ pub(super) struct LiveSite {
     _tmp: tempfile::TempDir,
     pub(super) store: Arc<dyn RhypeStore>,
     pub(super) blobs: Arc<dyn BlobStore>,
-    theme: Arc<ThemeEngine>,
+    pub(super) theme: Arc<ThemeEngine>,
     pub(super) engine: Arc<ServeEngine>,
     settings: SettingsHandle,
     authors: AuthorsHandle,
@@ -57,6 +57,8 @@ pub(super) struct LiveSite {
     pub(super) comment_counts: crate::CommentCountsHandle,
     taxonomies: TaxonomyHandle,
     pub(super) widgets: WidgetHandle,
+    /// When pages are served; the system clock unless [`with_clock`](Self::with_clock) sets it.
+    clock: crate::Clock,
     regen: Option<tokio::task::JoinHandle<()>>,
     /// The feed [`load`](Self::load) opened, held so the cache stays live (a dropped
     /// feed marks the loop ended) while the test applies changes by hand.
@@ -103,6 +105,7 @@ impl LiveSite {
             comment_counts,
             taxonomies,
             widgets,
+            clock: crate::Clock::system(),
             regen: None,
             loaded: None,
         }
@@ -112,6 +115,27 @@ impl LiveSite {
     pub(super) fn with_theme(mut self, theme: ThemeEngine) -> Self {
         self.theme = Arc::new(theme);
         self
+    }
+
+    /// This site served by `clock` in place of the system's.
+    pub(super) fn with_clock(mut self, clock: crate::Clock) -> Self {
+        self.clock = clock;
+        self
+    }
+
+    /// The live chrome snapshots, taken as a request takes them.
+    pub(super) fn snapshot(&self) -> crate::ChromeSnapshot {
+        crate::ChromeSnapshot {
+            now: self.clock.now_millis(),
+            settings: self.settings.current(),
+            authors: self.authors.current(),
+            menus: self.menus.current(),
+            index: self.content_index.current(),
+            comment_counts: self.comment_counts.current(),
+            taxonomies: self.taxonomies.current(),
+            widgets: self.widgets.current(),
+            features: crate::Features::default(),
+        }
     }
 
     /// Start the regen loop the way the composition root does: await
@@ -162,16 +186,7 @@ impl LiveSite {
             &ticket,
             &self.theme,
             &NoCustomBlocks,
-            &Chrome {
-                settings: &self.settings.current(),
-                authors: &self.authors.current(),
-                menus: &self.menus.current(),
-                index: &self.content_index.current(),
-                comment_counts: &self.comment_counts.current(),
-                taxonomies: &self.taxonomies.current(),
-                widgets: &self.widgets.current(),
-                features: crate::Features::default(),
-            },
+            &self.snapshot().chrome(),
             path,
         )
         .await
@@ -200,6 +215,25 @@ impl LiveSite {
             }
         })
         .await
+    }
+
+    /// Every file of the prerender cache, by path: its bytes and when it was written.
+    pub(super) fn cache_files(&self) -> BTreeMap<PathBuf, (Vec<u8>, SystemTime)> {
+        let mut files = BTreeMap::new();
+        let mut dirs = vec![self._tmp.path().join("blobs")];
+        while let Some(dir) = dirs.pop() {
+            for entry in std::fs::read_dir(dir).expect("read the cache dir") {
+                let entry = entry.expect("a cache dir entry");
+                if entry.file_type().expect("file type").is_dir() {
+                    dirs.push(entry.path());
+                } else {
+                    let bytes = std::fs::read(entry.path()).expect("read a cache file");
+                    let written = entry.metadata().and_then(|m| m.modified()).expect("mtime");
+                    files.insert(entry.path(), (bytes, written));
+                }
+            }
+        }
+        files
     }
 
     /// The cache entry at `key` decoded as `T`, or `None` when the cell holds no bytes (never
