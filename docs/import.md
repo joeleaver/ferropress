@@ -1104,7 +1104,9 @@ the export mostly does not hold, so the importer brings none over (`docs/design/
 §5). Each form is reported once, as `form_found`, under that code alone (not under the
 codes its pieces would otherwise fall under), so the report is a list of the forms to
 rebuild as Ferropress forms: the text report (the CLI's) shows them in a group of
-their own, *Forms to rebuild*, after the errors. What counts as a form:
+their own, *Forms to rebuild*, after the errors. In 0.14.0 nothing makes a form yet (the
+admin and MCP for forms come in a later release), so keep that list until then. What counts
+as a form:
 
 - **Blocks**: `jetpack/contact-form`, `contact-form-7/contact-form-selector`,
   `wpforms/form-selector`, `gravityforms/form`, `ninja-forms/form`,
