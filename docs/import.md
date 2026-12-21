@@ -8,8 +8,8 @@ in the import report.
 
 Status: the conversion layer (`crates/ferropress-import`) and the apply layer with
 its command, `ferropress-server import wordpress <export.xml>`
-(`crates/ferropress-http/src/import`), are in place. The MCP tool and the admin upload
-screen come next; they call the same apply layer.
+(`crates/ferropress-http/src/import`), are in place, as are the admin's
+Tools › Import and MCP's tools, which call the same apply layer.
 
 ## Pipeline
 
@@ -56,7 +56,7 @@ date (an unscheduled draft) is "no date".
 | comment | Comment | threading (`parent`), status (approved / pending / spam / trash), author name, email, URL, IP, date; body converted like classic content |
 | pingback, trackback | — | skipped, counted in the report |
 | nav menu + items | Menu + MenuItems | order, nesting, target; items pointing at imported posts / pages / terms link to their new paths. Menu *locations* are theme settings, not in the export: reported |
-| attachment (image) | Media | the file comes from `--uploads-dir` or is downloaded from its URL; alt text kept, caption carried into the image blocks that show it |
+| attachment (image) | Media | the file comes from `--uploads-dir` or an [uploads archive](#an-uploads-archive), or is downloaded from its URL; alt text kept, caption carried into the image blocks that show it |
 | attachment (not an image) | — | Ferropress media holds images only: reported, links to it stay pointing at the old site |
 | `_thumbnail_id` | featured image | |
 | `_wp_old_slug`, the old permalink | Redirect | see *Old URLs* |
@@ -413,7 +413,8 @@ media, posts and pages, comments, menus, redirects.
   `--uploads-dir` by its uploads path (`2024/03/cat.jpg`; for an attachment with no
   `_wp_attached_file`, as in a WordPress.com export, the path after
   `/wp-content/uploads/` in its URL, else its year and month folders and name) when
-  given, else fetched
+  given; from the admin or MCP, from an uploads archive in the same way when one was
+  sent (see *An uploads archive*); else fetched
   from the attachment's URL over HTTP(S) (see *Media downloads*). The alt text is
   `_wp_attachment_image_alt`. The attachment's excerpt, its caption, goes where
   WordPress shows it: into the image and gallery blocks that use the attachment (a
@@ -539,8 +540,8 @@ then), and held in memory for its owner for an hour after its last use; a new up
 theirs. Each run of it (`POST /admin/api/import/jobs`: a dry run, the import, a re-run) is a
 **job** in the background. Its job body takes `dry_run`, `overwrite`, `reconvert`
 (*Re-running after an upgrade* above), `fetch_external_images` (*Images from other
-sites* below; the admin's *Download images from other sites*), `author_role` and
-`posts_page` (*The posts page* above). Its progress is the step it is on (of seven: authors, terms, media,
+sites* below; the admin's *Download images from other sites*), `author_role`,
+`posts_page` (*The posts page* above) and `uploads_archive_id` (*An uploads archive* below). Its progress is the step it is on (of seven: authors, terms, media,
 entries, comments, menus, redirects; the posts page is set at the end of entries) and how many of that step's objects are done. When it finishes it holds
 the outcome: the tally and the findings (paged, or by level). Every Administrator sees every
 job (each names who started it); an upload is only its owner's. A job is kept for an hour after
@@ -566,12 +567,68 @@ finds those objects unchanged and carries on). A cancelled dry run wrote nothing
 covers only what it reached. A cancel that comes after the last object is too late to leave
 anything out: the job ends `done`. Cancelling a job that has ended is a 409.
 
-Uploads and jobs live in the server's memory: a restart forgets them, and stops a running
+Uploads and jobs live in the server's memory (an uploads archive on its disk, without a
+name): a restart forgets them, and stops a running
 import partway; the object being written then may be left without its record, so running
 the export again may report it as adopted or a conflict. Running the export again finishes
 it, since re-runs pick up where the records say. A job keeps the role its user had when it started. Media is
 fetched from public addresses only; the CLI's `--allow-private-hosts` has no admin or MCP
 counterpart.
+
+### An uploads archive
+
+An export names its images by their addresses on the old site. When that site is gone, the
+admin and MCP take an archive of its `wp-content/uploads` folder beside the export (the
+release after 0.15.0), as the command line takes the folder itself with `--uploads-dir`: a
+**zip**, a **tar.gz** or a plain tar. The folder may be the archive's top (year folders, or
+the files of a site that keeps none), `uploads/`, `wp-content/uploads/`, or a
+`wp-content/uploads/` further down in a backup of the whole site. Files are matched as
+`--uploads-dir` matches them, by their uploads path (`2024/03/cat.jpg`). A file the archive
+lacks, or whose copy there can't be read, is fetched from its URL; when that fails too it is
+`media_failed`, saying both. A dry run reads no file; it reports each one the archive lacks
+(`media_not_in_archive`).
+
+**Sending it.** On Tools › Import, *Add uploads archive* appears once an export is chosen.
+Over MCP, `add_import_archive` ([docs/mcp.md](mcp.md#wordpress-import)). Both send it in
+parts, so no request is large (each is held in memory, and passes any proxy in front of the
+site):
+
+- `POST /admin/api/import/archives` `{ "name", "size" }` announces it and answers
+  `{ "archive": { "id", "name", "size", "received", "ready", "files" } }`.
+- `PUT /admin/api/import/archives/{id}?offset=<received>` adds a part of at most 16 MiB (the
+  admin sends 8). A part sent again because its answer was lost changes nothing; one that
+  would leave a gap is a 409 saying where to go on.
+- The part that completes it has its list of files read: it is then `ready`, or refused with
+  the reason and dropped (asking again within the hour says the reason again). When the
+  server's disk has no room for it, it is kept, and sending the last part again tries again.
+- `DELETE /admin/api/import/archives/{id}` drops it.
+
+Each user holds one at a time: a new one replaces theirs. It is dropped as soon as an import
+with it has finished. After a dry run, a cancelled import or a failed one it is kept for an
+hour after its last use, so the next run can go on with it.
+
+**Limits.** The archive is never in memory, nor unpacked into a folder: it is one unnamed
+temporary file in the blob folder (`FERROPRESS_BLOB_DIR`), whose disk has room for the
+site's images, and the import reads one file at a time out of it. The system frees such a
+file when the server closes it or ends, however it ends, so nothing is left behind by a
+crash. What bounds an archive is therefore that disk:
+
+| Limit | Value |
+|---|---|
+| One archive | 4 GiB |
+| The archives held for all users together: the size they were announced with, and a tar.gz's unpacked size once it has arrived | 8 GiB, and one more being unpacked |
+| A tar.gz unpacked (it is unpacked to a second temporary file, as its files can't be read out of order) | 8 GiB |
+| What one import reads out of an archive | 8 GiB |
+| Files, folders and links in it | 200,000, their list at most 48 MiB. A tar with sparse files (`tar --sparse`) is refused |
+| One image | 25 MiB, as for any upload |
+
+A larger uploads folder goes in several archives, by year say: import once with each (a
+picture not found in one is `media_failed` until the run that has it), or use the command
+line.
+
+An archive is untrusted input. Sizes are counted as the bytes come out, never taken from
+what it declares. One with a path that leaves its folder (`..`, an absolute path, a drive
+letter) or an encrypted file is refused whole; a link in it is never followed.
 
 ### Media downloads
 
@@ -651,6 +708,7 @@ object not imported; the rest were imported with what is said changed or left ou
 | `attachment_metadata_unreadable` | Warning | an attachment's serialized metadata does not decode → its size variants are unknown (no aliases for them) |
 | `non_image_attachment` | Warning | an attachment that is not an image → not imported |
 | `media_failed` | Error | an image that could not be read, fetched or stored |
+| `media_not_in_archive` | Warning | in a dry run, an image the [uploads archive](#an-uploads-archive) lacks → the import will try its URL |
 | `aliases_refused` | Warning | an image's old upload paths clash with an existing alias → imported without them |
 | `aliases_truncated` | Warning | more than 200 old upload paths → the first 200 kept |
 | `password_removed` | Warning | a password-protected post → Private when published or scheduled; otherwise its password is dropped |

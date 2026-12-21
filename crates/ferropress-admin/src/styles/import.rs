@@ -22,6 +22,13 @@ pub(super) const IMPORT_CSS: &str = r#"
 .imp__file .btn{margin-left:auto;width:auto}
 .imp__holds{display:flex;flex-wrap:wrap;gap:.3rem 1.4rem;width:100%;margin:.5rem 0 0;padding:.6rem 0 0;border-top:1px solid var(--rule);list-style:none;font-size:.86rem;color:var(--ink-2)}
 .imp__holds b{font-weight:600;color:var(--ink);font-variant-numeric:tabular-nums}
+.imp__archive{margin:.8rem 0 0;padding:.8rem 1.1rem;border:1px solid var(--rule);border-radius:var(--radius-lg)}
+.imp__archive-head{display:grid;grid-template-columns:1fr auto;gap:.15rem 1.2rem;align-items:center}
+.imp__archive-title{font-weight:600;color:var(--ink);overflow-wrap:anywhere}
+.imp__archive-note{grid-row:2;font-size:.84rem;line-height:1.45;color:var(--steel);max-width:40rem;font-variant-numeric:tabular-nums}
+.imp__archive .btn{grid-column:2;grid-row:1/3;width:auto}
+.imp__archive-bar{grid-column:1/-1;margin-top:.45rem}
+.imp__archive .imp__err{margin:.6rem 0 0}
 .imp__opts{display:flex;flex-wrap:wrap;gap:1rem 2rem;align-items:flex-start;margin:1.1rem 0}
 .imp__opt{max-width:24rem;font-size:.88rem;color:var(--ink-2)}
 .imp__opt label{display:flex;gap:.5rem;align-items:baseline;color:var(--ink);font-weight:500}
@@ -80,6 +87,6 @@ pub(super) const IMPORT_CSS: &str = r#"
 .imp__more .btn{width:auto}
 .imp__empty{padding:1.4rem;text-align:center;color:var(--steel);border:1px dashed var(--rule);border-radius:var(--radius)}
 .imp__err{margin:1rem 0;padding:.7rem .9rem;font-size:.88rem;color:var(--minium-deep);background:var(--minium-wash);border:1px solid var(--minium-line);border-radius:var(--radius)}
-@media (max-width:640px){.imp__finding{grid-template-columns:1fr}.imp__msg,.imp__detail{grid-column:1}.imp__steps{display:none}.imp__file .btn{margin-left:0}}
+@media (max-width:640px){.imp__finding{grid-template-columns:1fr}.imp__msg,.imp__detail{grid-column:1}.imp__steps{display:none}.imp__file .btn{margin-left:0}.imp__archive-head{grid-template-columns:1fr}.imp__archive .btn{grid-column:1;grid-row:auto;justify-self:start;margin-top:.4rem}}
 @media (prefers-reduced-motion:reduce){.imp__seg i{transition:none}}
 "#;

@@ -248,3 +248,85 @@ async fn an_agent_asks_for_every_unchanged_entry_to_be_converted_again() {
         assert!(codes.iter().any(|c| c["code"] == "reconverted"), "{job}");
     }
 }
+
+/// The old site is gone: the agent sends its uploads folder, in parts and whole.
+#[tokio::test]
+async fn an_agent_sends_the_uploads_of_a_dead_site() {
+    use crate::admin::tests::import_archives::{BOTH, uploads_zip};
+
+    let dir = tempfile::tempdir().unwrap();
+    let (store, mut state, _) = site(dir.path()).await;
+    state.imports = ImportJobs::with_dead_site(dir.path().join("spool"));
+    let admin = token_for(&store, "root", "administrator").await;
+    let editor = token_for(&store, "ed", "editor").await;
+    let zip = uploads_zip(&BOTH);
+    let add = "add_import_archive";
+
+    // In one call.
+    let whole = json!({ "data_base64": STANDARD.encode(&zip), "file_name": "uploads.zip" });
+    let answer = ok(&state, &admin, add, whole.clone()).await;
+    assert_eq!(answer["archive"]["ready"], true, "{answer}");
+    assert_eq!(answer["archive"]["files"], 2);
+    let first = answer["archive"]["id"].clone();
+
+    // In parts; it replaces the first.
+    let answer = ok(&state, &admin, add, json!({ "size": zip.len() })).await;
+    let id = answer["archive"]["id"].clone();
+    for (from, to) in [(0, 100), (100, zip.len())] {
+        let args = json!({
+            "archive_id": id, "offset": from, "data_base64": STANDARD.encode(&zip[from..to])
+        });
+        let answer = ok(&state, &admin, add, args).await;
+        assert_eq!(answer["archive"]["received"], to, "{answer}");
+        assert_eq!(answer["archive"]["ready"], to == zip.len());
+    }
+    for (args, code) in [
+        (json!({}), "invalid_input"),
+        (json!({ "archive_id": id, "offset": 0 }), "invalid_input"),
+        (
+            json!({ "archive_id": id, "data_base64": "AA==" }),
+            "invalid_input",
+        ),
+        (
+            json!({ "offset": 5, "data_base64": "AA==" }),
+            "invalid_input",
+        ),
+        (json!({ "size": 5_000_000_000_u64 }), "invalid_input"),
+        (
+            json!({ "archive_id": first, "offset": 0, "data_base64": "AA==" }),
+            "not_found",
+        ),
+    ] {
+        assert_eq!(
+            refused(&state, &admin, add, args.clone()).await,
+            code,
+            "{args}"
+        );
+    }
+    for (tool, args) in [
+        (add, whole.clone()),
+        ("delete_import_archive", json!({ "archive_id": id })),
+    ] {
+        assert_eq!(refused(&state, &editor, tool, args).await, "forbidden");
+    }
+
+    let answer = ok(
+        &state,
+        &admin,
+        "import_wordpress",
+        json!({ "content": SAMPLE, "uploads_archive_id": id }),
+    )
+    .await;
+    let job = done(&state, &admin, answer).await;
+    assert_eq!(job["result"]["tally"]["media"]["created"], 2, "{job}");
+    assert_eq!(state.imports.archives_held(), 0);
+
+    let answer = ok(&state, &admin, add, whole).await;
+    let id = answer["archive"]["id"].clone();
+    let gone = json!({ "archive_id": id });
+    ok(&state, &admin, "delete_import_archive", gone.clone()).await;
+    assert_eq!(
+        refused(&state, &admin, "delete_import_archive", gone).await,
+        "not_found"
+    );
+}

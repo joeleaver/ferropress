@@ -6,6 +6,8 @@
 //! * An upload is parsed when it arrives, so a file that is not a WordPress export is
 //!   refused at once, and held in memory for its owner (one each: a new upload
 //!   replaces theirs) for [`UPLOAD_TTL`] after it was last used.
+//! * An archive of the old site's uploads folder may go with it, for a site that no
+//!   longer serves its files ([`archives`]).
 //! * One import runs at a time on the site: two at once would plan against the same
 //!   records and both write (and a dry run beside an import would report against
 //!   records changing under it). Another start meanwhile is refused with the running
@@ -21,9 +23,12 @@
 //!   running one partway, as stopping the CLI would. Running it again finishes it
 //!   (re-runs are idempotent: docs/import.md).
 
+mod archives;
+mod source;
 mod view;
 
 use std::collections::HashMap;
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
@@ -32,12 +37,13 @@ use ferropress_import::wxr::{self, Export};
 use tokio::sync::watch;
 
 use super::progress::Progress;
-use super::{
-    Importer, MediaSource, Options, Outcome, Stop, WebFetch, apply, describe, normalize_posts_page,
-};
+use super::{Importer, Options, Outcome, Stop, apply, describe, normalize_posts_page};
 use crate::AppState;
 use crate::admin::AdminError;
 
+use source::{JobMedia, JobSource};
+
+pub use archives::{ArchiveInfo, MAX_PART_BYTES};
 pub use view::{ExportCounts, FindingsQuery, JobView, ResultView, UploadInfo};
 
 /// The largest export the admin and MCP take. A larger one is imported with the CLI
@@ -53,15 +59,31 @@ pub const FINISHED_TTL: Duration = Duration::from_secs(60 * 60);
 pub const MAX_FINISHED: usize = 20;
 
 /// The site's uploads and import jobs. Cheap to clone: clones share them.
-#[derive(Clone, Default)]
+#[derive(Clone)]
 pub struct ImportJobs {
     inner: Arc<Mutex<Inner>>,
     source: JobSource,
+    /// Where uploads archives are kept.
+    spool_dir: Arc<PathBuf>,
+    /// Held while an archive that arrived whole is read.
+    reading: Arc<tokio::sync::Mutex<()>>,
+}
+
+impl Default for ImportJobs {
+    fn default() -> Self {
+        ImportJobs {
+            inner: Arc::default(),
+            source: JobSource::default(),
+            spool_dir: Arc::new(std::env::temp_dir()),
+            reading: Arc::default(),
+        }
+    }
 }
 
 #[derive(Default)]
 struct Inner {
     uploads: HashMap<String, Upload>,
+    archives: HashMap<String, archives::Held>,
     jobs: HashMap<String, Job>,
 }
 
@@ -88,36 +110,6 @@ enum JobState {
     Failed(String),
 }
 
-/// Where a job's media comes from: the web, public addresses only.
-#[derive(Clone, Default)]
-enum JobSource {
-    #[default]
-    Web,
-    /// Tests: these bytes for every file, fetching nothing.
-    #[cfg(test)]
-    Fixed(Vec<u8>),
-    /// Tests: a download that never ends, as from a host that stalls.
-    #[cfg(test)]
-    Stalled,
-}
-
-impl MediaSource for JobSource {
-    async fn fetch(&self, file: &str, url: &str, limit: usize) -> Result<Vec<u8>, String> {
-        match self {
-            JobSource::Web => {
-                let web = WebFetch {
-                    policy: super::HostPolicy::PublicOnly,
-                };
-                web.fetch(file, url, limit).await
-            }
-            #[cfg(test)]
-            JobSource::Fixed(bytes) => Ok(bytes.clone()),
-            #[cfg(test)]
-            JobSource::Stalled => std::future::pending().await,
-        }
-    }
-}
-
 /// What a job is to do with an upload.
 #[derive(Debug, Clone)]
 pub struct StartImport {
@@ -134,6 +126,9 @@ pub struct StartImport {
     /// The page to make the posts page, by its path on the old site
     /// ([`Options::posts_page`]); `None` or blank sets none.
     pub posts_page: Option<String>,
+    /// The archive of the old site's uploads folder to read files from
+    /// ([`ImportJobs::begin_archive`]); `None` fetches them all.
+    pub uploads_archive_id: Option<String>,
 }
 
 impl ImportJobs {
@@ -141,8 +136,18 @@ impl ImportJobs {
     #[cfg(test)]
     pub(crate) fn with_media(bytes: Vec<u8>) -> Self {
         ImportJobs {
-            inner: Arc::default(),
             source: JobSource::Fixed(bytes),
+            ..ImportJobs::default()
+        }
+    }
+
+    /// Tests: jobs importing from a site that is gone, their archives kept in `dir`.
+    #[cfg(test)]
+    pub(crate) fn with_dead_site(dir: PathBuf) -> Self {
+        ImportJobs {
+            source: JobSource::Dead,
+            spool_dir: Arc::new(dir),
+            ..ImportJobs::default()
         }
     }
 
@@ -150,8 +155,8 @@ impl ImportJobs {
     #[cfg(test)]
     pub(crate) fn with_stalled_media() -> Self {
         ImportJobs {
-            inner: Arc::default(),
             source: JobSource::Stalled,
+            ..ImportJobs::default()
         }
     }
 
@@ -249,6 +254,10 @@ impl ImportJobs {
         if let Some(running) = busy {
             return Err(StartRefused::Busy(Box::new(running)));
         }
+        let archive = match req.uploads_archive_id.as_deref() {
+            Some(archive) => Some(inner.ready_archive(who.id.0, archive)?),
+            None => None,
+        };
         let id = uuid::Uuid::new_v4().simple().to_string();
         let progress = Arc::new(Progress::default());
         let stop = Arc::new(Stop::default());
@@ -262,7 +271,15 @@ impl ImportJobs {
             progress: Some(Arc::clone(&progress)),
             stop: Some(Arc::clone(&stop)),
         };
-        let info = view::JobInfo::new(&id, who, upload_info, &opts, state.clock.now_millis());
+        let (archive_info, archive) = archive.unzip();
+        let info = view::JobInfo::new(
+            &id,
+            who,
+            upload_info,
+            archive_info,
+            &opts,
+            state.clock.now_millis(),
+        );
         let (tx, rx) = watch::channel(false);
         inner.jobs.insert(
             id.clone(),
@@ -277,20 +294,31 @@ impl ImportJobs {
         );
         let view = inner.jobs[&id].view(&FindingsQuery::default());
         drop(inner);
-        self.spawn(state.clone(), importer.clone(), export, opts, id, tx);
+        let source = JobMedia::new(self.source.clone(), archive);
+        self.spawn(
+            state.clone(),
+            importer.clone(),
+            export,
+            opts,
+            source,
+            id,
+            tx,
+        );
         Ok(view)
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn spawn(
         &self,
         state: AppState,
         importer: Importer,
         export: Arc<Export>,
         opts: Options,
+        source: JobMedia,
         id: String,
         done: watch::Sender<bool>,
     ) {
-        let source = self.source.clone();
+        let dry_run = opts.dry_run;
         let clock = state.clock.clone();
         let run =
             tokio::spawn(async move { apply(&state, &importer, &export, &opts, &source).await });
@@ -312,6 +340,17 @@ impl ImportJobs {
                 job.state = state;
                 job.finished = Some(Instant::now());
                 job.info.finished_at = Some(finished_at);
+                let imported =
+                    !dry_run && matches!(&job.state, JobState::Done(o) if o.stopped_in.is_none());
+                if let Some(archive) = job.info.uploads_archive.as_ref().map(|a| a.id.clone()) {
+                    // An import that finished is done with it; after a dry run, a cancel
+                    // or a failure the next run needs it.
+                    if imported {
+                        inner.archives.remove(&archive);
+                    } else if let Some(held) = inner.archives.get_mut(&archive) {
+                        held.touch();
+                    }
+                }
             }
             inner.trim_finished();
             drop(inner);
@@ -387,6 +426,7 @@ impl Inner {
     /// Drop uploads unused, and jobs finished, for longer than they are kept.
     fn expire(&mut self) {
         self.uploads.retain(|_, u| u.used.elapsed() < UPLOAD_TTL);
+        self.archives.retain(|_, a| a.fresh());
         self.jobs
             .retain(|_, j| j.finished.is_none_or(|at| at.elapsed() < FINISHED_TTL));
     }

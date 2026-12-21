@@ -336,6 +336,7 @@ async fn run_server(cfg: ServerConfig) -> Result<()> {
         .with_taxonomies(taxonomies.clone())
         .with_widgets(widgets.clone())
         .with_islands_dir(cfg.islands_dir.clone())
+        .with_import_spool_dir(cfg.blob_dir.clone())
         .with_custom_renderer(plugins.clone())
         .with_hook_dispatcher(plugins.clone())
         .with_plugin_catalog(plugins.clone());

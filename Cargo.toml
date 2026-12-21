@@ -270,6 +270,9 @@ flate2 = "1"
 # codecs (bzip2, lzma, zstd, AES…) stay off and deflate goes through the flate2 already in
 # the graph.
 zip = { version = "9", default-features = false, features = ["deflate-flate2"] }
+# An uploads archive given to the WordPress importer may be a tar.gz (`import::archive::tar`).
+# Only its headers are read; nothing is unpacked with it, so no xattrs.
+tar = { version = "0.4", default-features = false }
 
 # --- Auth / crypto (ferropress-auth) -----------------------------------------
 # Argon2id password verification + HMAC-SHA256 stateless session tokens. No cookie
