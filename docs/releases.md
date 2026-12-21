@@ -404,7 +404,8 @@ so this upgrade, like every one, can't be rolled back.
   and accents ignored; title matches rank first. `features.search` is now `true` on every
   server, and the new `features.semantic_search` says the store also ranks by meaning. A theme
   may add `search.html`; without it core serves a plain results page. MCP `search_content`
-  gives agents the same search.
+  gives agents the same search. A search box a theme hid behind `features.search` now shows on
+  every site, the embedded store included.
 - **Author archives:** `/author/<name>/` lists an author's published posts, with RSS and Atom
   feeds. Users shows each author's address. Themes get `author_url` and `posts[].author_url`
   to link bylines; **Settings › Reading › Author archives** turns them off.
@@ -431,7 +432,11 @@ so this upgrade, like every one, can't be rolled back.
   - A theme whose listing rows show no terms can declare `[listing] terms = false`. Its rows
     are then checked to show none, instead of being required to show them
     ([Terms on listing rows](themes.md#terms-on-listing-rows)).
-  - A page template that opts into `recent_posts` gets them in the check.
+  - New `search` step: a form with a field named `s` must send it to `/` by GET, and a
+    `search.html`, if the theme has one, must show the searched words and each result's title
+    and link ([Search](themes.md#search)). A box that posts, or sends `s` to `/search`, fails.
+  - A page template that opts into `recent_posts` fails unless it shows the title and URL of at
+    least one of them. Templates that don't opt in aren't checked.
 
 ## Pointing the server at the archive's directories
 
