@@ -58,6 +58,7 @@ use crate::templates::HOME_TEMPLATE;
 use crate::{archive_cache_key, cache_key, home_page_cache_key};
 use ferropress_core::ports::BlobKey;
 
+mod author_archive;
 mod body;
 mod build;
 mod chrome;
@@ -80,7 +81,9 @@ pub(crate) use self::body::*;
 pub(crate) use self::build::*;
 use self::compose::*;
 use self::context::*;
-pub(crate) use self::context::{sample_chip, sample_date_archive, sample_term_archive};
+pub(crate) use self::context::{
+    sample_author_archive, sample_chip, sample_date_archive, sample_term_archive,
+};
 pub(crate) use self::envelope::*;
 pub(crate) use self::galley::ListingAt;
 use self::galley::PostsPageCtx;
@@ -90,6 +93,11 @@ pub(crate) use self::lookup::*;
 use self::media_sizes::MediaSizes;
 pub(crate) use self::summary::*;
 
+pub(crate) use self::author_archive::{
+    AuthorTarget, author_archive_target, author_href, author_posts, author_reaches_page,
+    author_shadowed,
+};
+pub use self::author_archive::{author_archive_url, is_author_archive};
 pub use self::chrome::{Chrome, ChromeSnapshot, Features};
 pub use self::compose::render_preview;
 pub(crate) use self::date_archive::DatePeriod;
@@ -337,13 +345,24 @@ pub async fn resolve_path(
             Ok(html) => Resolved::Found(html),
             Err(e) => Resolved::Error(e),
         },
-        // Last, a date archive — the same precedence as `serve_path`.
-        Ok(None) => match date_archive::date_archive_target(chrome.settings, term_path) {
-            Some((period, page)) => {
-                date_archive::resolve_date_archive(store, theme, custom, chrome, period, page).await
+        // Last, a date or author archive — the same precedence as `serve_path`.
+        Ok(None) => {
+            if let Some((period, page)) =
+                date_archive::date_archive_target(chrome.settings, term_path)
+            {
+                return date_archive::resolve_date_archive(
+                    store, theme, custom, chrome, period, page,
+                )
+                .await;
             }
-            None => Resolved::NotFound,
-        },
+            match author_archive_target(chrome.settings, chrome.authors, term_path) {
+                Some(target) => {
+                    author_archive::resolve_author_archive(store, theme, custom, chrome, &target)
+                        .await
+                }
+                None => Resolved::NotFound,
+            }
+        }
         Err(e) => Resolved::Error(e.into()),
     }
 }

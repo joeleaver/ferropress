@@ -182,6 +182,26 @@ fn a_date_archive_without_its_name_fails() {
 }
 
 #[test]
+fn an_author_archive_without_its_name_fails() {
+    let theme = minimal_with(
+        "home.html",
+        "{% elif archive.kind == \"author\" %}<h1>Posts by {{ archive.name }}</h1>",
+        "{% elif archive.kind == \"author\" %}<h1>Posts by one author</h1>",
+    );
+    let findings = failing(&theme, Check::ArchiveIdentity);
+    assert!(
+        findings.iter().any(|f| f.subject == "author archive name"),
+        "{findings:?}"
+    );
+    assert!(
+        !findings
+            .iter()
+            .any(|f| f.subject == "archive name" || f.subject == "date archive name"),
+        "the other archives still show their names: {findings:?}"
+    );
+}
+
+#[test]
 fn a_listing_chip_without_its_name_fails() {
     let theme = minimal_with(
         "home.html",

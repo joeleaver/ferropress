@@ -255,3 +255,125 @@ fn neighbours_follow_the_listing_order() {
     );
     assert_eq!(hrefs(index.post_neighbours(9, None)), (None, None));
 }
+
+/// Seed a post with `status`, by `author` when given.
+async fn seed_authored(
+    store: &Arc<dyn RhypeStore>,
+    slug: &str,
+    status: &str,
+    author: Option<ObjectId>,
+) -> ObjectId {
+    let mut fields = ferropress_core::value::FieldMap::new();
+    fields.insert("slug".to_owned(), Value::String(slug.to_owned()));
+    fields.insert("status".to_owned(), Value::String(status.to_owned()));
+    let id = store
+        .create(&TypeName::from(POST_TYPE), fields)
+        .await
+        .expect("seed post");
+    if let Some(author) = author {
+        let edge = Edge {
+            type_name: TypeName::from(POST_TYPE),
+            id,
+            field: "author".to_owned(),
+        };
+        store
+            .link(&edge, author, Default::default())
+            .await
+            .expect("link the author");
+    }
+    id
+}
+
+#[tokio::test]
+async fn each_authors_published_posts_are_counted_at_load_and_off_the_feed() {
+    let store: Arc<dyn RhypeStore> = Arc::new(
+        ferropress_store_embedded::EmbeddedStore::open_in_memory().expect("open in-memory store"),
+    );
+    let user = |name: &str| {
+        let mut fields = ferropress_core::value::FieldMap::new();
+        fields.insert("display_name".to_owned(), Value::String(name.to_owned()));
+        fields
+    };
+    let users = TypeName::from(ferropress_core::USER_TYPE);
+    let ada = store.create(&users, user("Ada")).await.expect("ada");
+    let grace = store.create(&users, user("Grace")).await.expect("grace");
+    let one = seed_authored(&store, "one", "published", Some(ada)).await;
+    seed_authored(&store, "two", "published", Some(ada)).await;
+    seed_authored(&store, "draft", "draft", Some(grace)).await;
+    seed_authored(&store, "nobody", "published", None).await;
+
+    let handle = ContentIndexHandle::new(load_content_index(&store).await.expect("load"));
+    assert_eq!(handle.current().posts_by_author(ada.0), 2);
+    assert_eq!(
+        handle.current().posts_by_author(grace.0),
+        0,
+        "a draft is not counted"
+    );
+    assert_eq!(handle.current().posts_of_author(ada.0).len(), 2);
+
+    // A new published post by Grace: its link is read when its change arrives.
+    let three = seed_authored(&store, "three", "published", Some(grace)).await;
+    let created = change(
+        ChangeKind::Create,
+        POST_TYPE,
+        three.0,
+        Some(json!({"status": "published", "slug": "three"})),
+    );
+    handle.apply_content_change(&created);
+    assert!(
+        handle
+            .set_post_author(&store, &created)
+            .await
+            .expect("read")
+    );
+    assert_eq!(handle.current().posts_by_author(grace.0), 1);
+    assert!(
+        !handle
+            .set_post_author(&store, &created)
+            .await
+            .expect("read"),
+        "the same author again changes nothing"
+    );
+
+    // Reassigned to Grace, then unpublished, then deleted.
+    let edge = Edge {
+        type_name: TypeName::from(POST_TYPE),
+        id: one,
+        field: "author".to_owned(),
+    };
+    store.unlink(&edge, ada).await.expect("unlink");
+    store
+        .link(&edge, grace, Default::default())
+        .await
+        .expect("link");
+    let updated = change(
+        ChangeKind::Update,
+        POST_TYPE,
+        one.0,
+        Some(json!({"status": "published", "slug": "one"})),
+    );
+    handle.apply_content_change(&updated);
+    handle
+        .set_post_author(&store, &updated)
+        .await
+        .expect("read");
+    assert_eq!(handle.current().posts_by_author(ada.0), 1);
+    assert_eq!(handle.current().posts_by_author(grace.0), 2);
+    let unpublished = change(
+        ChangeKind::Update,
+        POST_TYPE,
+        one.0,
+        Some(json!({"status": "draft", "slug": "one"})),
+    );
+    handle.apply_content_change(&unpublished);
+    assert!(
+        !handle
+            .set_post_author(&store, &unpublished)
+            .await
+            .expect("no read")
+    );
+    assert_eq!(handle.current().posts_by_author(grace.0), 1);
+    handle.apply_content_change(&change(ChangeKind::Delete, POST_TYPE, three.0, None));
+    assert_eq!(handle.current().posts_by_author(grace.0), 0);
+    assert!(handle.current().posts_of_author(grace.0).is_empty());
+}

@@ -5,6 +5,7 @@
 use std::collections::HashSet;
 
 use ferropress_core::USER_TYPE;
+use ferropress_core::import_records::AUTHOR_ID_KIND;
 use ferropress_core::value::{ObjectId, TypeName};
 use ferropress_import::report::{Level, Subject};
 use ferropress_import::wxr::Author;
@@ -134,8 +135,33 @@ pub(super) async fn run(run: &mut Run<'_>) -> Result<(), AdminError> {
             }
         };
         run.authors.insert(login.to_owned(), user);
+        record_author_id(run, author, user).await?;
     }
     Ok(())
+}
+
+/// Record which user an author's WordPress ID became, whatever this run did about the account:
+/// the account's own record is keyed by its login, and `/?author=<id>` links need the ID.
+async fn record_author_id(
+    run: &mut Run<'_>,
+    author: &Author,
+    user: ObjectId,
+) -> Result<(), AdminError> {
+    let Some(wp_id) = author.id else {
+        return Ok(());
+    };
+    run.ledger
+        .save(
+            run.state,
+            AUTHOR_ID_KIND,
+            &wp_id.to_string(),
+            USER_TYPE,
+            user.0,
+            "",
+            "",
+            false,
+        )
+        .await
 }
 
 /// Create the account for `author`, reporting what had to change. `None` when the

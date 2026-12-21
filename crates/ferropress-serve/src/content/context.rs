@@ -63,6 +63,9 @@ pub(super) struct SingleCtx<'a> {
     pub(super) dateline: Option<String>,
     pub(super) kicker: Option<&'a str>,
     pub(super) author: Option<&'a str>,
+    /// The author's archive (`/author/<slug>`, percent-encoded), the byline's link: `None`
+    /// on a page, with author archives off, and for an author with no published posts.
+    pub(super) author_url: Option<String>,
     pub(super) author_initials: String,
     /// The featured image's URL (`/media/{uuid}`), the hero's `src`, if set.
     pub(super) featured_image: Option<&'a str>,
@@ -217,22 +220,22 @@ impl MetaCtx {
 /// date-format change needs no regeneration.
 #[derive(Serialize)]
 pub(crate) struct ArchiveCtx {
-    /// Which kind of archive this is: `"term"` or `"date"`.
+    /// Which kind of archive this is: `"term"`, `"date"` or `"author"`.
     pub(crate) kind: ArchiveKind,
-    /// The heading: the term's name, or the period's display name ("2024", "March 2024", or
-    /// the day in the site's date format).
+    /// The heading: the term's name, the period's display name ("2024", "March 2024", or
+    /// the day in the site's date format), or the author's display name.
     pub(crate) name: String,
-    /// The term's description, if it has one (always `None` on a date archive).
+    /// The term's description, if it has one (always `None` on a date or author archive).
     pub(crate) description: Option<String>,
     /// Every post the archive lists, across all its pages.
     pub(crate) total: usize,
-    /// A term archive's taxonomy key (`"category"`, `"tag"`, …); `None` on a date archive.
+    /// A term archive's taxonomy key (`"category"`, `"tag"`, …); `None` on the others.
     pub(crate) taxonomy: Option<String>,
-    /// Whether a term archive's taxonomy is hierarchical (false on a date archive).
+    /// Whether a term archive's taxonomy is hierarchical (false on the others).
     pub(crate) hierarchical: bool,
-    /// A date archive's period; `None` on a term archive.
+    /// A date archive's period; `None` on the others.
     pub(crate) period: Option<PeriodCtx>,
-    /// The archive's own feeds (a term archive's); `None` when it has none.
+    /// The archive's own feeds (a term or author archive's); `None` when it has none.
     pub(crate) feed: Option<ArchiveFeedCtx>,
 }
 
@@ -242,6 +245,7 @@ pub(crate) struct ArchiveCtx {
 pub(crate) enum ArchiveKind {
     Term,
     Date,
+    Author,
 }
 
 /// A date archive's period: `month` and `day` are set as deep as the archive goes.
@@ -317,6 +321,22 @@ pub(crate) fn sample_date_archive(
     .expect("an archive heading serializes")
 }
 
+/// An author archive's heading in the exact shape the author archive gives themes (see
+/// [`sample_term_archive`]).
+pub(crate) fn sample_author_archive(name: &str, total: usize, href: &str) -> serde_json::Value {
+    serde_json::to_value(ArchiveCtx {
+        kind: ArchiveKind::Author,
+        name: name.to_owned(),
+        description: None,
+        total,
+        taxonomy: None,
+        hierarchical: false,
+        period: None,
+        feed: Some(ArchiveFeedCtx::under(href)),
+    })
+    .expect("an archive heading serializes")
+}
+
 /// One row in the front-page galley OR a term-archive listing (`compose_front` / `compose_archive`).
 #[derive(Serialize)]
 pub(super) struct PostSummary {
@@ -334,6 +354,8 @@ pub(super) struct PostSummary {
     pub(super) more_text: Option<String>,
     pub(super) dateline: Option<String>,
     pub(super) author: Option<String>,
+    /// The author's archive, the byline's link — the galley twin of [`SingleCtx::author_url`].
+    pub(super) author_url: Option<String>,
     /// This row's term chips — the galley twin of [`SingleCtx::terms`].
     pub(super) terms: Vec<TermChipCtx>,
     /// The post's featured image (`/media/{uuid}`) — the listing thumbnail — if set.

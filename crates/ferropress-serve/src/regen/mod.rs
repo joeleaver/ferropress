@@ -5,6 +5,10 @@
 
 use super::*;
 
+mod setting_keys;
+pub(crate) use setting_keys::setting_reshapes_front;
+use setting_keys::*;
+
 impl ServeEngine {
     /// Run the regeneration loop forever: subscribe to ALL changes and, for each
     /// committed change, write-through (regenerate) or evict exactly the affected
@@ -274,6 +278,9 @@ impl ServeEngine {
             if setting_reshapes_date_archives(change) {
                 self.evict_date_archives(change.version).await?;
             }
+            if setting_reshapes_author_archives(change) {
+                self.evict_author_archives(change.version).await?;
+            }
             // `reading.feed_items` is the ONE `Setting` that reshapes the cached FEED's content
             // (how many entries it lists — the feed analogue of `reading.posts_per_page`
             // reshaping `/`). Every other setting composes live in the feed (title/description/
@@ -316,6 +323,12 @@ impl ServeEngine {
         // regenerating any page — the cross-entity analogue of the settings guardrail
         // above (and it avoids the guardrail-2 trap of regenerating a prolific
         // author's entire back catalogue on a single rename).
+        //
+        // The author archives are the exception: they are addressed by the author's slug,
+        // and their envelopes bake whose posts they list, so a user change that moves a slug
+        // (a new account, a slug given at start-up, a delete) evicts them all. Not gated on
+        // the handle or on whether it changed: the read path caches archives whatever THIS
+        // engine holds (the evict_front discipline), so any `User` change evicts.
         if change.type_name.as_str() == USER_TYPE {
             if let Some(authors) = &self.authors {
                 authors.apply_user_change(change);
@@ -324,6 +337,7 @@ impl ServeEngine {
                     "refreshed author directory from change feed",
                 );
             }
+            self.evict_author_archives(change.version).await?;
             return Ok(());
         }
 
@@ -430,6 +444,9 @@ impl ServeEngine {
         if let Some(index) = &self.content_index {
             let previous_href = index.current().href_of(ty, change.object_id.0);
             index.apply_content_change(change);
+            // A post's author is a link no change carries: read it now, for the count an
+            // author archive's 404 is decided by.
+            index.set_post_author(&self.store, change).await?;
             self.evict_moved_permalink(previous_href, change).await?;
         }
 
@@ -469,6 +486,9 @@ impl ServeEngine {
             // A post's period membership (its status and `published_at`) moves with any post
             // change, and the date archives list posts only — blunt, like the term archives.
             self.evict_date_archives(change.version).await?;
+            // And an author's archive lists their published posts, whose author is a link
+            // no change carries: blunt, like the term archives.
+            self.evict_author_archives(change.version).await?;
         }
 
         match change.kind {
@@ -575,120 +595,4 @@ impl ServeEngine {
             }
         }
     }
-}
-
-/// Whether a `Setting` change altered a key that reshapes the cached front page's CONTENT
-/// (which and how many entries `/` lists, and whether it is a static page or the galley).
-/// Only these three `reading.*` keys do; every other setting composes live in the chrome
-/// and must not bust the home cache.
-///
-/// The changed row's `key` is read off the change's scalar `fields` (rhypedb publishes the
-/// full merged scalar snapshot, so an update to a Setting row carries its `key`). If the key
-/// is somehow absent, we treat the change as reshaping and evict conservatively — an eviction is
-/// cheap and idempotent, and a stale front page is worse than a needless rebuild.
-///
-/// These key strings mirror the `reading.*` schema keys `SiteSettings::from_values` reads in
-/// `ferropress-render-form`; keep them in sync.
-pub(crate) fn setting_reshapes_front(change: &Change) -> bool {
-    match change
-        .fields
-        .as_ref()
-        .and_then(|f| f.get("key"))
-        .and_then(|v| v.as_str())
-    {
-        Some(key) => matches!(
-            key,
-            "reading.posts_per_page" | "reading.show_on_front" | "reading.page_on_front"
-        ),
-        None => true,
-    }
-}
-
-/// Whether a `Setting` change altered `reading.posts_per_page` specifically — the ONE key
-/// that moves EVERY paginated listing's page boundaries (home page ≥2 AND every term
-/// archive's own pages, both sliced from this same live value at build time), not just
-/// what page 1 shows. Fails OPEN on an absent key (parity with [`setting_reshapes_front`]) —
-/// under-eviction is the dangerous direction, and a needless archive rebuild is idempotent
-/// and cheap.
-fn setting_reshapes_pagination(change: &Change) -> bool {
-    match change
-        .fields
-        .as_ref()
-        .and_then(|f| f.get("key"))
-        .and_then(|v| v.as_str())
-    {
-        Some(key) => key == "reading.posts_per_page",
-        None => true,
-    }
-}
-
-/// Whether a `Setting` change altered a key that reshapes every cached DATE archive: the page
-/// size (`reading.posts_per_page`), the timezone whose calendar files posts into periods
-/// (`site.timezone`), or the toggle itself (`reading.date_archives` — turned back on, it must
-/// not serve pages cached before it was turned off). The heading's date format composes live.
-/// Fails OPEN on an absent key, like [`setting_reshapes_pagination`].
-fn setting_reshapes_date_archives(change: &Change) -> bool {
-    match change
-        .fields
-        .as_ref()
-        .and_then(|f| f.get("key"))
-        .and_then(|v| v.as_str())
-    {
-        Some(key) => matches!(
-            key,
-            "reading.posts_per_page" | "site.timezone" | "reading.date_archives"
-        ),
-        None => true,
-    }
-}
-
-/// Whether a `Setting` change altered the one key that reshapes the cached FEED's content —
-/// `reading.feed_items` (how many entries the feed lists). The feed analogue of
-/// [`setting_reshapes_front`]'s `reading.posts_per_page`. Every other setting composes live in the
-/// feed (title/description/links) or does not apply (the feed uses fixed RFC date formats, so
-/// `site.date_format`/`site.timezone` are irrelevant), and must not bust the feed cache.
-///
-/// Fails OPEN on an absent key (evict conservatively) — parity with [`setting_reshapes_front`];
-/// under-eviction is the dangerous direction, and a needless feed rebuild is idempotent and cheap.
-fn setting_reshapes_feed(change: &Change) -> bool {
-    match change
-        .fields
-        .as_ref()
-        .and_then(|f| f.get("key"))
-        .and_then(|v| v.as_str())
-    {
-        Some(key) => key == "reading.feed_items",
-        None => true,
-    }
-}
-
-/// Whether a `Setting` change altered the typography setting
-/// ([`TEXTURIZE_SETTING_KEY`](ferropress_core::typography::TEXTURIZE_SETTING_KEY)), which every
-/// cached body is baked with. Fails OPEN on an absent key, like [`setting_reshapes_feed`].
-fn setting_reshapes_typography(change: &Change) -> bool {
-    match change
-        .fields
-        .as_ref()
-        .and_then(|f| f.get("key"))
-        .and_then(|v| v.as_str())
-    {
-        Some(key) => key == ferropress_core::typography::TEXTURIZE_SETTING_KEY,
-        None => true,
-    }
-}
-
-/// The plugin id a `Setting` change targets, if its key is a `plugin.{id}.*` config key.
-///
-/// Reads the changed row's `key` off the change's scalar snapshot (rhypedb publishes the
-/// full merged fields, incl. on delete — the same field [`setting_reshapes_front`] reads)
-/// and maps it to the owning plugin id via [`ferropress_core::plugin_id_from_setting_key`].
-/// `None` for a core key (`site.*`, `reading.*`), a malformed key, or an absent one.
-///
-/// Note the DELIBERATE asymmetry with [`setting_reshapes_front`], which fails OPEN (an
-/// absent key evicts `/` conservatively): this fails CLOSED. You cannot "regenerate the
-/// pages using plugin ???", so an unparseable/non-plugin key must be a safe no-op — never
-/// an over-eviction of all content. (Keep the two key-parses separate for this reason.)
-fn setting_change_plugin_id(change: &Change) -> Option<String> {
-    let key = change.fields.as_ref()?.get("key")?.as_str()?;
-    ferropress_core::plugin_id_from_setting_key(key).map(str::to_owned)
 }

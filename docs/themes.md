@@ -102,7 +102,7 @@ A listing row's `post.excerpt` is the excerpt the author wrote, shown whole. Whe
 wrote none, it is derived from the post's body: its plain text, cut at a word boundary to at
 most `excerpt_chars` characters, with `…` when anything was cut. `excerpt_chars` defaults to
 155 and may be any whole number from 20 to 1000 (WordPress sites commonly showed about 270).
-It applies to every listing: the home page, the posts page, term archives and date archives. It does not
+It applies to every listing: the home page, the posts page, term archives, date archives and author archives. It does not
 change an excerpt the author wrote, nor the page's meta description (the author's excerpt, or
 else one derived from the body at 155 characters).
 
@@ -238,7 +238,7 @@ key both set and reset). Nothing is written then. The same reads and writes are 
 | `single.html` | A post, or a page with the default template. Also the front page when the site uses a static page as its front page (`is_home` is then `true`). |
 | `page-wide.html` | A page whose template is set to **Full width** in the editor. Same context as `single.html`. |
 | `page-<name>.html` | A page whose template is set to one the manifest declares in `[page_templates]`. Same context as `single.html`. See [Page templates](#page-templates). |
-| `home.html` | The list of latest posts and its older pages: on the front page (`/page/2`, …), or on the posts page when the site has one (`/blog`, `/blog/page/2`, …; see [The posts page](#the-posts-page)). Also every term archive (`/category/…`, `/tag/…`) and every date archive (`/2024`, `/2024/03`, `/2024/03/15`). `archive` is set only on an archive, `posts_page` only on the posts page's list. |
+| `home.html` | The list of latest posts and its older pages: on the front page (`/page/2`, …), or on the posts page when the site has one (`/blog`, `/blog/page/2`, …; see [The posts page](#the-posts-page)). Also every term archive (`/category/…`, `/tag/…`) every date archive (`/2024`, `/2024/03`, `/2024/03/15`) and every author archive (`/author/ada-lovelace`). `archive` is set only on an archive, `posts_page` only on the posts page's list. |
 | `404.html` | Any URL with nothing to show. Optional: without it, core serves a plain fallback page. |
 | `form.html` | The page a visitor sees after posting a [form](#forms) without JavaScript: sent, or the form again with the errors, or why it was refused. Optional: without it, core serves a plain fallback page. |
 
@@ -338,6 +338,8 @@ template, but not one that only blows up on real content they don't render.
 | `/<taxonomy>/<term>[/<child>…]` and `…/page/2` | A term archive (`home.html`), its posts and its descendants' posts. |
 | `/<taxonomy>/<term>/feed`, `…/feed/atom` | The term archive's RSS and Atom feeds (its newest posts, as many as **Feed items**). |
 | `/2024`, `/2024/03`, `/2024/03/15` and `…/page/2` | A date archive (`home.html`): the posts published in that year, month or day, on the site timezone's calendar. Off when **Settings › Reading › Date archives** is off. Only the zero-padded spelling counts (`/2024/3` is not one), and a period with no posts is a 404. |
+| `/author/<author>` and `…/page/2` | An author archive (`home.html`): the author's published posts, newest first. `<author>` is the account's author address, made from its display name when the account is made and kept through a rename (Users shows it). Off when **Settings › Reading › Author archives** is off, and an author with no published posts is a 404. |
+| `/author/<author>/feed`, `…/feed/atom` | The author archive's RSS and Atom feeds. |
 | `/feed.xml`, `/feed.atom` | The site's RSS and Atom feeds. |
 | `/comments/feed`, `/comments/feed/atom` | The newest approved comments on published posts and pages. |
 
@@ -351,10 +353,27 @@ URL. When two could claim one address, the first of these wins:
 4. the posts page's list and its pages;
 5. a redirect recorded in **Redirects**;
 6. a published post or page;
-7. a date archive.
+7. a date archive;
+8. an author archive and its feeds.
 
 So a post slugged `2024`, or a page at `2024/03`, keeps its address, and the date archive there
-is simply not served; nothing has to be reserved for date archives.
+is simply not served; nothing has to be reserved for date archives. A page at
+`author/ada-lovelace` likewise keeps that address, and Ada's archive and its feeds are then not
+served.
+
+### Author archives
+
+An author archive is `home.html` with `archive.kind == "author"`: `archive.name` is the
+author's display name, `archive.feed` the author's feeds. To link a byline to it, use
+`author_url` (on a single) or `post.author_url` (on a listing row), and fall back to the bare
+name when it is null:
+
+```jinja
+{% if author_url %}<a href="{{ author_url }}" rel="author">{{ author }}</a>{% else %}{{ author }}{% endif %}
+```
+
+The address shows only what a byline already does: it is made from the display name, never
+the username or the email.
 
 ### The posts page
 
@@ -441,6 +460,7 @@ custom menu link (`nav.<location>[].href`) is sent as the author wrote it.
 | `kicker` | string or null | single | A short label beside the dateline. Core leaves it null today; a theme that shows it must handle null. |
 | `dateline` | string or null | single | The publish date, formatted per the site's date settings; null when the entry has never been published (a draft preview). |
 | `author` | string or null | single | The author's display name. |
+| `author_url` | string or null | single | The author's archive (`/author/ada-lovelace`), to link the byline to; null on a page, when author archives are off, and when the author has no archive. |
 | `author_initials` | string | single | The author's initials, for an avatar placeholder; empty when there is no author. |
 | `featured_image` | string or null | single | URL of the featured image. |
 | `featured_image_srcset` | string or null | single | Its responsive `srcset` (downscaled variants and the original); null when it has none. See [Responsive images](#responsive-images). |
@@ -469,6 +489,7 @@ custom menu link (`nav.<location>[].href`) is sent as the author wrote it.
 | `posts[].more_text` | string or null | home | The break's own link text, when the author gave one (`<!--more Keep reading-->`); null to use the theme's words. |
 | `posts[].dateline` | string or null | home | Its formatted publish date. |
 | `posts[].author` | string or null | home | Its author's display name. |
+| `posts[].author_url` | string or null | home | As `author_url`, for that row's author. |
 | `posts[].featured_image` | string or null | home | URL of its featured image. |
 | `posts[].featured_image_srcset` | string or null | home | As `featured_image_srcset`. |
 | `posts[].featured_image_width` | number or null | home | As `featured_image_width`. |
@@ -485,18 +506,18 @@ custom menu link (`nav.<location>[].href`) is sent as the author wrote it.
 | `pager.page` | number | home | This page's number, from 1. |
 | `pager.total_pages` | number | home | How many pages the list has. |
 | `total` | number | home | How many posts this listing holds across all its pages: every published post on the front page, the archive's posts on an archive (the same as `archive.total`). |
-| `archive` | object or null | home | Set on a term archive (`/category/…`, `/tag/…`) or a date archive (`/2024`, `/2024/03`, `/2024/03/15`); null on the front page. |
-| `archive.kind` | string | home | `"term"` or `"date"`. |
-| `archive.name` | string | home | The heading: the term's name, or the period's ("2024", "March 2024", or the day in the site's date format). |
-| `archive.description` | string or null | home | The term's description; null on a date archive. |
+| `archive` | object or null | home | Set on a term archive (`/category/…`, `/tag/…`), a date archive (`/2024`, `/2024/03`, `/2024/03/15`) or an author archive (`/author/…`); null on the front page. |
+| `archive.kind` | string | home | `"term"`, `"date"` or `"author"`. |
+| `archive.name` | string | home | The heading: the term's name, the period's ("2024", "March 2024", or the day in the site's date format), or the author's display name. |
+| `archive.description` | string or null | home | The term's description; null on a date or author archive. |
 | `archive.total` | number | home | How many posts the archive lists, across all pages. |
-| `archive.taxonomy` | string or null | home | A term archive's taxonomy key (`"category"`, `"tag"`, …); null on a date archive. |
-| `archive.hierarchical` | bool | home | Whether a term archive's taxonomy is hierarchical (categories are, tags are not); false on a date archive. |
-| `archive.period` | object or null | home | A date archive's period; null on a term archive. |
+| `archive.taxonomy` | string or null | home | A term archive's taxonomy key (`"category"`, `"tag"`, …); null on a date or author archive. |
+| `archive.hierarchical` | bool | home | Whether a term archive's taxonomy is hierarchical (categories are, tags are not); false on a date or author archive. |
+| `archive.period` | object or null | home | A date archive's period; null on a term or author archive. |
 | `archive.period.year` | number | home | The year. |
 | `archive.period.month` | number or null | home | The month (1–12) on a month or day archive, else null. |
 | `archive.period.day` | number or null | home | The day of the month on a day archive, else null. |
-| `archive.feed` | object or null | home | A term archive's own feeds, to advertise in `<head>`; null on a date archive. |
+| `archive.feed` | object or null | home | A term or author archive's own feeds, to advertise in `<head>`; null on a date archive. |
 | `archive.feed.rss` | string | home | The archive's RSS feed (`/category/fiction/feed`). |
 | `archive.feed.atom` | string | home | The archive's Atom feed (`/category/fiction/feed/atom`). |
 | `posts_page` | object or null | home | Set on the list of posts when the site has a posts page (see [The posts page](#the-posts-page)): the page whose address the list is at. Null on an archive, and on a site whose list is the front page. |
@@ -1397,8 +1418,10 @@ filter on any documented field. For term chips it hands both a category-like chi
 (`hierarchical: true`) and a tag-like one (`hierarchical: false`), and passes when at least
 one of them shows its name and link: a theme that shows only categories
 (`terms | selectattr("hierarchical")`) passes, one that shows no chips at all fails.
-Archives are probed as both kinds: a term archive and a date archive must each show
-`archive.name` (a theme may phrase the date one differently, such as "Posts from March 2024").
+Archives are probed as every kind: a term, a date and an author archive must each show
+`archive.name` (a theme may phrase the others differently, such as "Posts from March 2024"
+or "Posts by Ada Lovelace"). Linking a byline to `author_url` is up to the theme; the check
+does not ask for it.
 
 Each failure names the check (such as `pager-hooks`), the template, and what in it failed
 (such as `page 1 data-fp-next`).

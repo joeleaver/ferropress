@@ -85,6 +85,12 @@ may be someone else's. An author with no usable email gets `<username>@import.in
 (the `.invalid` name can never deliver mail), reported as `author_email_missing`, so
 an administrator can set the real one.
 
+An account the import makes gets its author address (its archive, `/author/<address>`) from
+its display name, as every new account does: `Ada Example` → `/author/ada-example`, with a
+`-2`, `-3`… suffix when another account has it. WordPress's own address (`/author/<nicename>`)
+is made from the login, and a site that hid its author archives may never have shown it, so it
+is not reused; it redirects instead (*Old URLs*). An adopted account keeps the address it has.
+
 ### Idempotency
 
 Every object the import creates or adopts is recorded in an `ImportRecord` keyed by
@@ -96,7 +102,7 @@ data and a stamp of the Ferropress object as the import left it:
 type ImportRecord {
     key: String @unique       # wp:example.com:post:42
     source: String @indexed   # wp:example.com
-    kind: String              # author, term, category_id, media, post, page, comment, menu, redirect
+    kind: String              # author, author_id, term, category_id, media, post, page, comment, menu, redirect
     target_type: String       # the Ferropress type written (User, Term, Media, Post, …)
     target_id: u64
     fingerprint: String       # SHA-256 of the source fields the object is made from
@@ -258,7 +264,14 @@ folder the old site served from its own hosts, so links from elsewhere keep work
 `<site>.files.wordpress.com`, get no aliases: requests for them never reach the new
 site.) An old permalink's runs of `/` are read as one, as WordPress reads them.
 `/?p=123` links are rewritten wherever they appear in imported content, and answered when
-they come from elsewhere (*ID links* below). A redirect whose old path is
+they come from elsewhere (*ID links* below).
+An author's WordPress archive, `/author/<nicename>` (with `/page/<n>`, `/feed` or
+`/feed/atom` after it), 301s to the same place in the author's archive here, when nothing
+else answers that path and the author has an archive (archives on, published posts). The
+export does not carry the nicename, so this knows WordPress's default, made from the login
+(`jane.doe` → `jane-doe`); an author whose nicename was changed in WordPress is not found, and
+a redirect for it can be added in **Redirects**. A nicename that is a live author's address
+here is that author's archive. A redirect whose old path is
 taken by content or by a redirect the import did not make is not created
 (`redirect_refused`); nor is an alias set that clashes with one
 (`aliases_refused`, the image is imported without them). A media item takes at most
@@ -274,6 +287,7 @@ import, a request for `/` with one of these parameters gets a 301:
 |---|---|
 | `/?p=<id>`, `/?page_id=<id>`, `/?attachment_id=<id>` | the post's or page's URL, or the image's own (as its old attachment page does); as in WordPress, any of the three finds any of them |
 | `/?cat=<id>` | the category's archive |
+| `/?author=<id>` | the author's archive (*Authors* above), while it has one |
 
 The target is looked up in the import records when the link is asked for, so it is the
 item's URL as it is now, after any later slug change. No redirect rows are made.
@@ -281,7 +295,9 @@ item's URL as it is now, after any later slug change. No redirect rows are made.
 - **Sites imported before this existed** (0.12.0 and older) need nothing for `p`, `page_id`
   and `attachment_id`: their records hold the IDs. Categories were recorded by slug only, so
   `/?cat=` answers 404 until the import is run again with the same export, which records
-  their IDs along with whatever else a re-run does (*Idempotency*).
+  their IDs along with whatever else a re-run does (*Idempotency*). Authors are the same:
+  `/?author=` needs a run of the release after 0.14.0 or later, which records author IDs
+  (`author_id` records).
 - **An ID that leads nowhere public** (never imported, or a draft, scheduled, private,
   trashed or deleted now) is the site's ordinary 404, the same for all of them, so it doesn't
   say which. WordPress answers 404 too.
@@ -296,7 +312,7 @@ item's URL as it is now, after any later slug change. No redirect rows are made.
   next.
 - **Other parameters** (`utm_source` and the like) are carried to the target; the ID
   parameters and `post_type` are not. With several ID parameters, the first of `p`,
-  `page_id`, `attachment_id`, `cat` decides; one given twice counts by its last value.
+  `page_id`, `attachment_id`, `cat`, `author` decides; one given twice counts by its last value.
 - A value that is not a whole number above 0 (`?p=abc`, `?cat=3,4`) names no ID: the
   parameter is ignored, and the front page is served as without it. A number too large to be
   an ID is a 404.

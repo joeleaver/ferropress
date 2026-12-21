@@ -4,7 +4,7 @@
   <header>
     {% if kicker %}<p class="kicker">{{ kicker }}</p>{% endif %}
     <h1>{{ title }}</h1>
-    <p class="meta">{% if dateline %}<time>{{ dateline }}</time>{% endif %}{% if author %} &middot; {{ author }}{% endif %}</p>
+    <p class="meta">{% if dateline %}<time>{{ dateline }}</time>{% endif %}{% if author %} &middot; {% if author_url %}<a href="{{ author_url }}" rel="author">{{ author }}</a>{% else %}{{ author }}{% endif %}{% endif %}</p>
     {% if terms %}<ul class="terms">{% for term in terms %}<li><a href="{{ term.href }}" class="term term--{{ term.taxonomy }}">{{ term.name }}</a></li>{% endfor %}</ul>{% endif %}
   </header>
   {% if featured_image %}<img class="featured" src="{{ featured_image }}" alt=""{% if featured_image_width %} width="{{ featured_image_width }}" height="{{ featured_image_height }}"{% endif %}{% if featured_image_srcset %} srcset="{{ featured_image_srcset }}" sizes="(max-width: 46rem) 100vw, 42rem"{% endif %}>{% endif %}

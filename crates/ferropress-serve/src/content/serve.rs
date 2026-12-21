@@ -129,14 +129,27 @@ pub async fn serve_path(
                 Err(e) => Resolved::Error(e),
             }
         }
-        // No post or page lives here: last, a date archive (content always wins over one).
-        Ok(None) => match date_archive::date_archive_target(chrome.settings, term_path) {
-            Some((period, page)) => {
-                date_archive::serve_date_archive(store, cache, theme, custom, chrome, period, page)
-                    .await
+        // No post or page lives here: last, a date or author archive (content always wins
+        // over one).
+        Ok(None) => {
+            if let Some((period, page)) =
+                date_archive::date_archive_target(chrome.settings, term_path)
+            {
+                return date_archive::serve_date_archive(
+                    store, cache, theme, custom, chrome, period, page,
+                )
+                .await;
             }
-            None => Resolved::NotFound,
-        },
+            match author_archive_target(chrome.settings, chrome.authors, term_path) {
+                Some(target) => {
+                    author_archive::serve_author_archive(
+                        store, cache, theme, custom, chrome, &target,
+                    )
+                    .await
+                }
+                None => Resolved::NotFound,
+            }
+        }
         Err(e) => Resolved::Error(e.into()),
     }
 }
