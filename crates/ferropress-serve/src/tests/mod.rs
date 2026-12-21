@@ -271,6 +271,7 @@ mod cache_race;
 mod closed_comments;
 mod counting_store;
 mod date_archives;
+mod enlarge;
 mod external_theme;
 mod external_theme_rows;
 mod external_theme_settings;

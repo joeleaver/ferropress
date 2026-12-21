@@ -73,11 +73,14 @@ pub(crate) enum PublicRoute {
     FormSent,
     /// The enhancer's time-to-submit ticket.
     FormTicket,
+    /// The enlarge-on-click overlay script (`/_fp/enlarge.js`), which every page showing a
+    /// picture that enlarges loads.
+    EnlargeScript,
 }
 
 impl PublicRoute {
     /// Every public route, in registration order.
-    pub(crate) const ALL: [PublicRoute; 14] = [
+    pub(crate) const ALL: [PublicRoute; 15] = [
         PublicRoute::Healthz,
         PublicRoute::Readyz,
         PublicRoute::Search,
@@ -92,6 +95,7 @@ impl PublicRoute {
         PublicRoute::FormSubmit,
         PublicRoute::FormSent,
         PublicRoute::FormTicket,
+        PublicRoute::EnlargeScript,
     ];
 
     /// The axum path pattern. A pattern has at most one `{param}`, matching one non-empty
@@ -118,6 +122,7 @@ impl PublicRoute {
             PublicRoute::FormTicket => {
                 return Cow::Owned(format!("{FORM_ENDPOINT_PREFIX}{{uuid}}{TICKET_SUFFIX}"));
             }
+            PublicRoute::EnlargeScript => ferropress_core::ENLARGE_SCRIPT_PATH,
         })
     }
 
@@ -136,10 +141,11 @@ impl PublicRoute {
             PublicRoute::Robots => get(crate::seo::robots),
             PublicRoute::Sitemap => get(crate::seo::sitemap),
             PublicRoute::SitemapPart => get(crate::seo::sitemap_part),
-            PublicRoute::FormsScript => get(crate::forms_script::forms_script),
+            PublicRoute::FormsScript => get(crate::core_scripts::forms_script),
             PublicRoute::FormSubmit => post(crate::forms::submit),
             PublicRoute::FormSent => get(crate::forms::sent_page),
             PublicRoute::FormTicket => get(crate::forms::ticket),
+            PublicRoute::EnlargeScript => get(crate::core_scripts::enlarge_script),
         }
     }
 
@@ -201,6 +207,7 @@ mod tests {
             "/_fp",
             "/_fp/admin/ferropress_admin.js",
             "/_fp/forms.js",
+            "/_fp/enlarge.js",
             "/mcp",
             "/mcp/x",
         ] {

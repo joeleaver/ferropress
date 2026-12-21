@@ -42,6 +42,7 @@ pub mod colors;
 pub mod content;
 pub mod content_index;
 pub mod datefmt;
+pub mod enlarge;
 mod evict;
 pub mod feed;
 mod feed_follower;
