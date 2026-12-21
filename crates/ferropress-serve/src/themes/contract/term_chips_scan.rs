@@ -80,23 +80,54 @@ fn scan(source: &str) -> Scan {
                 continue;
             }
         };
-        i = scan_tag(source, i + 2, close, bytes[i + 1] == b'%', &mut out);
+        let (end, raw) = scan_tag(source, i + 2, close, bytes[i + 1] == b'%', &mut out);
+        i = if raw { skip_raw(bytes, end) } else { end };
     }
     out
 }
 
-/// Scan one tag's code from `start` to its `close`, outside strings; returns the offset past
-/// the close (or the end).
-fn scan_tag(source: &str, start: usize, close: &[u8], statement: bool, out: &mut Scan) -> usize {
+/// The offset past the `{% endraw %}` that closes a raw block whose opening tag ends at
+/// `from` (or the end): a raw block's text is output, not template code.
+fn skip_raw(bytes: &[u8], from: usize) -> usize {
+    let mut at = from;
+    while let Some(open) = find(bytes, at, b"{%") {
+        let mut word = open + 2;
+        while word < bytes.len() && (bytes[word] == b'-' || bytes[word].is_ascii_whitespace()) {
+            word += 1;
+        }
+        if bytes[word..].starts_with(b"endraw") {
+            return find(bytes, word, b"%}").map_or(bytes.len(), |end| end + 2);
+        }
+        at = open + 2;
+    }
+    bytes.len()
+}
+
+/// Scan one tag's code from `start` to its `close`, outside strings and nested `{ … }`
+/// (a map literal's own `}}` does not end the tag); returns the offset past the close (or the
+/// end), and whether the tag opens a raw block.
+fn scan_tag(
+    source: &str,
+    start: usize,
+    close: &[u8],
+    statement: bool,
+    out: &mut Scan,
+) -> (usize, bool) {
     let bytes = source.as_bytes();
     let mut i = start;
     let mut first_word: Option<&str> = None;
     let mut strings = Vec::new();
+    let mut depth = 0usize;
     while i < bytes.len() {
         let b = bytes[i];
-        if bytes[i..].starts_with(close) {
+        if depth == 0 && bytes[i..].starts_with(close) {
             i += close.len();
             break;
+        }
+        match b {
+            b'{' => depth += 1,
+            b'}' => depth = depth.saturating_sub(1),
+            _ => {}
         }
         if b == b'"' || b == b'\'' {
             let content_start = i + 1;
@@ -136,7 +167,7 @@ fn scan_tag(source: &str, start: usize, close: &[u8], statement: bool, out: &mut
     if statement && matches!(first_word, Some("include" | "import" | "from")) {
         out.reaches.extend(strings);
     }
-    i
+    (i, statement && first_word == Some("raw"))
 }
 
 /// The offset of `needle` in `bytes` at or after `from`.
@@ -186,6 +217,30 @@ mod tests {
     fn html_comments_other_words_and_other_strings_do_not_count() {
         let home = r#"<ul class="terms">terms</ul>{# post.terms #}{{ post.title }}{% set x = "our terms" %}{{ term_list }}{{ my_terms }}{{ 1terms }}"#;
         assert_eq!(mentions(&[("home.html", home)]), Vec::new());
+    }
+
+    #[test]
+    fn strings_escapes_nested_braces_and_raw_blocks_are_tokenized() {
+        // Not code: a `}}` or a comment opener inside a string doesn't end or start anything,
+        // an escaped quote doesn't end its string, and a raw block is output text.
+        for quiet in [
+            r#"{{ "}} post.terms" }}"#,
+            r#"{{ "a \" post.terms" }}"#,
+            r#"{{ "{# not a comment #}" }}{{ post.title }}"#,
+            "{% raw %}{{ post.terms }}{% endraw %}{{ post.title }}",
+            "{%- raw -%}{{ post.terms }}{%- endraw -%}",
+        ] {
+            assert_eq!(mentions(&[("home.html", quiet)]), Vec::new(), "{quiet}");
+        }
+        // Code: after a string's `}}`, after a map literal's own `}}`, and after a raw block.
+        for loud in [
+            r#"{{ "}}" ~ post.terms }}"#,
+            r#"{{ {"a": {"b": 1}} ~ post.terms }}"#,
+            "{% raw %}x{% endraw %}{{ post.terms }}",
+            r#"{{ "a \" b" ~ post.terms }}"#,
+        ] {
+            assert_eq!(mentions(&[("home.html", loud)]).len(), 1, "{loud}");
+        }
     }
 
     #[test]

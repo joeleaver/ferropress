@@ -133,8 +133,10 @@ as before. It changes what the check holds the rows to, in two ways:
 
 - `home.html`, and every template it pulls in by name with `{% include %}`, `{% import %}` or
   `{% from … import %}`, must not mention `terms` in template code at all: not as
-  `post.terms`, not as `post["terms"]`, not in a branch that is off by default. HTML text and
-  comments don't count.
+  `post.terms`, not as `post["terms"]`, not in a branch that is off by default. HTML text,
+  comments and `{% raw %}` blocks don't count. A template it imports from is checked whole, so
+  keep single-page macros that read `terms` out of it. `{% extends %}` is not followed:
+  `base.html` may read the single page's `terms`.
 - The listing must render exactly the same with terms on its rows as without them. The check
   renders the first and second page of the front page, and a term, a date and an author
   archive, each with twelve rows of several kinds (with a read-more break, with an excerpt,
