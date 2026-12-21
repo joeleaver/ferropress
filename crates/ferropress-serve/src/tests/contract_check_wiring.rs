@@ -7,7 +7,9 @@
 //! exactly that step reported, on that theme only. A child process, because the environment
 //! is process-wide.
 //!
-//! These tests' own names leave out the filter, so the xtask run does not start them.
+//! These tests' own names leave out the filter, so the xtask run does not start them; one
+//! that matched it would start itself again in the child, which [`CHILD_MARKER`] turns into a
+//! failure rather than an endless chain of runs.
 
 use std::collections::BTreeSet;
 use std::path::Path;
@@ -23,6 +25,9 @@ const XTASK_FILTER: &str = "external_theme";
 
 /// The one test whose failure reports the contract steps.
 const ALL_CHECKS_TEST: &str = "tests::external_theme::external_theme_passes_every_contract_check";
+
+/// Set on the child run, so a test of this module that the filter picks up fails at once.
+const CHILD_MARKER: &str = "FERROPRESS_CONTRACT_WIRING_CHILD";
 
 /// A themes dir holding the example theme as `id`, with `from` replaced by `to` in `file`.
 fn broken_themes_dir(id: &str, file: &str, from: &str, to: &str) -> tempfile::TempDir {
@@ -44,9 +49,15 @@ fn broken_themes_dir(id: &str, file: &str, from: &str, to: &str) -> tempfile::Te
 /// Run the contract tests as the xtask does, on `themes_dir`; the run's output, after
 /// asserting that it failed in the all-checks test alone.
 fn xtask_run_fails(themes_dir: &Path) -> String {
+    assert!(
+        std::env::var_os(CHILD_MARKER).is_none(),
+        "a contract_check_wiring test matched the `{XTASK_FILTER}` filter and ran in its own \
+         child run; rename it to leave the filter out"
+    );
     let out = Command::new(std::env::current_exe().expect("this test binary"))
         .arg(XTASK_FILTER)
         .env("FERROPRESS_EXTERNAL_THEME_DIR", themes_dir)
+        .env(CHILD_MARKER, "1")
         .output()
         .expect("run the contract tests");
     let output = format!(
