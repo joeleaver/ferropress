@@ -270,6 +270,7 @@ mod body_format;
 mod cache_race;
 mod closed_comments;
 mod comment_counts;
+mod contract_check_wiring;
 mod counting_store;
 mod date_archives;
 mod enlarge;
