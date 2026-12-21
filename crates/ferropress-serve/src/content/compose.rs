@@ -45,7 +45,8 @@ pub async fn render_preview(
     .await
     {
         // A preview shows the real theme's nav (composed from the live menus + index), but no
-        // item is ever "current": a draft has no public URL, so `current_path` is `None`.
+        // item is ever "current": a draft has no public URL, so `current_path` is `None`. (The
+        // posts page's item is still a post's `current_parent`, as it will be once published.)
         Ok(page) => match compose_single(
             theme,
             chrome,
@@ -204,7 +205,11 @@ pub(super) async fn compose_single(
         site,
         is_home,
         preview_status,
-        nav: chrome.nav(canonical_path.as_deref()),
+        nav: if page.is_post {
+            chrome.posts_nav(canonical_path.as_deref())
+        } else {
+            chrome.nav(canonical_path.as_deref())
+        },
         features: chrome.features,
         widgets: chrome.widget_areas(),
         title: &shown_title,
@@ -479,7 +484,7 @@ pub(super) async fn compose_listing(
         site: chrome.site(),
         is_home: false,
         preview_status: None,
-        nav: chrome.nav(current_path.as_deref()),
+        nav: chrome.posts_nav(current_path.as_deref()),
         features: chrome.features,
         widgets: chrome.widget_areas(),
         archive: Some(heading),

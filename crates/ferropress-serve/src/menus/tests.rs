@@ -88,7 +88,7 @@ fn resolves_content_and_custom_targets() {
             ),
         ],
     )]);
-    let nav = set.compose(&index, &TaxonomySet::default(), None, Some("/hello"));
+    let nav = set.compose(&index, &TaxonomySet::default(), None, Some("/hello"), None);
     let primary = &nav["primary"];
     assert_eq!(primary[0].href.as_deref(), Some("/hello"));
     assert_eq!(primary[1].href.as_deref(), Some("/about"));
@@ -118,7 +118,7 @@ fn the_static_front_page_is_linked_at_the_root() {
             leaf("Typed", typed),
         ],
     )]);
-    let nav = set.compose(&index, &TaxonomySet::default(), Some(1), Some("/"));
+    let nav = set.compose(&index, &TaxonomySet::default(), Some(1), Some("/"), None);
     let shown: Vec<_> = nav["primary"]
         .iter()
         .map(|item| (item.href.as_deref(), item.aria_current))
@@ -133,7 +133,7 @@ fn the_static_front_page_is_linked_at_the_root() {
     );
 
     // With the latest posts at `/`, the page's items are current at its own address only.
-    let nav = set.compose(&index, &TaxonomySet::default(), None, Some("/"));
+    let nav = set.compose(&index, &TaxonomySet::default(), None, Some("/"), None);
     assert!(nav["primary"].iter().all(|item| !item.aria_current));
 }
 
@@ -157,7 +157,7 @@ fn an_unresolvable_leaf_is_dropped_but_a_parent_survives_as_a_span() {
             },
         ],
     )]);
-    let nav = set.compose(&index, &taxonomies, None, None);
+    let nav = set.compose(&index, &taxonomies, None, None, None);
     let primary = &nav["primary"];
     assert_eq!(primary.len(), 1, "the unresolvable leaf was dropped");
     assert_eq!(primary[0].label, "Reads");
@@ -180,7 +180,7 @@ fn a_blank_label_falls_back_to_the_live_title_then_the_url() {
             ), // blank custom → its URL
         ],
     )]);
-    let nav = set.compose(&index, &TaxonomySet::default(), None, None);
+    let nav = set.compose(&index, &TaxonomySet::default(), None, None, None);
     assert_eq!(nav["primary"][0].label, "Hello Post");
     assert_eq!(nav["primary"][1].label, "/free-reads");
 }
@@ -199,7 +199,7 @@ fn a_javascript_custom_url_never_resolves() {
     )]);
     // A lone unsafe leaf resolves to nothing → dropped → location omitted entirely.
     assert!(
-        set.compose(&index, &TaxonomySet::default(), None, None)
+        set.compose(&index, &TaxonomySet::default(), None, None, None)
             .is_empty()
     );
 }
@@ -228,7 +228,7 @@ fn compose_caps_render_depth_to_prevent_a_recursion_500() {
         };
     }
     let set = MenuSet::from_locations([("primary".to_owned(), vec![node])]);
-    let nav = set.compose(&index, &TaxonomySet::default(), None, None);
+    let nav = set.compose(&index, &TaxonomySet::default(), None, None, None);
 
     fn rendered_depth(items: &[MenuItemCtx]) -> usize {
         items
@@ -254,7 +254,7 @@ fn an_empty_location_is_omitted_so_the_theme_falls_back() {
         vec![leaf("Ghost", LinkTarget::Term { id: 9 })],
     )]);
     assert!(
-        !set.compose(&index, &sample_taxonomies(), None, None)
+        !set.compose(&index, &sample_taxonomies(), None, None, None)
             .contains_key("footer")
     );
 }
@@ -271,7 +271,7 @@ fn a_term_link_resolves_to_its_live_name_and_ancestor_chain_href() {
         "primary".to_owned(),
         vec![leaf("", LinkTarget::Term { id: 6 })],
     )]);
-    let nav = set.compose(&index, &taxonomies, None, None);
+    let nav = set.compose(&index, &taxonomies, None, None, None);
     let primary = &nav["primary"];
     assert_eq!(
         primary.len(),
@@ -299,7 +299,7 @@ fn a_term_link_keeps_an_explicit_label_override() {
         "primary".to_owned(),
         vec![leaf("Space Operas", LinkTarget::Term { id: 6 })],
     )]);
-    let nav = set.compose(&index, &taxonomies, None, None);
+    let nav = set.compose(&index, &taxonomies, None, None, None);
     assert_eq!(
         nav["primary"][0].label, "Space Operas",
         "an explicit item label must override the term's live name"
@@ -317,7 +317,7 @@ fn a_term_links_aria_current_is_an_exact_path_match() {
         vec![leaf("Fiction", LinkTarget::Term { id: 5 })],
     )]);
 
-    let on_archive = set.compose(&index, &taxonomies, None, Some("/category/fiction"));
+    let on_archive = set.compose(&index, &taxonomies, None, Some("/category/fiction"), None);
     assert!(
         on_archive["primary"][0].aria_current,
         "the term's own archive path must mark it current"
@@ -328,6 +328,7 @@ fn a_term_links_aria_current_is_an_exact_path_match() {
         &taxonomies,
         None,
         Some("/category/fiction/space-opera"),
+        None,
     );
     assert!(
         !on_child_archive["primary"][0].aria_current,
@@ -392,7 +393,7 @@ fn site_paths_are_sent_encoded_and_compared_decoded() {
         ],
     )]);
 
-    let nav = set.compose(&index, &taxonomies, None, Some("/café?"));
+    let nav = set.compose(&index, &taxonomies, None, Some("/café?"), None);
     let items = &nav["primary"];
     assert_eq!(items[0].href.as_deref(), Some("/caf%C3%A9%3F"));
     assert_eq!(
@@ -405,8 +406,58 @@ fn site_paths_are_sent_encoded_and_compared_decoded() {
     let current: Vec<bool> = items.iter().map(|i| i.aria_current).collect();
     assert_eq!(current, [true, false, false, true, true]);
 
-    let nav = set.compose(&index, &taxonomies, None, Some("/会社/チーム"));
+    let nav = set.compose(&index, &taxonomies, None, Some("/会社/チーム"), None);
     assert!(nav["primary"][1].aria_current);
-    let nav = set.compose(&index, &taxonomies, None, Some("/category/ünï"));
+    let nav = set.compose(&index, &taxonomies, None, Some("/category/ünï"), None);
     assert!(nav["primary"][2].aria_current);
+}
+
+/// On a page under the posts page, every item linking there is its `current_parent`, nested
+/// or typed by hand; an item that is itself current is not, and nothing else is marked.
+#[test]
+fn the_page_a_page_belongs_under_marks_its_items() {
+    let index = sample_index();
+    let typed = |url: &str| LinkTarget::Custom {
+        url: url.to_owned(),
+    };
+    let mut more = leaf("More", typed("/more"));
+    more.children = vec![leaf("Nested", LinkTarget::Page { id: 1 })];
+    let set = MenuSet::from_locations([(
+        "primary".to_owned(),
+        vec![
+            leaf("Home", typed("/")),
+            leaf("Picked", LinkTarget::Page { id: 1 }),
+            leaf("Typed", typed("/about/?from=menu")),
+            leaf("Elsewhere", typed("https://example.com/about")),
+            leaf("Longer", typed("/about/us")),
+            leaf("Post", LinkTarget::Post { id: 1 }),
+            more,
+        ],
+    )]);
+    let flags = |current, parent| -> Vec<(String, bool, bool)> {
+        let nav = set.compose(&index, &TaxonomySet::default(), None, current, parent);
+        nav["primary"]
+            .iter()
+            .flat_map(|item| std::iter::once(item).chain(&item.children))
+            .filter(|item| item.aria_current || item.current_parent)
+            .map(|item| (item.label.clone(), item.aria_current, item.current_parent))
+            .collect()
+    };
+    let current = |label: &str| (label.to_owned(), true, false);
+    let parent = |label: &str| (label.to_owned(), false, true);
+
+    assert_eq!(
+        flags(Some("/hello"), Some("/about")),
+        [
+            parent("Picked"),
+            parent("Typed"),
+            current("Post"),
+            parent("Nested")
+        ]
+    );
+    assert_eq!(
+        flags(Some("/about"), Some("/about")),
+        [current("Picked"), current("Typed"), current("Nested")]
+    );
+    assert_eq!(flags(Some("/hello"), None), [current("Post")]);
 }

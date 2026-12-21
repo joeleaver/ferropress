@@ -451,6 +451,10 @@ so this upgrade, like every one, can't be rolled back.
 - **Themes can show the current year.** `site.current_year` is the year in the site's timezone,
   read when a page is served, for a copyright line that never goes stale. The example theme's
   footer uses it ([`docs/themes.md`](themes.md#the-current-year), *The current year*).
+- **Menus can highlight "Blog" on a post.** `nav.<location>[].current_parent` is true for the
+  posts page's item on posts, archives, search results and the 404 page, as WordPress's
+  `current_page_parent` is; `aria_current` means what it did. The example theme uses it
+  ([`docs/themes.md`](themes.md#the-posts-pages-menu-item), *The posts page's menu item*).
 
 ## Pointing the server at the archive's directories
 

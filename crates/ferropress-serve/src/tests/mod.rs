@@ -297,6 +297,7 @@ mod pagination;
 mod pagination_evictions;
 mod permalink_cache;
 mod posts_page;
+mod posts_page_menu;
 mod prev_next;
 mod preview_and_bylines;
 mod recent_posts;

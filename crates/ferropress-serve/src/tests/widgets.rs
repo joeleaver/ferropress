@@ -29,7 +29,7 @@ pub(super) async fn seed_widget(
 }
 
 /// Link `from.field` to `to`.
-async fn link(
+pub(super) async fn link(
     store: &Arc<dyn RhypeStore>,
     type_name: &str,
     from: ObjectId,

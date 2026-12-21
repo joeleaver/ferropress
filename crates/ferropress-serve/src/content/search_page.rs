@@ -228,7 +228,7 @@ pub(crate) async fn render_theme_search(
         site,
         is_home: false,
         preview_status: None,
-        nav: chrome.nav(None),
+        nav: chrome.posts_nav(None),
         features: chrome.features,
         widgets: chrome.widget_areas(),
         title,

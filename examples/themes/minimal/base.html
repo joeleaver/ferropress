@@ -19,7 +19,7 @@
 </head>
 <body>
 {%- macro menu(items) -%}
-<ul>{% for item in items %}<li>{% if item.href %}<a href="{{ item.href }}"{% if item.aria_current %} aria-current="page"{% endif %}{% if item.new_tab %} target="_blank" rel="noopener noreferrer"{% endif %}>{{ item.label }}</a>{% else %}<span>{{ item.label }}</span>{% endif %}{% if item.children %}{{ menu(item.children) }}{% endif %}</li>{% endfor %}</ul>
+<ul>{% for item in items %}<li>{% if item.href %}<a href="{{ item.href }}"{% if item.aria_current %} aria-current="page"{% elif item.current_parent %} class="current-parent"{% endif %}{% if item.new_tab %} target="_blank" rel="noopener noreferrer"{% endif %}>{{ item.label }}</a>{% else %}<span>{{ item.label }}</span>{% endif %}{% if item.children %}{{ menu(item.children) }}{% endif %}</li>{% endfor %}</ul>
 {%- endmacro -%}
 {% if preview_status %}<p class="preview" role="status">Preview: {{ preview_status }}</p>{% endif %}
 <header class="site-head">

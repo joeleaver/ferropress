@@ -448,20 +448,22 @@ pub(crate) fn archive_and_is_home_pairing_is_valid(ctx: &serde_json::Value) -> b
 /// `extends`/`include`/block/syntax — not missing optional data).
 pub(crate) fn sample_context(is_home: bool, posts: serde_json::Value) -> serde_json::Value {
     // A representative nav map covering every shape the theme's `nav.*` loops must render: a
-    // current top-level link, an external new-tab link, and an unresolvable PARENT (href:null)
-    // that survives as a label-only entry keeping a resolvable child — plus a footer location.
+    // current top-level link, an unresolvable PARENT (href:null) that survives as a label-only
+    // entry keeping a resolvable child, an external new-tab link and the posts page's item
+    // (marked away from home), plus a footer location.
     // So a theme whose masthead/footer loops are structurally broken (bad macro/extends/include)
     // is caught at load, not on a live page (the `registered ⇒ renderable` invariant now covers nav).
     let menus = serde_json::json!({
         "primary": [
-            {"label": "Home", "href": "/", "new_tab": false, "aria_current": is_home, "children": []},
-            {"label": "Guides", "href": null, "new_tab": false, "aria_current": false, "children": [
-                {"label": "Getting Started", "href": "/guides/start", "new_tab": false, "aria_current": false, "children": []}
+            {"label": "Home", "href": "/", "new_tab": false, "aria_current": is_home, "current_parent": false, "children": []},
+            {"label": "Guides", "href": null, "new_tab": false, "aria_current": false, "current_parent": false, "children": [
+                {"label": "Getting Started", "href": "/guides/start", "new_tab": false, "aria_current": false, "current_parent": false, "children": []}
             ]},
-            {"label": "External", "href": "https://example.com", "new_tab": true, "aria_current": false, "children": []}
+            {"label": "External", "href": "https://example.com", "new_tab": true, "aria_current": false, "current_parent": false, "children": []},
+            {"label": "Blog", "href": "/blog", "new_tab": false, "aria_current": false, "current_parent": !is_home, "children": []}
         ],
         "footer": [
-            {"label": "Colophon", "href": "/colophon", "new_tab": false, "aria_current": false, "children": []}
+            {"label": "Colophon", "href": "/colophon", "new_tab": false, "aria_current": false, "current_parent": false, "children": []}
         ]
     });
     serde_json::json!({
