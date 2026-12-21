@@ -1,6 +1,7 @@
 //! The live snapshots page chrome is composed from.
 
 use super::*;
+use crate::front_links::FrontLinks;
 use crate::widgets::{WidgetBoard, WidgetCtx};
 
 /// The optional public-site capabilities this server can actually provide, exposed to every
@@ -43,6 +44,23 @@ impl Chrome<'_> {
     /// ([`super::author_archive_url`]).
     pub(crate) fn author_url(&self, user: u64) -> Option<String> {
         super::author_archive_url(self.settings, self.authors, self.index, user)
+    }
+
+    /// The live nav menus on the page at `current_path` (`None` on a page that is no menu
+    /// item's target). The static front page is linked at `/`, and current there.
+    pub(super) fn nav(&self, current_path: Option<&str>) -> BTreeMap<String, Vec<MenuItemCtx>> {
+        self.menus.compose(
+            self.index,
+            self.taxonomies,
+            self.settings.front_page_id,
+            current_path,
+        )
+    }
+
+    /// Links to the static front page's own address in rendered HTML, sent to `/`
+    /// ([`FrontLinks`]). `None` when the front page is the list of posts.
+    pub(super) fn front_links(&self) -> Option<FrontLinks<'_>> {
+        FrontLinks::of(self.index, self.settings)
     }
 
     /// The rendered widget areas for the theme's `widgets.<area>` loops.

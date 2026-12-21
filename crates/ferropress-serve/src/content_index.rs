@@ -143,6 +143,13 @@ impl ContentIndex {
         }
     }
 
+    /// The own address of the static front page (`front_page_id`, the setting): where it
+    /// would be if it were not shown at `/`. `None` when that page is not published, and `/`
+    /// lists the posts instead.
+    pub fn front_page_href(&self, front_page_id: Option<u64>) -> Option<&str> {
+        self.page(front_page_id?).map(|entry| entry.href.as_str())
+    }
+
     /// How many published posts have a publish instant for which `in_period` holds — what a
     /// date archive's page count is decided from, with no store read.
     pub fn count_posts_published(&self, in_period: impl Fn(i64) -> bool) -> usize {

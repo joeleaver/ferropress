@@ -154,12 +154,24 @@ async fn resolve_item_displays(
     Ok(())
 }
 
+/// Where a menu links the published `type_name` object `id`: `/` for the static front page,
+/// else its `own` address. The same rule compose follows
+/// ([`canonical_href`](ferropress_serve::ContentIndex::canonical_href)).
+pub(super) fn shown_at(state: &AppState, type_name: &str, id: u64, own: String) -> String {
+    if type_name == PAGE_TYPE && state.settings.current().front_page_id == Some(id) {
+        "/".to_owned()
+    } else {
+        own
+    }
+}
+
 /// Batch-fetch `type_name` objects by id, mapping each to its [`ResolvedTarget`]
 /// display: `title` always, `href` only when the object is currently PUBLISHED —
 /// derived via [`ferropress_serve::content_index::href_from_fields`], the SAME
 /// function the compose path uses, so an admin-shown href can never drift from the
-/// rendered one (empty-key → `None` included). A missing id simply has no entry (the
-/// caller shows a "deleted" placeholder).
+/// rendered one (empty-key → `None` included, and `/` for the static front page:
+/// [`shown_at`]). A missing id simply has no entry (the caller shows a "deleted"
+/// placeholder).
 async fn fetch_display_map(
     state: &AppState,
     type_name: &str,
@@ -177,6 +189,7 @@ async fn fetch_display_map(
         let title = str_field(&obj, "title").unwrap_or_default();
         let href = if is_published(&obj) {
             ferropress_serve::content_index::href_from_fields(type_name, |f| str_field(&obj, f))
+                .map(|own| shown_at(state, type_name, obj.id.0, own))
         } else {
             None
         };

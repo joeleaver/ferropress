@@ -29,7 +29,8 @@ use ferropress_core::query::Edge;
 use ferropress_core::store::RhypeStore;
 use ferropress_core::value::{Object, ObjectId, TypeName, Value};
 use ferropress_core::{
-    LinkTarget, MENU_ITEM_TYPE, MENU_LOCATION_TYPE, MENU_TYPE, encode_path, sanitize_href,
+    LinkTarget, MENU_ITEM_TYPE, MENU_LOCATION_TYPE, MENU_TYPE, PAGE_TYPE, encode_path,
+    sanitize_href,
 };
 use parking_lot::RwLock;
 use serde::Serialize;
@@ -103,6 +104,7 @@ impl MenuSet {
     /// custom URL). An unresolvable LEAF is dropped; an unresolvable PARENT survives as a
     /// label-only entry keeping its subtree. `current_path` (the normalized request path, or
     /// `None` for a preview) marks the active item via EXACT normalized-path equality.
+    /// `front_page_id` is the page shown at `/` (the setting): an item naming it links there.
     ///
     /// A location whose forest composes to nothing is OMITTED from the map, so the theme's
     /// `{% if menus.<location> %}` cleanly falls back to its default chrome.
@@ -110,13 +112,20 @@ impl MenuSet {
         &self,
         index: &ContentIndex,
         taxonomies: &TaxonomySet,
+        front_page_id: Option<u64>,
         current_path: Option<&str>,
     ) -> BTreeMap<String, Vec<MenuItemCtx>> {
+        let links = Links {
+            index,
+            taxonomies,
+            front_page_id,
+            current_path,
+        };
         let mut out = BTreeMap::new();
         for (location, forest) in &self.by_location {
             let items: Vec<MenuItemCtx> = forest
                 .iter()
-                .filter_map(|node| compose_node(node, index, taxonomies, current_path, 1))
+                .filter_map(|node| compose_node(node, &links, 1))
                 .collect();
             if !items.is_empty() {
                 out.insert(location.clone(), items);
@@ -143,6 +152,16 @@ pub struct MenuItemCtx {
     pub children: Vec<MenuItemCtx>,
 }
 
+/// What the items of one composition resolve against.
+struct Links<'a> {
+    index: &'a ContentIndex,
+    taxonomies: &'a TaxonomySet,
+    /// The page shown at `/`, if the site has a static front page.
+    front_page_id: Option<u64>,
+    /// The page the menu is shown on, if an item can be current there.
+    current_path: Option<&'a str>,
+}
+
 /// A target resolved to its live href + (for content) its live title.
 struct ResolvedTarget {
     /// For a Post, Page or Term, the site path in the decoded form paths are stored and
@@ -162,22 +181,24 @@ struct ResolvedTarget {
 /// nothing (an unpublished/absent Post/Page, a `Term` deleted since the item was saved, or a
 /// `Custom` URL that fails the scheme allow-list — the defensive render-time half of the
 /// two-layer XSS guard).
-fn resolve_target(
-    target: &LinkTarget,
-    index: &ContentIndex,
-    taxonomies: &TaxonomySet,
-) -> Option<ResolvedTarget> {
+fn resolve_target(target: &LinkTarget, links: &Links<'_>) -> Option<ResolvedTarget> {
+    let Links {
+        index, taxonomies, ..
+    } = links;
     match target {
         LinkTarget::Post { id } => index.post(*id).map(|e| ResolvedTarget {
             href: e.href.clone(),
             local: true,
             live_title: Some(e.title.clone()),
         }),
-        LinkTarget::Page { id } => index.page(*id).map(|e| ResolvedTarget {
-            href: e.href.clone(),
-            local: true,
-            live_title: Some(e.title.clone()),
-        }),
+        LinkTarget::Page { id } => {
+            let title = index.page(*id)?.title.clone();
+            Some(ResolvedTarget {
+                href: index.canonical_href(PAGE_TYPE, *id, links.front_page_id)?,
+                local: true,
+                live_title: Some(title),
+            })
+        }
         // The term's own canonical archive href (the full ancestor chain) + its live name —
         // same id/name split as Post/Page, resolved from the live TaxonomySet rather than the
         // ContentIndex. A deleted term (or corrupt data) resolves to `None` exactly like a
@@ -206,13 +227,7 @@ fn resolve_target(
 ///     (content) or its URL (custom);
 ///   * target does not resolve, but a child survived → a label-only entry keeping the subtree;
 ///   * target does not resolve and no child survived → dropped (never an empty/`#` link).
-fn compose_node(
-    node: &MenuNode,
-    index: &ContentIndex,
-    taxonomies: &TaxonomySet,
-    current_path: Option<&str>,
-    depth: usize,
-) -> Option<MenuItemCtx> {
+fn compose_node(node: &MenuNode, links: &Links<'_>, depth: usize) -> Option<MenuItemCtx> {
     // Hard render-depth cap: never emit a tree deeper than the theme's recursive nav macro can
     // render (see [`MAX_NAV_DEPTH`]). At the cap, descendants are dropped rather than risk a
     // site-wide 500. Only reachable via corrupt/legacy data — the admin write path caps saved
@@ -228,11 +243,11 @@ fn compose_node(
     } else {
         node.children
             .iter()
-            .filter_map(|child| compose_node(child, index, taxonomies, current_path, depth + 1))
+            .filter_map(|child| compose_node(child, links, depth + 1))
             .collect()
     };
 
-    match resolve_target(&node.target, index, taxonomies) {
+    match resolve_target(&node.target, links) {
         Some(resolved) => {
             let label = if node.label.trim().is_empty() {
                 resolved
@@ -242,7 +257,8 @@ fn compose_node(
             } else {
                 node.label.clone()
             };
-            let aria_current = current_path
+            let aria_current = links
+                .current_path
                 .map(|cp| href_is_current(&resolved.href, resolved.local, cp))
                 .unwrap_or(false);
             // A site path is sent percent-encoded once; a custom URL exactly as written.
@@ -284,10 +300,17 @@ pub(crate) fn compose_forest(
     forest: &[MenuNode],
     index: &ContentIndex,
     taxonomies: &TaxonomySet,
+    front_page_id: Option<u64>,
 ) -> Vec<MenuItemCtx> {
+    let links = Links {
+        index,
+        taxonomies,
+        front_page_id,
+        current_path: None,
+    };
     forest
         .iter()
-        .filter_map(|node| compose_node(node, index, taxonomies, None, 1))
+        .filter_map(|node| compose_node(node, &links, 1))
         .collect()
 }
 

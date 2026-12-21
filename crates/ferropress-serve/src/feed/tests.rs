@@ -67,6 +67,7 @@ fn xml_escape_keeps_tab_lf_cr_but_drops_other_controls_and_noncharacters() {
     let rss = compose_rss(
         &settings("https://e.com", "S", ""),
         &AuthorDirectory::default(),
+        &ContentIndex::default(),
         &feed,
         "https://e.com",
     );
@@ -205,6 +206,7 @@ fn rss_is_well_formed_with_channel_and_item_elements() {
     let rss = compose_rss(
         &settings(base, "The Press", "Ink & metal"),
         &authors,
+        &ContentIndex::default(),
         &feed,
         base,
     );
@@ -236,6 +238,7 @@ fn rss_description_falls_back_to_title_when_tagline_empty() {
     let rss = compose_rss(
         &settings("https://e.com", "Solo Title", ""),
         &AuthorDirectory::default(),
+        &ContentIndex::default(),
         &feed,
         "https://e.com",
     );
@@ -254,6 +257,7 @@ fn atom_is_well_formed_with_required_elements_and_feed_author() {
     let atom = compose_atom(
         &settings(base, "The Press", "sub"),
         &AuthorDirectory::default(),
+        &ContentIndex::default(),
         &feed,
         base,
     );
@@ -284,6 +288,7 @@ fn atom_entry_author_is_emitted_when_resolved() {
     let atom = compose_atom(
         &settings("https://e.com", "S", ""),
         &authors,
+        &ContentIndex::default(),
         &feed,
         "https://e.com",
     );
@@ -298,8 +303,20 @@ fn atom_entry_author_is_emitted_when_resolved() {
 fn empty_feed_is_well_formed_in_both_formats() {
     let feed = CachedFeed { items: vec![] };
     let s = settings("https://e.com", "S", "");
-    let rss = compose_rss(&s, &AuthorDirectory::default(), &feed, "https://e.com");
-    let atom = compose_atom(&s, &AuthorDirectory::default(), &feed, "https://e.com");
+    let rss = compose_rss(
+        &s,
+        &AuthorDirectory::default(),
+        &ContentIndex::default(),
+        &feed,
+        "https://e.com",
+    );
+    let atom = compose_atom(
+        &s,
+        &AuthorDirectory::default(),
+        &ContentIndex::default(),
+        &feed,
+        "https://e.com",
+    );
     assert_well_formed(&rss);
     assert_well_formed(&atom);
     // Atom feed <updated> is required even when empty (epoch fallback).
@@ -313,8 +330,20 @@ fn empty_base_produces_still_well_formed_feed() {
     let it = item("t", "s", "u");
     let feed = CachedFeed { items: vec![it] };
     let s = settings("", "S", "");
-    let rss = compose_rss(&s, &AuthorDirectory::default(), &feed, "");
-    let atom = compose_atom(&s, &AuthorDirectory::default(), &feed, "");
+    let rss = compose_rss(
+        &s,
+        &AuthorDirectory::default(),
+        &ContentIndex::default(),
+        &feed,
+        "",
+    );
+    let atom = compose_atom(
+        &s,
+        &AuthorDirectory::default(),
+        &ContentIndex::default(),
+        &feed,
+        "",
+    );
     assert_well_formed(&rss);
     assert_well_formed(&atom);
     // Atom id still absolute via the tag: fallback (never a relative ref).

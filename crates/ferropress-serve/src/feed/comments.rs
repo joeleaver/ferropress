@@ -9,6 +9,7 @@
 
 use super::*;
 
+use ferropress_core::PAGE_TYPE;
 use ferropress_core::value::Object;
 
 use crate::content::escape_html;
@@ -32,9 +33,13 @@ pub(crate) struct CachedCommentFeed {
 pub(crate) struct CachedCommentItem {
     /// The comment's object id (its feed identity).
     pub id: u64,
-    /// The title and href of the post or page it was left on.
+    /// The title of the post or page it was left on, and its own href (the static front page
+    /// is linked at `/` instead, decided at compose time).
     pub target_title: String,
     pub target_href: String,
+    /// Which one it is: its id, and whether that is a page's.
+    pub target_id: u64,
+    pub target_is_page: bool,
     /// The registered commenter, resolved to a name at compose time.
     pub user_id: Option<u64>,
     /// The guest commenter's name (used when there is no registered user).
@@ -65,6 +70,8 @@ async fn build_comments_feed(
             body: comment_body(&c.comment),
             target_title: c.target.title,
             target_href: c.target.href,
+            target_id: c.target_id,
+            target_is_page: c.target_type == PAGE_TYPE,
             user_id: c.user_id,
             guest_name: content::str_field(&c.comment, "author_name"),
             created_at: c.comment.get("created_at").and_then(Value::as_datetime),
@@ -123,6 +130,8 @@ pub async fn serve_comments_feed(
         .iter()
         .map(|item| {
             let author = commenter_name(authors, item.user_id, &item.guest_name);
+            let on_front = item.target_is_page && settings.front_page_id == Some(item.target_id);
+            let target_href = if on_front { "/" } else { &item.target_href };
             Entry {
                 title: format!(
                     "Comment on {} by {author}",
@@ -130,10 +139,7 @@ pub async fn serve_comments_feed(
                 ),
                 link: abs_url(
                     &base,
-                    &format!(
-                        "{}#fp-comments",
-                        ferropress_core::encode_path(&item.target_href)
-                    ),
+                    &format!("{}#fp-comments", ferropress_core::encode_path(target_href)),
                 ),
                 // Stable and absolute, and independent of the target's (renameable) URL.
                 id: format!(
