@@ -239,6 +239,8 @@ mod color_tests;
 #[cfg(test)]
 mod embed_tests;
 #[cfg(test)]
+mod enlarge_tests;
+#[cfg(test)]
 mod form_tests;
 #[cfg(test)]
 mod layout_tests;

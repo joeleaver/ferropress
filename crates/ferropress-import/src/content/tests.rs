@@ -10,6 +10,7 @@ mod buttons;
 mod divi;
 mod divi_markers;
 mod embeds;
+mod enlarge;
 mod external;
 mod font_size;
 mod font_size_everywhere;
@@ -210,6 +211,7 @@ fn block_editor_post_maps_block_by_block() {
         align,
         href,
         width,
+        enlarge: false,
     } = &blocks[2].kind
     else {
         unreachable!()
@@ -222,7 +224,11 @@ fn block_editor_post_maps_block_by_block() {
     assert_eq!(*width, Some(640));
 
     // Gallery: two images, two columns, its caption after it.
-    let BlockKind::Gallery { columns } = &blocks[3].kind else {
+    let BlockKind::Gallery {
+        columns,
+        enlarge: false,
+    } = &blocks[3].kind
+    else {
         unreachable!()
     };
     assert_eq!(*columns, Some(2));
@@ -309,7 +315,11 @@ fn classic_post_follows_wpautop_and_expands_shortcodes() {
     assert_eq!(href.as_deref(), Some("/media/aaaa0021"));
 
     // [gallery ids columns link=file].
-    let BlockKind::Gallery { columns } = &blocks[2].kind else {
+    let BlockKind::Gallery {
+        columns,
+        enlarge: false,
+    } = &blocks[2].kind
+    else {
         panic!("{blocks:#?}")
     };
     assert_eq!(*columns, Some(2));
@@ -388,7 +398,11 @@ fn gallery_without_ids_shows_the_posts_attachments() {
     // Attachment 21's parent is post 12.
     let out = fx.convert_str("[gallery]", 12);
     let blocks = &out.tree.blocks;
-    let BlockKind::Gallery { columns } = &blocks[0].kind else {
+    let BlockKind::Gallery {
+        columns,
+        enlarge: false,
+    } = &blocks[0].kind
+    else {
         panic!("{blocks:#?}")
     };
     assert_eq!(*columns, Some(3));

@@ -25,7 +25,7 @@ pub(super) struct ContentInput {
     /// holding `{"provider", "url"}`, ```` ```fp:custom ```` holding
     /// `{"plugin", "name", "data"}`), and the read-more break (where a listing stops
     /// showing the post) as a ```` ```fp:more ```` fence holding its link text, or
-    /// nothing for the theme's words, between two top-level blocks, once. An image's caption, alignment, link and width,
+    /// nothing for the theme's words, between two top-level blocks, once. An image's caption, alignment, link, width and enlarge on click,
     /// a paragraph's or heading's alignment and font size, galleries, layouts (blocks side
     /// by side in cells), spacers, buttons and links that open a new window are written
     /// through `block_tree`. What a post can't hold is refused, never dropped: HTML, footnotes and unsafe links with their line; tables, task
@@ -34,7 +34,9 @@ pub(super) struct ContentInput {
     pub markdown: Option<String>,
     /// The body as Ferropress block-tree JSON (`{"schema_version":1,"blocks":[…]}`),
     /// for what Markdown can't say exactly (a read's `markdown_omits` names it). Read
-    /// one back from any get_* tool to see the shape. A layout is
+    /// one back from any get_* tool to see the shape. An image takes `"enlarge":true` to open
+    /// full size in an overlay when clicked (then no `href`); a gallery takes it for all its
+    /// unlinked images (`{"type":"gallery","columns","enlarge"}`). A layout is
     /// `{"type":"layout","gap","row_gap","justify","align","wrap","stack","width"}`
     /// (`width`: wide or full, past the text column) whose children are 1 to 12
     /// `{"type":"cell","size","size_medium","size_narrow","align"}` blocks, each holding any

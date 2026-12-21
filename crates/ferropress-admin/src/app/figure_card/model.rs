@@ -27,6 +27,7 @@ pub(super) struct ImageView {
     pub align: Option<String>,
     pub href: String,
     pub width: String,
+    pub enlarge: bool,
 }
 
 /// `block`'s image fields, or `None` when it isn't an image.
@@ -38,6 +39,7 @@ pub(super) fn image_view(block: &Block) -> Option<ImageView> {
         align,
         href,
         width,
+        enlarge,
     } = &block.kind
     else {
         return None;
@@ -49,6 +51,7 @@ pub(super) fn image_view(block: &Block) -> Option<ImageView> {
         align: align.clone(),
         href: href.clone().unwrap_or_default(),
         width: width.map(|w| w.to_string()).unwrap_or_default(),
+        enlarge: *enlarge,
     })
 }
 
@@ -60,6 +63,8 @@ pub(super) enum ImageEdit {
     Align(Option<&'static str>),
     Href(String),
     Width(String),
+    /// Whether clicking the picture opens it full size in an overlay.
+    Enlarge(bool),
     /// Another picture from the library: its media URL and alt text. The alt text
     /// is kept when the new one has none.
     Media {
@@ -67,6 +72,11 @@ pub(super) enum ImageEdit {
         alt: String,
     },
 }
+
+/// Why a picture can't both enlarge and link somewhere: enlarging opens the picture
+/// itself, full size, so there is no other place for it to go.
+const ENLARGE_OR_LINK: &str = "A picture that enlarges on click opens itself, so it can\u{2019}t link anywhere else. \
+     Clear its link first, or turn enlarging off.";
 
 /// `block` (an image) with `edit` made; `Err` says why the input can't be kept.
 pub(super) fn edit_image(block: &Block, edit: ImageEdit) -> Result<Block, String> {
@@ -78,6 +88,7 @@ pub(super) fn edit_image(block: &Block, edit: ImageEdit) -> Result<Block, String
         align,
         href,
         width,
+        enlarge,
     } = &mut block.kind
     else {
         return Err("this figure isn't an image".to_owned());
@@ -88,6 +99,9 @@ pub(super) fn edit_image(block: &Block, edit: ImageEdit) -> Result<Block, String
         ImageEdit::Align(choice) => *align = choice.map(str::to_owned),
         ImageEdit::Href(text) => {
             let text = text.trim();
+            if *enlarge && !text.is_empty() {
+                return Err(ENLARGE_OR_LINK.to_owned());
+            }
             if text.is_empty() {
                 *href = None;
             } else if ferropress_core::is_safe_href(text) {
@@ -99,6 +113,12 @@ pub(super) fn edit_image(block: &Block, edit: ImageEdit) -> Result<Block, String
             }
         }
         ImageEdit::Width(text) => *width = parse_width(&text)?,
+        ImageEdit::Enlarge(on) => {
+            if on && href.is_some() {
+                return Err(ENLARGE_OR_LINK.to_owned());
+            }
+            *enlarge = on;
+        }
         ImageEdit::Media { url, alt: new_alt } => {
             let token = ferropress_core::media_token_from_url(&url)
                 .ok_or_else(|| "That picture isn't in the media library.".to_owned())?;
@@ -135,9 +155,16 @@ fn parse_width(text: &str) -> Result<Option<u32>, String> {
 /// A gallery's columns as its select shows them: `""` is the theme's choice.
 pub(super) fn columns_value(block: &Block) -> String {
     match block.kind {
-        BlockKind::Gallery { columns: Some(n) } => n.to_string(),
+        BlockKind::Gallery {
+            columns: Some(n), ..
+        } => n.to_string(),
         _ => String::new(),
     }
+}
+
+/// Whether a gallery's pictures enlarge on click, as its checkbox shows it.
+pub(super) fn gallery_enlarges(block: &Block) -> bool {
+    matches!(block.kind, BlockKind::Gallery { enlarge: true, .. })
 }
 
 /// The values the columns select offers, the theme's choice first.
@@ -152,6 +179,9 @@ pub(super) fn column_choices() -> Vec<(String, String)> {
 pub(super) enum GalleryEdit {
     /// The select's value (see [`columns_value`]).
     Columns(String),
+    /// Whether its pictures enlarge on click. Its images then leave it to the gallery:
+    /// their own setting is cleared, so the gallery's turns it on or off for them all.
+    Enlarge(bool),
     /// Add an image at the end.
     Add(Block),
     /// Take out the image with this uid.
@@ -165,7 +195,7 @@ pub(super) enum GalleryEdit {
 /// `block` (a gallery) with `edit` made.
 pub(super) fn edit_gallery(block: &Block, edit: GalleryEdit) -> Result<Block, String> {
     let mut block = block.clone();
-    let BlockKind::Gallery { columns } = &mut block.kind else {
+    let BlockKind::Gallery { columns, enlarge } = &mut block.kind else {
         return Err("this figure isn't a gallery".to_owned());
     };
     let at = |children: &[Block], uid: &str| {
@@ -180,6 +210,14 @@ pub(super) fn edit_gallery(block: &Block, edit: GalleryEdit) -> Result<Block, St
                 Ok(n) if GALLERY_COLUMNS_RANGE.contains(&n) => Some(n),
                 _ => None,
             };
+        }
+        GalleryEdit::Enlarge(on) => {
+            *enlarge = on;
+            for child in &mut block.children {
+                if let BlockKind::Image { enlarge, .. } = &mut child.kind {
+                    *enlarge = false;
+                }
+            }
         }
         GalleryEdit::Add(image) => block.children.push(image),
         GalleryEdit::Remove(uid) => {
@@ -238,6 +276,7 @@ mod tests {
                 align: Some("wide".into()),
                 href: "https://example.com/x".into(),
                 width: "640".into(),
+                enlarge: false,
             }
         );
         b.validate_as_tree();
@@ -354,6 +393,44 @@ mod tests {
         // The last image stays: an empty gallery is a tree the server refuses.
         assert!(edit_gallery(&g, GalleryEdit::Remove(ua)).is_err());
         assert_eq!(g.children.len(), 1);
+        g.validate_as_tree();
+    }
+
+    #[test]
+    fn an_image_enlarges_or_links_never_both() {
+        let mut b = edit_image(&image(), ImageEdit::Enlarge(true)).unwrap();
+        assert!(image_view(&b).unwrap().enlarge);
+        b.validate_as_tree();
+        // A link can't be added to a picture that enlarges, and an empty one is no link.
+        assert!(edit_image(&b, ImageEdit::Href("https://example.com/".into())).is_err());
+        b = edit_image(&b, ImageEdit::Href("  ".into())).unwrap();
+        assert!(image_view(&b).unwrap().href.is_empty());
+        b = edit_image(&b, ImageEdit::Enlarge(false)).unwrap();
+        b = edit_image(&b, ImageEdit::Href("https://example.com/".into())).unwrap();
+        // Nor can a linked picture start enlarging; it keeps its link.
+        let err = edit_image(&b, ImageEdit::Enlarge(true)).unwrap_err();
+        assert!(err.contains("Clear its link first"), "{err}");
+        let view = image_view(&b).unwrap();
+        assert!(!view.enlarge);
+        assert_eq!(view.href, "https://example.com/");
+        b.validate_as_tree();
+    }
+
+    #[test]
+    fn a_gallery_enlarges_for_all_its_images() {
+        let mut own = image();
+        if let BlockKind::Image { enlarge, .. } = &mut own.kind {
+            *enlarge = true;
+        }
+        let mut g = gallery_of(vec![own, image()]);
+        assert!(!gallery_enlarges(&g));
+        g = edit_gallery(&g, GalleryEdit::Enlarge(true)).unwrap();
+        assert!(gallery_enlarges(&g));
+        // The images leave it to the gallery, so turning it off turns it off for all.
+        assert!(g.children.iter().all(|c| !image_view(c).unwrap().enlarge));
+        g = edit_gallery(&g, GalleryEdit::Enlarge(false)).unwrap();
+        assert!(!gallery_enlarges(&g));
+        assert!(g.children.iter().all(|c| !image_view(c).unwrap().enlarge));
         g.validate_as_tree();
     }
 

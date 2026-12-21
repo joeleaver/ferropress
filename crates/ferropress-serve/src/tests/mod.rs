@@ -272,6 +272,7 @@ mod closed_comments;
 mod comment_counts;
 mod counting_store;
 mod date_archives;
+mod enlarge;
 mod external_theme;
 mod external_theme_rows;
 mod external_theme_settings;

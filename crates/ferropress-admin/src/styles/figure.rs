@@ -104,4 +104,9 @@ pub(super) const FIGURE_CSS: &str = r#"
   background: var(--paper-raise); border: 1px solid var(--rule); border-radius: var(--radius); padding: .38rem .5rem; }
 .mrcard .figcard__bar input:focus { outline: 2px solid var(--minium-wash); border-color: var(--minium); }
 .mrcard .figcard__bar input[aria-invalid="true"] { border-color: var(--minium); background: var(--minium-wash); }
+/* Enlarge on click: a checkbox in the bar, beside the style. */
+.figcard__check { display: inline-flex; align-items: center; gap: .35rem; font: 500 .76rem/1 var(--ff-ui); color: var(--ink-2); cursor: pointer; }
+.figcard__check input { accent-color: var(--minium); margin: 0; }
+.figcard__check input:focus-visible { outline: 2px solid var(--minium-wash); outline-offset: 2px; }
+.figcard__fields input:disabled { color: var(--steel); background: transparent; }
 "#;

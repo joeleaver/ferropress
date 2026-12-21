@@ -97,6 +97,23 @@ h1 { font-size: clamp(1.9rem, 4vw, 2.6rem); line-height: 1.15; margin: 0 0 0.5re
 .fp-gallery[data-columns="6"] { --fp-columns: 6; }
 .fp-gallery[data-columns="7"] { --fp-columns: 7; }
 .fp-gallery[data-columns="8"] { --fp-columns: 8; }
+/* Enlarge on click: the picture is a link to its full-size file, which core's script opens
+   in its overlay (docs/themes.md, "Enlarge on click"). The overlay is added to the end of
+   <body>, outside .body; core's own look for it weighs nothing, so these rules win. */
+.body .fp-enlarge { display: block; }
+.body .fp-enlarge img { display: block; transition: opacity .15s; }
+.body .fp-enlarge:hover img { opacity: .9; }
+.body .fp-enlarge:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+.fp-lightbox { background: rgb(29 35 39 / .94); color: var(--paper); }
+.fp-lightbox__img { box-sizing: border-box; border: 6px solid var(--paper); box-shadow: 0 1rem 3rem rgb(0 0 0 / .45); }
+.fp-lightbox__caption { font-style: italic; font-size: 1rem; }
+.fp-lightbox__count { font-family: system-ui, sans-serif; letter-spacing: .04em; }
+.fp-lightbox__close, .fp-lightbox__prev, .fp-lightbox__next {
+  background: var(--paper); color: var(--ink); border-radius: var(--fp-radius);
+}
+.fp-lightbox__close:hover, .fp-lightbox__prev:hover, .fp-lightbox__next:hover { background: #fff; }
+.fp-lightbox__close:focus-visible, .fp-lightbox__prev:focus-visible,
+.fp-lightbox__next:focus-visible { outline: 2px solid var(--paper); outline-offset: 3px; }
 /* Buttons: a link drawn as a button; the wrap carries its alignment. */
 .body .fp-text-left { text-align: left; }
 .body .fp-text-center { text-align: center; }

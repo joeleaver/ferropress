@@ -210,8 +210,21 @@ impl Block {
         self.validate_run_colors(path)?;
         match &self.kind {
             BlockKind::Image {
-                align, href, width, ..
+                align,
+                href,
+                width,
+                enlarge,
+                ..
             } => {
+                if *enlarge && href.is_some() {
+                    return Err(invalid(
+                        path,
+                        "image",
+                        "an image that enlarges on click links to its own full-size picture, \
+                         so it can't have an href too"
+                            .to_owned(),
+                    ));
+                }
                 if let Some(align) = align
                     && !IMAGE_ALIGNMENTS.contains(&align.as_str())
                 {
@@ -254,7 +267,7 @@ impl Block {
                     ));
                 }
             }
-            BlockKind::Gallery { columns } => {
+            BlockKind::Gallery { columns, .. } => {
                 if let Some(columns) = columns
                     && !GALLERY_COLUMNS_RANGE.contains(columns)
                 {
@@ -481,6 +494,7 @@ impl BlockKind {
             align: None,
             href: None,
             width: None,
+            enlarge: false,
         }
     }
 
