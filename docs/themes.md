@@ -511,6 +511,37 @@ page*, picks the **Homepage**, and picks a **Posts page** (`reading.show_on_fron
 - with **Your homepage displays** set to *Your latest posts*, the posts page setting is
   ignored and the page is an ordinary page.
 
+#### The posts page's menu item
+
+New in the release after 0.15.0. While a visitor reads a post, no menu item links to that very
+page, so none is `aria_current`; `nav.<location>[].current_parent` marks the posts page's item
+there, so a theme can highlight "Blog", as WordPress themes do with `current_page_parent`:
+
+```jinja
+<a href="{{ item.href }}"
+  {%- if item.aria_current %} aria-current="page"
+  {%- elif item.current_parent %} class="current-parent"{% endif %}>{{ item.label }}</a>
+```
+
+- It is true on a post (its preview too), on every term, date and author archive, on search
+  results, on the 404 page, and on the older pages of the post list itself (`/blog/page/2`).
+  The list's first page is the item's own, so there it is `aria_current` instead. When the
+  static front page is unset or unpublished, `/` lists the posts too, and the item is marked
+  there as well.
+- It is false on pages, on the static front page and on a form's result page.
+- Any item that links to the posts page counts, at any depth: one that picks the page, or a
+  custom link to its path (`/blog`).
+- A site without a posts page has no such item, and none is marked: a "Home" link to a front
+  page that lists the posts is not, as in WordPress.
+- An archive that is in the menu itself is `aria_current` at the same time as "Blog" is
+  `current_parent`.
+- The parents of a marked item in a nested menu are not marked. CSS can find them:
+  `li:has(.current-parent, [aria-current])`.
+
+Like the rest of the menu it is worked out when the page is served, so it follows a change of
+the menu or of the posts page at once, cached pages included. The Navigation Menu widget marks
+no item: it is the same on every page.
+
 ## Context reference
 
 Every variable a template can read, with the templates that receive it (`all` means `single`,
@@ -544,12 +575,14 @@ custom menu link (`nav.<location>[].href`) is sent as the author wrote it.
 | `site.url` | string | all | The site's public base URL ("Site address"); empty when unset. |
 | `site.logo` | string or null | all | URL of the site logo image, when one is set. |
 | `site.noindex` | bool | all | The owner asked search engines not to index the site; emit `<meta name="robots" content="noindex">`. |
+| `site.current_year` | number | all | The year it is now in the site's timezone, for a copyright line. Read when the page is served, so cached pages change at New Year too. See [The current year](#the-current-year). |
 | `nav` | object | all | The menus assigned to the theme's nav locations. |
 | `nav.<location>` | list | all | The items of the menu in that location. Absent when no menu (or an empty one) is assigned, so test it with `{% if nav.primary %}`. |
 | `nav.<location>[].label` | string | all | The item's text. |
 | `nav.<location>[].href` | string or null | all | The item's link; null for a label that only groups children. |
 | `nav.<location>[].new_tab` | bool | all | Open the link in a new tab. |
 | `nav.<location>[].aria_current` | bool | all | The item links to the page being rendered; set `aria-current="page"`. |
+| `nav.<location>[].current_parent` | bool | all | The item links to the posts page, and the page being rendered belongs under it: a post, an archive, search results, the 404 page, an older page of the post list. Never true together with `aria_current`. See [The posts page's menu item](#the-posts-pages-menu-item). |
 | `nav.<location>[].children` | list | all | Sub-items, with the same fields. |
 | `widgets` | object | all | The widgets placed in the theme's widget areas. |
 | `widgets.<area>` | list | all | The widgets in that area, in order. Absent when the area has nothing to show. |
@@ -1335,6 +1368,28 @@ with a URL count; a draft, a scheduled post, a trashed one and a page never appe
 They are filled in on every request from what is published now, as the nav menus are, so
 publishing, unpublishing, trashing, redating, retitling or moving a post changes its
 neighbours' links at once, with no page rebuilt.
+
+## The current year
+
+New in the release after 0.15.0. `site.current_year` is the year it is now, in the site's
+timezone (**Settings › General**), on every page and preview:
+
+```jinja
+<p>&copy; {{ site.current_year }} {{ site.title }}</p>
+```
+
+It is an ordinary number, not a placeholder, so a theme can compare it or calculate with it.
+A range that starts with the site's first year:
+
+```jinja
+&copy; {% if site.current_year > 2019 %}2019–{% endif %}{{ site.current_year }}
+```
+
+It is read when a page is served, not baked into the cached page: every page shows the new year
+from midnight on 1 January in the site's timezone, and follows a change of timezone at once,
+with no page rendered again for it.
+
+An older server gives a theme no `site.current_year`, and it prints as nothing there.
 
 ## Comment counts
 

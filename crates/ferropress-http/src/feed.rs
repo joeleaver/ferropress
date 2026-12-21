@@ -18,6 +18,8 @@ use axum::extract::State;
 use axum::http::HeaderMap;
 use axum::response::{IntoResponse, Response};
 
+use ferropress_core::error::Result;
+use ferropress_core::value::Object;
 use ferropress_serve::{FeedFormat, FeedRoute};
 
 use crate::{AppState, public_doc};
@@ -117,11 +119,34 @@ pub(crate) async fn serve_route(
     }
 }
 
-/// A published post's or page's own comments feed, `<permalink>/feed` (RSS) or
-/// `<permalink>/feed/atom` ([`ferropress_serve::serve_entry_comments_feed`]), when `path` is
-/// one. `None` (the request goes on down the fallback) when the path names no published post
-/// or page, when the entry is the posts page (a listing, never shown as a single), and when a
-/// published page sits at the path itself (a child page slugged `feed` keeps its address).
+/// The post or page whose own comments feed the decoded `path` is (`<permalink>/feed` for RSS,
+/// `<permalink>/feed/atom`), with the feed's format. `None` when the path names no published
+/// post or page, when the entry is the posts page (a listing, never shown as a single), and
+/// when a published page sits at the path itself (a child page slugged `feed` keeps its
+/// address).
+pub(crate) async fn entry_with_feed_at(
+    state: &AppState,
+    path: &str,
+) -> Result<Option<(&'static str, Object, FeedFormat)>> {
+    let Some((base, format)) = ferropress_serve::entry_feed_path(path) else {
+        return Ok(None);
+    };
+    if state.chrome().chrome().posts_page_at(base).is_some() {
+        return Ok(None);
+    }
+    let Some((entry_type, entry)) =
+        ferropress_serve::resolve_published_entity(&state.store, base).await?
+    else {
+        return Ok(None);
+    };
+    let at_path = ferropress_serve::slug_from_path(path);
+    let taken = ferropress_serve::resolve_published_entity(&state.store, at_path).await?;
+    Ok(taken.is_none().then_some((entry_type, entry, format)))
+}
+
+/// A published post's or page's own comments feed
+/// ([`ferropress_serve::serve_entry_comments_feed`]), when `path` is one
+/// ([`entry_with_feed_at`]); `None` sends the request on down the fallback.
 /// Asked right after the archive feeds, so a stale redirect recorded at a live entry's feed
 /// never hides it.
 pub(crate) async fn entry_feed(
@@ -129,26 +154,7 @@ pub(crate) async fn entry_feed(
     headers: &HeaderMap,
     path: &str,
 ) -> Option<Response> {
-    let (base, format) = ferropress_serve::entry_feed_path(path)?;
-    if state.chrome().chrome().posts_page_at(base).is_some() {
-        return None;
-    }
-    let found = async {
-        let Some((entry_type, entry)) =
-            ferropress_serve::resolve_published_entity(&state.store, base).await?
-        else {
-            return Ok(None);
-        };
-        let at_path = ferropress_serve::slug_from_path(path);
-        if ferropress_serve::resolve_published_entity(&state.store, at_path)
-            .await?
-            .is_some()
-        {
-            return Ok(None);
-        }
-        Ok::<_, ferropress_core::error::CoreError>(Some((entry_type, entry)))
-    };
-    let (entry_type, entry) = match found.await {
+    let (entry_type, entry, format) = match entry_with_feed_at(state, path).await {
         Ok(found) => found?,
         Err(e) => {
             tracing::error!(%path, error = %e, "comments feed lookup failed");

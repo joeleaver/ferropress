@@ -28,6 +28,7 @@ async fn serve_path_read_through_populates_cache() {
         &theme,
         &NoCustomBlocks,
         &Chrome {
+            now: 0,
             settings: &SiteSettings::defaults(),
             authors: &AuthorDirectory::default(),
             menus: &crate::MenuSet::default(),
@@ -113,6 +114,7 @@ async fn serve_path_cache_hit_composes_from_stored_envelope() {
         &theme,
         &NoCustomBlocks,
         &Chrome {
+            now: 0,
             settings: &SiteSettings::defaults(),
             authors: &AuthorDirectory::default(),
             menus: &crate::MenuSet::default(),
@@ -179,6 +181,7 @@ async fn each_post_change_replaces_or_evicts_the_stale_permalink() {
             theme_ref,
             &NoCustomBlocks,
             &Chrome {
+                now: 0,
                 settings: &SiteSettings::defaults(),
                 authors: &AuthorDirectory::default(),
                 menus: &crate::MenuSet::default(),

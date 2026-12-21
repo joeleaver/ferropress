@@ -47,6 +47,7 @@ async fn serve_with_cached_format(format: Option<serde_json::Value>) -> String {
         &theme,
         &NoCustomBlocks,
         &Chrome {
+            now: 0,
             settings: &SiteSettings::defaults(),
             authors: &AuthorDirectory::default(),
             menus: &crate::MenuSet::default(),

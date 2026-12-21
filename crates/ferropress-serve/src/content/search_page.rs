@@ -217,7 +217,7 @@ pub(crate) async fn render_theme_search(
     if !theme.has_template(SEARCH_TEMPLATE) {
         return None;
     }
-    let mut site = SiteCtx::from(chrome.settings);
+    let mut site = chrome.site();
     // One visitor's query: never a page to index.
     site.noindex = true;
     let title = typography(chrome.settings).text(&search_title(page.query));
@@ -228,7 +228,7 @@ pub(crate) async fn render_theme_search(
         site,
         is_home: false,
         preview_status: None,
-        nav: chrome.nav(None),
+        nav: chrome.posts_nav(None),
         features: chrome.features,
         widgets: chrome.widget_areas(),
         title,
@@ -440,6 +440,7 @@ mod tests {
     /// A chrome snapshot with `settings` and nothing else: no authors, terms or comments.
     pub(super) fn chrome_with(settings: SiteSettings) -> ChromeSnapshot {
         ChromeSnapshot {
+            now: 0,
             settings: Arc::new(settings),
             authors: Arc::default(),
             menus: Arc::default(),

@@ -28,6 +28,7 @@ async fn render_preview_serves_a_draft_uncached_with_banner_and_noindex() {
         &theme,
         &NoCustomBlocks,
         &Chrome {
+            now: 0,
             settings: &settings,
             authors: &AuthorDirectory::default(),
             menus: &crate::MenuSet::default(),
@@ -55,6 +56,7 @@ async fn render_preview_serves_a_draft_uncached_with_banner_and_noindex() {
         &theme,
         &NoCustomBlocks,
         &Chrome {
+            now: 0,
             settings: &settings,
             authors: &AuthorDirectory::default(),
             menus: &crate::MenuSet::default(),
@@ -118,6 +120,7 @@ async fn front_page_renders_configured_static_page() {
         &theme,
         &NoCustomBlocks,
         &Chrome {
+            now: 0,
             settings: &settings,
             authors: &AuthorDirectory::default(),
             menus: &crate::MenuSet::default(),
@@ -166,6 +169,7 @@ async fn front_page_falls_back_to_galley_for_unpublished_target() {
         &theme,
         &NoCustomBlocks,
         &Chrome {
+            now: 0,
             settings: &settings,
             authors: &AuthorDirectory::default(),
             menus: &crate::MenuSet::default(),
@@ -220,6 +224,7 @@ async fn logo_resolves_and_renders_in_masthead() {
         &theme,
         &NoCustomBlocks,
         &Chrome {
+            now: 0,
             settings: &settings,
             authors: &AuthorDirectory::default(),
             menus: &crate::MenuSet::default(),
@@ -334,6 +339,7 @@ async fn byline_resolves_live_from_the_author_directory_without_regen() {
         &theme,
         &NoCustomBlocks,
         &Chrome {
+            now: 0,
             settings: &settings,
             authors: &dir1,
             menus: &crate::MenuSet::default(),
@@ -382,6 +388,7 @@ async fn byline_resolves_live_from_the_author_directory_without_regen() {
         &theme,
         &NoCustomBlocks,
         &Chrome {
+            now: 0,
             settings: &settings,
             authors: &dir2,
             menus: &crate::MenuSet::default(),
@@ -474,6 +481,7 @@ async fn home_galley_byline_resolves_from_the_directory() {
         &theme,
         &NoCustomBlocks,
         &Chrome {
+            now: 0,
             settings: &settings,
             authors: &dir,
             menus: &crate::MenuSet::default(),
@@ -545,6 +553,7 @@ async fn legacy_format_envelope_is_rejected_and_self_heals() {
         &theme,
         &NoCustomBlocks,
         &Chrome {
+            now: 0,
             settings: &SiteSettings::defaults(),
             authors: &dir,
             menus: &crate::MenuSet::default(),

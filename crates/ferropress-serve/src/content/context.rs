@@ -3,7 +3,7 @@
 use super::*;
 
 /// The live site chrome the templates read (`site.*`). Derived from the current
-/// [`SiteSettings`] on every render.
+/// [`SiteSettings`] and the clock on every render.
 #[derive(Serialize)]
 pub(super) struct SiteCtx<'a> {
     pub(super) title: &'a str,
@@ -15,16 +15,20 @@ pub(super) struct SiteCtx<'a> {
     /// `true` when search-engine indexing is off → the chrome emits a `noindex`
     /// robots meta.
     pub(super) noindex: bool,
+    /// The year it is now in the site's timezone, for a copyright line.
+    pub(super) current_year: i32,
 }
 
-impl<'a> From<&'a SiteSettings> for SiteCtx<'a> {
-    fn from(s: &'a SiteSettings) -> Self {
+impl<'a> SiteCtx<'a> {
+    /// The fields for a page served at `now` (epoch millis).
+    pub(super) fn new(s: &'a SiteSettings, now: i64) -> Self {
         SiteCtx {
             title: s.title_or_default(),
             tagline: &s.tagline,
             url: &s.url,
             logo: s.logo_url.as_deref(),
             noindex: !s.search_engine_visible,
+            current_year: datefmt::local_date(now, &s.timezone).year(),
         }
     }
 }
@@ -49,8 +53,8 @@ pub(super) struct SingleCtx<'a> {
     /// preview banner and the comments island is suppressed; `None` on public renders.
     pub(super) preview_status: Option<&'a str>,
     /// The composed nav menus, keyed by theme location (`"primary"`, `"footer"`, …). A
-    /// sibling field, NOT folded into [`SiteCtx`] (which stays a pure `SiteSettings`
-    /// projection). The theme loops the location(s) it declares, falling back to its default
+    /// sibling field, NOT folded into [`SiteCtx`] (which holds site-wide
+    /// facts only). The theme loops the location(s) it declares, falling back to its default
     /// chrome for any location absent from this map. See [`MenuSet::compose`].
     pub(super) nav: BTreeMap<String, Vec<MenuItemCtx>>,
     /// What the server can offer beyond static pages (`features.search`), see [`Features`].

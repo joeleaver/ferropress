@@ -34,6 +34,7 @@ pub(super) async fn render(
         theme,
         &NoCustomBlocks,
         &Chrome {
+            now: 0,
             settings,
             authors: &AuthorDirectory::default(),
             menus: &MenuSet::default(),

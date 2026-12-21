@@ -2,11 +2,12 @@
 //! `/?attachment_id=20`, `/?cat=3` and `/?author=2` answer 301 to the current URL of what the
 //! import made of that item, and `/?m=201601` to that month's archive (`docs/import.md`, *ID
 //! links*). An author's is its archive, so an author without one (archives off, or no
-//! published posts) is a 404, as is a period without an archive.
+//! published posts) is a 404, as is a period without an archive. With `feed=` the answer is a
+//! 301 to a feed instead: the site's, or that of what the link names ([`feed`]).
 //!
-//! Only a request for the site root whose query names a WordPress ID or date is looked at, and
-//! only on a site that holds a WordPress import; every other request goes on as if this module
-//! were not here. The lookup reads the in-memory tables the regen loop keeps
+//! Only a request for the site root whose query names a WordPress ID, date or feed is looked
+//! at, and only on a site that holds a WordPress import; every other request goes on as if
+//! this module were not here. The lookup reads the in-memory tables the regen loop keeps
 //! ([`ferropress_serve::ImportedLinks`], the content index, the taxonomy set), plus, for an
 //! attachment, reads by id of the image and of what uses it, and for a period with posts, the
 //! check that no post or page has its archive's address.
@@ -35,6 +36,10 @@ use ferropress_serve::{
 
 use crate::{AppState, error_pages};
 
+mod feed;
+
+use feed::Feed;
+
 /// The parameters that name a WordPress ID or date, the one that decides first when a link
 /// carries several: WordPress shows a single item before any archive, and its canonical
 /// redirect follows a date before a category or an author.
@@ -59,31 +64,42 @@ enum Named {
     Date(Option<String>),
 }
 
-/// A query that names a WordPress ID or date.
+/// What a WordPress link asks for.
+#[derive(Debug, PartialEq, Eq)]
+enum Wanted {
+    /// The page of what the query names.
+    Page(Named),
+    /// A feed: of what the query names, or the site's own when it names nothing.
+    Feed(Feed, Option<Named>),
+}
+
+/// A query that names a WordPress ID, date or feed.
 #[derive(Debug, PartialEq, Eq)]
 struct Link {
-    named: Named,
+    wanted: Wanted,
     /// The other parameters, as they came.
     rest: String,
 }
 
-/// Answer a request for the site root with `query`, or `None` when it is no ID
-/// or date link.
+/// Answer a request for the site root with `query`, or `None` when it is no ID,
+/// date or feed link.
 pub(crate) async fn respond(state: &AppState, query: &str) -> Option<Response> {
     let link = parse(query)?;
     if state.imported_links.is_empty() {
         return None;
     }
-    let mut response = match target_url(state, &link.named).await {
-        Ok(Some(mut to)) => {
-            if !link.rest.is_empty() {
-                to = format!("{to}?{}", link.rest);
-            }
+    let target = match &link.wanted {
+        Wanted::Page(named) => target_url(state, named).await,
+        Wanted::Feed(feed, named) => feed.target_url(state, named.as_ref()).await,
+    };
+    let mut response = match target {
+        Ok(Some(to)) => {
+            let to = with_query(to, &link.rest);
             (StatusCode::MOVED_PERMANENTLY, [(header::LOCATION, to)]).into_response()
         }
         Ok(None) => error_pages::page_not_found(state, "/").await,
         Err(e) => {
-            tracing::error!(link = ?link.named, error = %e, "resolving a WordPress link failed");
+            tracing::error!(link = ?link.wanted, error = %e, "resolving a WordPress link failed");
             error_pages::page_server_error(state)
         }
     };
@@ -95,23 +111,26 @@ pub(crate) async fn respond(state: &AppState, query: &str) -> Option<Response> {
     Some(response)
 }
 
+/// `to` with the parameters `rest` added: after any it has, and before a fragment (a recorded
+/// redirect's target can have both).
+fn with_query(to: String, rest: &str) -> String {
+    if rest.is_empty() {
+        return to;
+    }
+    let (url, fragment) = to.split_at(to.find('#').unwrap_or(to.len()));
+    let joint = if url.contains('?') { '&' } else { '?' };
+    format!("{url}{joint}{rest}{fragment}")
+}
+
 /// The current public URL of what the link names, `None` when nothing it names is public.
 async fn target_url(state: &AppState, named: &Named) -> Result<Option<String>> {
     let settings = state.settings.current();
-    let candidates = match named {
-        Named::Item(Some(id)) => state.imported_links.item(*id, &settings.url),
-        Named::Category(Some(id)) => state.imported_links.category(*id, &settings.url),
-        Named::Author(Some(id)) => state.imported_links.author(*id, &settings.url),
-        Named::Date(Some(period)) => {
-            let index = state.content_index.current();
-            let live = is_date_archive(&state.store, &index, &settings, period).await?;
-            return Ok(live.then(|| format!("/{period}")));
-        }
-        Named::Item(None) | Named::Category(None) | Named::Author(None) | Named::Date(None) => {
-            return Ok(None);
-        }
-    };
-    for target in candidates {
+    if let Named::Date(Some(period)) = named {
+        let index = state.content_index.current();
+        let live = is_date_archive(&state.store, &index, &settings, period).await?;
+        return Ok(live.then(|| format!("/{period}")));
+    }
+    for target in candidates(state, named) {
         let index = state.content_index.current();
         let front = settings.front_page_id;
         let url = match target {
@@ -134,6 +153,20 @@ async fn target_url(state: &AppState, named: &Named) -> Result<Option<String>> {
         }
     }
     Ok(None)
+}
+
+/// What the imports made of the item, category or author a link names, the one to try first
+/// first. Empty for a date, which no import records.
+fn candidates(state: &AppState, named: &Named) -> Vec<ImportedTarget> {
+    let site = &state.settings.current().url;
+    match named {
+        Named::Item(Some(id)) => state.imported_links.item(*id, site),
+        Named::Category(Some(id)) => state.imported_links.category(*id, site),
+        Named::Author(Some(id)) => state.imported_links.author(*id, site),
+        Named::Item(None) | Named::Category(None) | Named::Author(None) | Named::Date(_) => {
+            Vec::new()
+        }
+    }
 }
 
 /// The path of site file `id`, which anyone may ask for.
@@ -232,22 +265,27 @@ async fn links_to(state: &AppState, id: u64, field: &str) -> Result<Vec<ObjectId
     Ok(links.into_iter().map(|(row, _)| row).collect())
 }
 
-/// Read a query for a WordPress ID or date. A value that names neither (an ID that is not a
-/// whole number above 0, a date without digits) leaves its parameter ignored. A repeated
+/// Read a query for a WordPress ID, date or feed. A value that names no ID or date (an ID that
+/// is not a whole number above 0, a date without digits) leaves its parameter ignored. A repeated
 /// parameter counts by its last value, as PHP reads it. In a search (`s`), a date narrows the
-/// results in WordPress and never redirects, so it is left to the results page.
+/// results in WordPress and never redirects, so it is left to the results page. A `feed` that
+/// is no feed's name changes nothing, and is carried along like any other parameter.
 fn parse(query: &str) -> Option<Link> {
     let mut values: [Option<Cow<'_, [u8]>>; LINK_PARAMS.len()] = Default::default();
     let mut rest: Vec<&str> = Vec::new();
     let mut search = false;
+    let mut params = feed::Params::default();
     for pair in query.split('&').filter(|p| !p.is_empty()) {
         let (name, value) = pair.split_once('=').unwrap_or((pair, ""));
         let name: Cow<'_, [u8]> = percent_decode_str(name).into();
         if let Some(i) = LINK_PARAMS.iter().position(|p| p.as_bytes() == &*name) {
             values[i] = Some(percent_decode_str(value).into());
-        } else if TYPE_PARAM.as_bytes() != &*name {
+        } else {
+            params.read(&name, percent_decode_str(value).into());
             search |= SEARCH_PARAM.as_bytes() == &*name;
-            rest.push(pair);
+            if TYPE_PARAM.as_bytes() != &*name {
+                rest.push(pair);
+            }
         }
     }
     let named = LINK_PARAMS.iter().zip(&values).find_map(|(param, value)| {
@@ -261,9 +299,25 @@ fn parse(query: &str) -> Option<Link> {
             "author" => Named::Author(id),
             _ => Named::Item(id),
         })
-    })?;
+    });
+    let wanted = match (params.feed(), named) {
+        (Some(feed), named) => {
+            // The site's own feed is not the one of a search, a tag or several categories.
+            if named.is_none()
+                && (search || params.narrowed || values.iter().flatten().any(|v| names_some(v)))
+            {
+                return None;
+            }
+            rest.retain(|pair| {
+                let name = pair.split_once('=').map_or(*pair, |(name, _)| name);
+                !feed::Params::owns(&Cow::from(percent_decode_str(name)))
+            });
+            Wanted::Feed(feed, named)
+        }
+        (None, named) => Wanted::Page(named?),
+    };
     Some(Link {
-        named,
+        wanted,
         rest: rest.join("&"),
     })
 }
@@ -292,6 +346,12 @@ fn date(value: &[u8]) -> Option<Named> {
     }))
 }
 
+/// Whether an ID parameter's value that is no single ID still picks something in WordPress:
+/// `3,4` and `-3` do, while `abc` and `0` are as good as not there.
+fn names_some(value: &[u8]) -> bool {
+    value.iter().any(|b| matches!(b, b'1'..=b'9'))
+}
+
 /// `value` when it is a whole number above 0, in digits alone.
 fn whole_number(value: &[u8]) -> Option<&str> {
     let digits = std::str::from_utf8(value).ok()?;
@@ -305,14 +365,14 @@ mod tests {
 
     fn link(kind: fn(Option<u64>) -> Named, id: u64, rest: &str) -> Option<Link> {
         Some(Link {
-            named: kind(Some(id)),
+            wanted: Wanted::Page(kind(Some(id))),
             rest: rest.to_owned(),
         })
     }
 
     fn date_link(path: &str, rest: &str) -> Option<Link> {
         Some(Link {
-            named: Named::Date(Some(path.to_owned())),
+            wanted: Wanted::Page(Named::Date(Some(path.to_owned()))),
             rest: rest.to_owned(),
         })
     }
@@ -337,6 +397,19 @@ mod tests {
             link(Named::Item, 1, "utm_source=a%20b&utm_medium=x&flag")
         );
         assert_eq!(parse("cat=3&p=1&x=1"), link(Named::Item, 1, "x=1"));
+    }
+
+    #[test]
+    fn parameters_join_the_ones_a_target_has() {
+        for (to, rest, want) in [
+            ("/a", "", "/a"),
+            ("/a", "x=1", "/a?x=1"),
+            ("/a?b=2", "x=1", "/a?b=2&x=1"),
+            ("/a#top", "x=1", "/a?x=1#top"),
+            ("/a?b=2#c?d", "x=1", "/a?b=2&x=1#c?d"),
+        ] {
+            assert_eq!(with_query(to.to_owned(), rest), want);
+        }
     }
 
     #[test]
@@ -371,7 +444,7 @@ mod tests {
     #[test]
     fn a_number_too_large_is_an_id_nothing_has() {
         let huge = parse(&format!("p={}", "9".repeat(5000))).expect("an ID link");
-        assert_eq!(huge.named, Named::Item(None));
+        assert_eq!(huge.wanted, Wanted::Page(Named::Item(None)));
     }
 
     #[test]
@@ -385,7 +458,7 @@ mod tests {
         // Digits that are no year, month or day: a date nothing has.
         for query in ["m=1", "m=201", "m=20161", "m=2016010", "m=2016010412"] {
             let link = parse(query).expect("a date link");
-            assert_eq!(link.named, Named::Date(None), "{query}");
+            assert_eq!(link.wanted, Wanted::Page(Named::Date(None)), "{query}");
         }
         for query in ["m", "m=", "m=0", "m=abc", "m[]=2016", "M=2016"] {
             assert_eq!(parse(query), None, "{query}");

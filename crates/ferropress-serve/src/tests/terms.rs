@@ -209,6 +209,7 @@ async fn term_chips_render_with_name_and_href() {
         &theme,
         &NoCustomBlocks,
         &Chrome {
+            now: 0,
             settings: &settings,
             authors: &AuthorDirectory::default(),
             menus: &crate::MenuSet::default(),
@@ -286,6 +287,7 @@ async fn term_chips_resolve_live_and_survive_a_rename_without_regen() {
         &theme,
         &NoCustomBlocks,
         &Chrome {
+            now: 0,
             settings: &settings,
             authors: &AuthorDirectory::default(),
             menus: &crate::MenuSet::default(),
@@ -331,6 +333,7 @@ async fn term_chips_resolve_live_and_survive_a_rename_without_regen() {
         &theme,
         &NoCustomBlocks,
         &Chrome {
+            now: 0,
             settings: &settings,
             authors: &AuthorDirectory::default(),
             menus: &crate::MenuSet::default(),
@@ -405,6 +408,7 @@ async fn an_unresolvable_term_id_is_dropped_from_chips() {
         &theme,
         &NoCustomBlocks,
         &Chrome {
+            now: 0,
             settings: &SiteSettings::defaults(),
             authors: &AuthorDirectory::default(),
             menus: &crate::MenuSet::default(),
@@ -445,6 +449,7 @@ async fn galley_rows_render_term_chips_from_baked_ids() {
         &theme,
         &NoCustomBlocks,
         &Chrome {
+            now: 0,
             settings: &SiteSettings::defaults(),
             authors: &AuthorDirectory::default(),
             menus: &crate::MenuSet::default(),
@@ -511,6 +516,7 @@ async fn a_page_renders_no_chip_markup() {
         &theme,
         &NoCustomBlocks,
         &Chrome {
+            now: 0,
             settings: &SiteSettings::defaults(),
             authors: &AuthorDirectory::default(),
             menus: &crate::MenuSet::default(),

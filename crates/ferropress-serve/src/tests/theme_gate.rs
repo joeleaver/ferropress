@@ -161,6 +161,7 @@ pub(super) async fn seeded_site() -> Site {
     });
     let read_store: Arc<dyn RhypeStore> = counting.clone();
     let chrome = ChromeSnapshot {
+        now: 0,
         settings: Arc::new(crate::settings::load_site_settings(&store).await.unwrap()),
         authors: Arc::new(AuthorDirectory::default()),
         menus: Arc::new(crate::MenuSet::default()),

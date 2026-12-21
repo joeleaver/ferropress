@@ -31,7 +31,7 @@ a { color: var(--accent); }
 .site-head nav { margin-left: auto; }
 nav ul { list-style: none; display: flex; gap: 1rem; margin: 0; padding: 0; }
 nav ul ul { display: none; }
-nav a[aria-current="page"] { font-weight: 700; text-decoration: none; }
+nav a[aria-current="page"], nav a.current-parent { font-weight: 700; text-decoration: none; }
 .layout { display: grid; gap: 3rem; max-width: 70rem; margin: 0 auto; padding: 2rem clamp(1rem, 4vw, 3rem); }
 @media (min-width: 60rem) { .layout:has(.sidebar) { grid-template-columns: minmax(0, 1fr) 16rem; } }
 main { min-width: 0; max-width: 42rem; }

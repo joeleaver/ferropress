@@ -57,7 +57,7 @@ pub(crate) async fn render_theme_not_found(
     if !theme.has_template(NOT_FOUND_TEMPLATE) {
         return None;
     }
-    let mut site = SiteCtx::from(chrome.settings);
+    let mut site = chrome.site();
     // A miss is never a page a search engine should index, whatever the site setting says.
     site.noindex = true;
     let ctx = NotFoundCtx {
@@ -68,7 +68,7 @@ pub(crate) async fn render_theme_not_found(
         is_home: false,
         preview_status: None,
         // No nav item is "current": the requested path is not a page.
-        nav: chrome.nav(None),
+        nav: chrome.posts_nav(None),
         features: chrome.features,
         widgets: chrome.widget_areas(),
         title: NOT_FOUND_TITLE,
@@ -191,6 +191,7 @@ mod tests {
         let html = render_not_found(
             &theme,
             &Chrome {
+                now: 0,
                 settings: &SiteSettings::default(),
                 authors: &AuthorDirectory::default(),
                 menus: &MenuSet::default(),

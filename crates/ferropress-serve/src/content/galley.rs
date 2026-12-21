@@ -192,12 +192,12 @@ pub(super) async fn compose_galley(
         page_description: description,
         canonical,
         meta,
-        site: SiteCtx::from(chrome.settings),
+        site: chrome.site(),
         // Only the ACTUAL site root counts as home for the theme's own fallback "Front page"
         // link (which points at "/") — the EXACT-match discipline aria_current uses elsewhere.
         is_home: at == ListingAt::Root && page == 1,
         preview_status: None,
-        nav: chrome.nav(Some(&current_path)),
+        nav: chrome.posts_nav(Some(&current_path)),
         features: chrome.features,
         widgets: chrome.widget_areas(),
         archive: None,

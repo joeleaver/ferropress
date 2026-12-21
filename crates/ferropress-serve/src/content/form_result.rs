@@ -152,7 +152,7 @@ pub(crate) async fn render_theme_form_result(
     if !theme.has_template(FORM_RESULT_TEMPLATE) {
         return None;
     }
-    let mut site = SiteCtx::from(chrome.settings);
+    let mut site = chrome.site();
     // A result page answers one visitor's post: never a page to index.
     site.noindex = true;
     let form_result = FormResultCtx::of(result, typography(chrome.settings));
