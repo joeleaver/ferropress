@@ -97,6 +97,7 @@ async fn serve_feed_read_through_populates_cache_and_composes_both_formats() {
         &NoCustomBlocks,
         &settings,
         &authors,
+        &crate::ContentIndex::default(),
         crate::FeedFormat::Rss,
         Some("https://press.example"),
     )
@@ -124,6 +125,7 @@ async fn serve_feed_read_through_populates_cache_and_composes_both_formats() {
         &NoCustomBlocks,
         &settings,
         &authors,
+        &crate::ContentIndex::default(),
         crate::FeedFormat::Atom,
         Some("https://press.example"),
     )
@@ -151,6 +153,7 @@ async fn warm_feed(
         &NoCustomBlocks,
         &SiteSettings::defaults(),
         &AuthorDirectory::default(),
+        &crate::ContentIndex::default(),
         crate::FeedFormat::Rss,
         Some("https://press.example"),
     )

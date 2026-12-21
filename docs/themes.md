@@ -414,6 +414,7 @@ template, but not one that only blows up on real content they don't render.
 | URL | What it serves |
 | --- | --- |
 | `/`, `/page/2`, … | The front page and its older pages (`home.html`, or `single.html` for a static front page, which has no older pages). |
+| `/<front-page>` | The own address of the page shown as a static front page: it redirects to `/` (see [The static front page](#the-static-front-page)). |
 | `/<posts-page>` and `…/page/2` | With a static front page and a posts page, the list of latest posts and its older pages (`home.html`). |
 | `/<post-slug>`, `/<page>/<child>` | A published post or page. |
 | `/<taxonomy>/<term>[/<child>…]` and `…/page/2` | A term archive (`home.html`), its posts and its descendants' posts. |
@@ -462,6 +463,25 @@ the username or the email. It is kept through a rename, so links to it keep work
 exception: an account made without a display name bylines as its username, so its first
 address is the username's slug form, and its first rename makes the address again from the new
 name. An archive's old address is then a 404.
+
+### The static front page
+
+With **Your homepage displays** set to *A static page*, the **Homepage** is shown at `/`, and
+its own address (`/welcome`) redirects there (301), its query kept, as in WordPress. Its child
+pages (`/welcome/team`) and its comments feed (`/welcome/feed`) keep their addresses. The
+redirect follows the setting: nothing is recorded, and it stops when another homepage is picked
+or this one is unpublished. It is sent with `Cache-Control: no-store`, so no browser or CDN goes
+on redirecting after that. A redirect recorded at the address (**Redirects**) comes first, and
+so does a term archive there. As the query is kept, one that means something at `/` works from
+the page's address too: `/welcome?s=words` arrives at the search results.
+
+Core links the page at `/` everywhere, so a theme has nothing to do: the menus (its item is the
+current one at `/`), the Pages, Navigation Menu and Recent Comments widgets, the sitemap, search
+results, the feeds and the canonical URL. A link to the page's own address in a post's or
+page's content is shown as one to `/` too (what is stored stays as written). Only a menu item's
+custom URL and a link typed into a widget's own text stay as typed, and arrive by the redirect
+(the menu item is still the current one at `/`).
+All of it changes on the next request after the setting does.
 
 ### The posts page
 

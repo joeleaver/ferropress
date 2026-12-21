@@ -4,6 +4,7 @@ use ferropress_core::role::Capability;
 use ferropress_core::value::TypeName;
 use ferropress_core::{PAGE_TYPE, POST_TYPE, TAXONOMY_TYPE};
 
+use super::super::display::shown_at;
 use super::super::model::{LinkCandidate, LinkCandidateQuery, LinkCandidatesResponse};
 use super::super::store::is_published;
 use crate::AppState;
@@ -69,7 +70,8 @@ fn candidate_key(c: &LinkCandidate) -> (String, u64) {
 /// contains it (case-insensitive). Href derivation reuses the serve
 /// [`href_from_fields`](ferropress_serve::content_index::href_from_fields) so the
 /// picker's hrefs match exactly what compose renders (an empty-slug row → no href →
-/// skipped, same as the index).
+/// skipped, same as the index). The static front page is offered at `/`, where a menu links
+/// it, and is still found by its own address.
 async fn collect_candidates(
     state: &AppState,
     type_name: &str,
@@ -97,7 +99,7 @@ async fn collect_candidates(
             kind,
             id: obj.id.0,
             title,
-            href,
+            href: shown_at(state, type_name, obj.id.0, href),
             taxonomy: None,
             depth: None,
         });

@@ -37,6 +37,7 @@ pub async fn serve_term_feed(
     custom: &dyn CustomBlockRenderer,
     settings: &SiteSettings,
     authors: &AuthorDirectory,
+    index: &ContentIndex,
     taxonomies: &TaxonomySet,
     term_id: u64,
     term_path: &str,
@@ -97,7 +98,7 @@ pub async fn serve_term_feed(
         author: site_title.to_owned(),
         updated: items_updated_millis(&feed.items),
     };
-    let entries = post_entries(&feed.items, authors, &base, content::typography(settings));
+    let entries = post_entries(&feed.items, settings, authors, index, &base);
     Ok(match format {
         FeedFormat::Rss => doc::rss(&channel, &entries),
         FeedFormat::Atom => doc::atom(&channel, &entries),

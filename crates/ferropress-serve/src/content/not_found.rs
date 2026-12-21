@@ -68,7 +68,7 @@ pub(crate) async fn render_theme_not_found(
         is_home: false,
         preview_status: None,
         // No nav item is "current": the requested path is not a page.
-        nav: chrome.menus.compose(chrome.index, chrome.taxonomies, None),
+        nav: chrome.nav(None),
         features: chrome.features,
         widgets: chrome.widget_areas(),
         title: NOT_FOUND_TITLE,

@@ -29,6 +29,7 @@
 //! and only block dispatch lives in `ferropress-render` (the one-shared-renderer
 //! invariant). Here we only orchestrate store lookup -> `render` -> theme.
 
+use std::borrow::Cow;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::{Arc, LazyLock};
 

@@ -50,6 +50,7 @@ pub mod feed;
 mod feed_follower;
 pub mod font_sizes;
 pub mod forms;
+mod front_links;
 mod health;
 pub mod hierarchy;
 pub mod hook_bridge;

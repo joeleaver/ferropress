@@ -7,7 +7,7 @@ use std::sync::Arc;
 use ferropress_core::error::Result;
 use ferropress_core::store::RhypeStore;
 use ferropress_core::value::{Object, ObjectId, TypeName, Value};
-use ferropress_core::{COMMENT_TYPE, CommentStatus};
+use ferropress_core::{COMMENT_TYPE, CommentStatus, PAGE_TYPE, POST_TYPE};
 
 use crate::content::str_field;
 use crate::content_index::{ContentEntry, ContentIndex};
@@ -23,6 +23,9 @@ pub(crate) struct RecentComment {
     pub user_id: Option<u64>,
     /// The published post or page it was left on.
     pub target: ContentEntry,
+    /// That entry's type ([`POST_TYPE`] or [`PAGE_TYPE`]) and id.
+    pub target_type: &'static str,
+    pub target_id: u64,
 }
 
 /// The newest (by `created_at`, then id) approved comments whose post or page is published, at
@@ -64,15 +67,19 @@ pub(crate) async fn recent_approved_comments(
         let users = store.get_links_many(&comment_type, &ids, "author").await?;
         for (((comment, post), page), user) in batch.iter().zip(posts).zip(pages).zip(users) {
             let target = match (post.first(), page.first()) {
-                (Some(id), _) => index.post(id.0),
-                (None, Some(id)) => index.page(id.0),
+                (Some(id), _) => index.post(id.0).map(|entry| (entry, POST_TYPE, id.0)),
+                (None, Some(id)) => index.page(id.0).map(|entry| (entry, PAGE_TYPE, id.0)),
                 (None, None) => None,
             };
-            let Some(target) = target else { continue };
+            let Some((target, target_type, target_id)) = target else {
+                continue;
+            };
             out.push(RecentComment {
                 comment: comment.clone(),
                 user_id: user.first().map(|id| id.0),
                 target: target.clone(),
+                target_type,
+                target_id,
             });
             if out.len() == limit {
                 return Ok(out);

@@ -408,7 +408,7 @@ fn pages_spec() -> WidgetSpec {
         label: "Pages",
         description: "A list of the site's published pages.",
         schema: FormSchema { sections: vec![] },
-        needs: Needs::CONTENT,
+        needs: Needs::PAGES,
         render: render::pages,
     }
 }

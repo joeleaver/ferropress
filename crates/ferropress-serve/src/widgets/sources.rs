@@ -36,7 +36,7 @@ pub(crate) struct Needs {
     /// The newest published posts ([`Sources::recent_posts`]).
     pub(crate) recent_posts: bool,
     /// The site settings (date format and time zone for a post's date; whether date archives
-    /// are on).
+    /// are on; which page is linked at `/` as the static front page).
     pub(crate) settings: bool,
     /// The newest approved comments on published content ([`Sources::comments`]).
     pub(crate) comments: bool,
@@ -66,6 +66,7 @@ impl Needs {
         ..Needs::NONE
     };
     pub(crate) const RECENT_COMMENTS: Needs = Needs {
+        settings: true,
         comments: true,
         content: true,
         ..Needs::NONE
@@ -79,11 +80,13 @@ impl Needs {
         terms: true,
         ..Needs::NONE
     };
-    pub(crate) const CONTENT: Needs = Needs {
+    pub(crate) const PAGES: Needs = Needs {
+        settings: true,
         content: true,
         ..Needs::NONE
     };
     pub(crate) const NAV_MENU: Needs = Needs {
+        settings: true,
         menus: true,
         content: true,
         terms: true,
@@ -243,7 +246,13 @@ pub(crate) async fn load_sources(
 
     if needs.comments {
         let authors = load_author_directory(store).await?;
-        sources.comments = load_recent_comments(store, &sources.index, &authors).await?;
+        sources.comments = load_recent_comments(
+            store,
+            &sources.index,
+            &authors,
+            sources.settings.front_page_id,
+        )
+        .await?;
     }
     if needs.menus {
         for &id in &referenced.menus {
@@ -342,6 +351,7 @@ async fn load_recent_comments(
     store: &Arc<dyn RhypeStore>,
     index: &ContentIndex,
     authors: &AuthorDirectory,
+    front_page_id: Option<u64>,
 ) -> Result<Vec<CommentItem>> {
     let recent =
         crate::recent_comments::recent_approved_comments(store, index, MAX_LIST_ITEMS).await?;
@@ -356,8 +366,10 @@ async fn load_recent_comments(
                     Some(str_field(&c.comment, "author_name")).filter(|n| !n.trim().is_empty())
                 })
                 .unwrap_or_else(|| "Anonymous".to_owned()),
+            target_href: index
+                .canonical_href(c.target_type, c.target_id, front_page_id)
+                .unwrap_or(c.target.href),
             target_title: c.target.title,
-            target_href: c.target.href,
         })
         .collect())
 }
