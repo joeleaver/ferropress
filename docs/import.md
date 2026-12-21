@@ -219,9 +219,9 @@ having reported `text_color_lost`. Converter 16 keeps the [read-more break](#rea
 which converter 15 and older removed and reported (`more_tag`): an entry they made whose
 body now holds a break counts as having reported it, and one whose only breaks this
 converter removes too (`more_dropped`, the same loss renamed) is not converted again.
-Converter 17 (the release after 0.14.0) imports a [Lightbox Block gallery](#lightbox-block-galleries),
+Converter 17 (0.15.0) imports a [Lightbox Block gallery](#lightbox-block-galleries),
 which converter 16 and older left out (`block_unsupported`): an entry they made whose body holds
-one counts as having reported `lightbox_lost`. Converter 18 (also the release after 0.14.0) keeps
+one counts as having reported `lightbox_lost`. Converter 18 (also 0.15.0) keeps
 [enlarge on click](#enlarge-on-click) on images and galleries, which converter 17 and older
 dropped without a word (17 linked a Lightbox Block gallery's pictures to their files instead):
 an entry they made whose body now holds a picture or gallery that enlarges counts as having
@@ -272,7 +272,7 @@ folder the old site served from its own hosts, so links from elsewhere keep work
 site.) An old permalink's runs of `/` are read as one, as WordPress reads them.
 The old permalink's comments feed, `<old permalink>/feed/` (and `…/feed/atom/`), follows the
 same redirect to the entry's own comments feed, so a reader subscribed to a post's comments
-keeps them; sites imported before the release after 0.14.0 need no re-run for it.
+keeps them; sites imported before 0.15.0 need no re-run for it.
 `/?p=123` links are rewritten wherever they appear in imported content, and answered when
 they come from elsewhere (*ID links* below).
 An author's WordPress archive, `/author/<nicename>` (with `/page/<n>`, `/feed` or
@@ -308,7 +308,7 @@ item's URL as it is now, after any later slug change. No redirect rows are made.
   and `attachment_id`: their records hold the IDs. Categories were recorded by slug only, so
   `/?cat=` answers 404 until the import is run again with the same export, which records
   their IDs along with whatever else a re-run does (*Idempotency*). Authors are the same:
-  `/?author=` needs a run of the release after 0.14.0 or later, which records author IDs
+  `/?author=` needs a run of 0.15.0 or later, which records author IDs
   (`author_id` records).
 - **An ID that leads nowhere public** (never imported, or a draft, scheduled, private,
   trashed or deleted now) is the site's ordinary 404, the same for all of them, so it doesn't
@@ -957,7 +957,7 @@ excerpt, which stays the post's own, as in WordPress.
 ### Enlarge on click
 
 WordPress 6.4 and later can open a picture full size in an overlay ("Enlarge on click").
-Ferropress keeps it (converter 18, the release after 0.14.0) as the block's
+Ferropress keeps it (converter 18, 0.15.0) as the block's
 [enlarge on click](themes.md#enlarge-on-click):
 
 - **An image block** with `"lightbox":{"enabled":true}` enlarges, unless it links somewhere:

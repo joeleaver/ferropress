@@ -146,7 +146,7 @@
 //! (`ferropress_core::comments_open`). Rows written before have no value and read as open. A
 //! remote server needs `comments_open: Bool` added to both types before this build connects.
 //!
-//! `User.author_slug` (String, `@unique`) is added in the release after 0.14.0, the same
+//! `User.author_slug` (String, `@unique`) is added in 0.15.0, the same
 //! additive way: the public name in the user's author archive address, `/author/<slug>`
 //! (`ferropress_core::author_slug`), apart from the login name in `User.slug`. Rows written
 //! before have none; start-up gives every account one. A remote server needs
