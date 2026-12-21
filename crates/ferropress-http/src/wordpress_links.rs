@@ -93,10 +93,8 @@ pub(crate) async fn respond(state: &AppState, query: &str) -> Option<Response> {
         Wanted::Feed(feed, named) => feed.target_url(state, named.as_ref()).await,
     };
     let mut response = match target {
-        Ok(Some(mut to)) => {
-            if !link.rest.is_empty() {
-                to = format!("{to}?{}", link.rest);
-            }
+        Ok(Some(to)) => {
+            let to = with_query(to, &link.rest);
             (StatusCode::MOVED_PERMANENTLY, [(header::LOCATION, to)]).into_response()
         }
         Ok(None) => error_pages::page_not_found(state, "/").await,
@@ -111,6 +109,17 @@ pub(crate) async fn respond(state: &AppState, query: &str) -> Option<Response> {
         .headers_mut()
         .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
     Some(response)
+}
+
+/// `to` with the parameters `rest` added: after any it has, and before a fragment (a recorded
+/// redirect's target can have both).
+fn with_query(to: String, rest: &str) -> String {
+    if rest.is_empty() {
+        return to;
+    }
+    let (url, fragment) = to.split_at(to.find('#').unwrap_or(to.len()));
+    let joint = if url.contains('?') { '&' } else { '?' };
+    format!("{url}{joint}{rest}{fragment}")
 }
 
 /// The current public URL of what the link names, `None` when nothing it names is public.
@@ -388,6 +397,19 @@ mod tests {
             link(Named::Item, 1, "utm_source=a%20b&utm_medium=x&flag")
         );
         assert_eq!(parse("cat=3&p=1&x=1"), link(Named::Item, 1, "x=1"));
+    }
+
+    #[test]
+    fn parameters_join_the_ones_a_target_has() {
+        for (to, rest, want) in [
+            ("/a", "", "/a"),
+            ("/a", "x=1", "/a?x=1"),
+            ("/a?b=2", "x=1", "/a?b=2&x=1"),
+            ("/a#top", "x=1", "/a?x=1#top"),
+            ("/a?b=2#c?d", "x=1", "/a?b=2&x=1#c?d"),
+        ] {
+            assert_eq!(with_query(to.to_owned(), rest), want);
+        }
     }
 
     #[test]

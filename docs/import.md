@@ -353,15 +353,15 @@ WordPress import, a request for `/` with `feed` gets one 301, straight to the fe
 |---|---|
 | `/?feed=rss2` (also `rss`, `rdf`, `feed`) | the site's RSS feed, `/feed.xml` |
 | `/?feed=atom` | the site's Atom feed, `/feed.atom` |
-| `/?feed=comments-rss2`, `/?feed=comments-atom` | the site's comments feed, `/comments/feed` or `/comments/feed/atom` |
+| `/?feed=comments-rss2` (also `comments-feed`), `/?feed=comments-atom` | the site's comments feed, `/comments/feed` or `/comments/feed/atom` |
 | with `p=<id>` or `page_id=<id>` | that post's or page's comments feed, `<its URL>/feed` or `…/feed/atom`, as in WordPress |
 | with `cat=<id>` or `author=<id>` | the archive's feed, `<its URL>/feed` or `…/feed/atom` |
 
-`atom` and `comments-atom` give the Atom form of each, every other name the RSS one. The ID
-parameters read as in *ID links*: which one decides, several imports, what is carried along
-(all but `feed`, `withcomments`, `withoutcomments` and what an ID link drops), and
-`Cache-Control: no-store`. Nothing is recorded, so no re-import is needed beyond what the IDs
-themselves need.
+A redirect recorded at an author feed's address is followed. `atom` and `comments-atom` give
+the Atom form of each, every other name the RSS one. The ID parameters read as in *ID
+links*: which one decides, several imports, what is carried along (all but `feed`,
+`withcomments`, `withoutcomments` and what an ID link drops), and `Cache-Control: no-store`.
+Nothing is recorded, so no re-import is needed beyond what the IDs themselves need.
 
 - **A target that isn't there** is the ID links' 404: an unknown or unpublished item, an
   author without an archive, an image or a file (they have no comments here).
@@ -375,10 +375,11 @@ themselves need.
   does there. **`withoutcomments=1`** asks WordPress for a feed holding just the post itself;
   there is none here either, so it goes to the post's comments feed.
 - **An unknown or empty `feed`** (`/?feed=xml`, `/?feed=`) is ignored, as before.
-- **A feed narrowed in a way ID links don't read** is not redirected, and answers as it did
-  before: a search's (`s`), a tag's (`tag`), several categories' (`cat=3,4`), or one by name,
-  `year` or a `post_type` other than `post`. Sending its reader to the whole site's feed
-  would subscribe them to posts they never asked for.
+- **A feed narrowed in a way ID links don't read**, with no ID beside it, is not redirected,
+  and answers as it did before: a search's (`s`), a tag's (`tag`), several categories'
+  (`cat=3,4`), or one by name, `year` or a `post_type` other than `post`. Sending its reader
+  to the whole site's feed would subscribe them to posts they never asked for. Beside an ID it
+  is carried along unread, as on an ID link.
 
 ### Search links
 

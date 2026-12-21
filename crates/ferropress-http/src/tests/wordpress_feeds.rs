@@ -123,16 +123,54 @@ async fn a_feed_that_is_not_there_is_the_id_links_404() {
         assert_eq!(site.visit(link).await, unknown, "{link}");
     }
 
-    // A page at the archive's address takes its place, and has a feed of its own there: not
-    // the author's posts.
     let author = "/?feed=rss2&author=1";
     let again = Value::String("published".into());
     set(&site, POST_TYPE, post, "status", again).await;
     until_answers(&site, author, (MOVED, Some("/author/ada-example/feed"))).await;
-    let there = Value::String("author/ada-example".into());
-    set(&site, PAGE_TYPE, page, "path", there).await;
+
+    // A page at the feed's own address is served there instead, so there is no feed; the Atom
+    // one's address is free.
+    let path = async |to: &str| {
+        let to = Value::String(to.into());
+        set(&site, PAGE_TYPE, page, "path", to).await;
+    };
+    path("author/ada-example/feed").await;
     site.visit_until(author, "not found", |s, _| s == StatusCode::NOT_FOUND)
         .await;
+    let atom = "/author/ada-example/feed/atom";
+    lands_on(&site, "/?feed=atom&author=1", atom, ATOM).await;
+
+    path("elsewhere").await;
+    until_answers(&site, author, (MOVED, Some("/author/ada-example/feed"))).await;
+
+    // A page at the archive's address takes its place, and has a feed of its own there: not
+    // the author's posts.
+    path("author/ada-example").await;
+    site.visit_until(author, "not found", |s, _| s == StatusCode::NOT_FOUND)
+        .await;
+}
+
+/// The address is sent encoded, and a redirect recorded at an author feed's address is
+/// followed here, so the reader still takes one hop.
+#[tokio::test]
+async fn one_hop_to_an_encoded_or_a_redirected_feed() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (site, who, cookie) = live(tmp.path()).await;
+    let source = apply(&site, &who, &sample()).await.source;
+    let (_, post) = made(&site, &source, "post", "10").await;
+    let slug = Value::String("caf\u{e9}".into());
+    set(&site, POST_TYPE, post, "slug", slug).await;
+    lands_on(&site, "/?feed=rss2&p=10", "/caf%C3%A9/feed", RSS).await;
+
+    let author = "/?feed=rss2&author=1&x=1";
+    lands_on(&site, author, "/author/ada-example/feed?x=1", RSS).await;
+    let moved =
+        serde_json::json!({ "from_path": "/author/ada-example/feed", "to_path": "/feed.xml" });
+    let (code, body) = site
+        .admin("POST", "/admin/api/redirects", &cookie, moved)
+        .await;
+    assert!(code.is_success(), "{code} {body}");
+    lands_on(&site, author, "/feed.xml?x=1", RSS).await;
 }
 
 /// A static front page is shown at `/`, but the site's feed is still its posts, and the page's

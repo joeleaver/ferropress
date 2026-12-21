@@ -12,7 +12,9 @@ use std::borrow::Cow;
 
 use ferropress_core::error::Result;
 use ferropress_core::{PAGE_TYPE, POST_TYPE, encode_path};
-use ferropress_serve::{FeedFormat, ImportedTarget, author_archive_url, is_author_archive};
+use ferropress_serve::{
+    FeedFormat, ImportedTarget, author_archive_url, is_author_archive, resolve_published_entity,
+};
 
 use super::{Named, TYPE_PARAM, candidates};
 use crate::AppState;
@@ -24,15 +26,19 @@ const WITH_COMMENTS_PARAM: &str = "withcomments";
 /// here, so it changes nothing.
 const WITHOUT_COMMENTS_PARAM: &str = "withoutcomments";
 /// WordPress's other ways to narrow a feed to some of the posts.
-const NARROWING_PARAMS: [&str; 10] = [
+const NARROWING_PARAMS: [&str; 14] = [
     "tag",
+    "tag_id",
     "category_name",
     "author_name",
     "name",
     "pagename",
+    "attachment",
     "year",
     "monthnum",
+    "w",
     "day",
+    "hour",
     "taxonomy",
     "term",
 ];
@@ -58,14 +64,16 @@ impl<'a> Params<'a> {
     /// Take in one decoded parameter.
     pub(super) fn read(&mut self, name: &[u8], value: Cow<'a, [u8]>) {
         let is = |param: &str| param.as_bytes() == name;
+        // `tag[]=a&tag[]=b` narrows as `tag=a` does.
+        let list_of = name.split(|&b| b == b'[').next().unwrap_or(name);
         if is(FEED_PARAM) {
             self.feed = value;
         } else if is(WITH_COMMENTS_PARAM) {
             // What PHP takes for empty.
             self.with_comments = !matches!(&*value, b"" | b"0");
-        } else if is(TYPE_PARAM) {
+        } else if list_of == TYPE_PARAM.as_bytes() {
             self.narrowed |= !matches!(&*value, b"" | b"post");
-        } else if NARROWING_PARAMS.iter().any(|param| is(param)) {
+        } else if NARROWING_PARAMS.iter().any(|p| p.as_bytes() == list_of) {
             self.narrowed |= !value.is_empty();
         }
     }
@@ -77,7 +85,7 @@ impl<'a> Params<'a> {
             // WordPress's older formats never list comments.
             b"rss" | b"rdf" => (FeedFormat::Rss, false),
             b"atom" => (FeedFormat::Atom, self.with_comments),
-            b"comments-rss2" => (FeedFormat::Rss, true),
+            b"comments-rss2" | b"comments-feed" => (FeedFormat::Rss, true),
             b"comments-atom" => (FeedFormat::Atom, true),
             _ => return None,
         };
@@ -152,7 +160,9 @@ impl Feed {
         Ok(found.map(|_| encode_path(&path)))
     }
 
-    /// The feed of an author's archive, while the archive is what its address shows.
+    /// The feed of an author's archive, while the archive is what its address shows. A
+    /// redirect recorded at the feed's address comes before the feed, so its target is the
+    /// answer; a post or page there comes before it too, and is no feed.
     async fn of_author(self, state: &AppState, id: u64) -> Result<Option<String>> {
         let settings = state.settings.current();
         let authors = state.authors.current();
@@ -165,8 +175,16 @@ impl Feed {
         };
         let key = format!("author/{slug}");
         let live = is_author_archive(&state.store, &index, &authors, &settings, &key).await?;
+        if !live {
+            return Ok(None);
+        }
         // The archive's address is already encoded for sending.
-        Ok(live.then(|| self.format.below(&url)))
+        let feed = self.format.below(&url);
+        if let Some(moved) = state.redirects.lookup(&feed) {
+            return Ok(Some(moved.to));
+        }
+        let taken = resolve_published_entity(&state.store, &self.format.below(&key)).await?;
+        Ok(taken.is_none().then_some(feed))
     }
 }
 
@@ -202,6 +220,7 @@ mod tests {
             ("feed=feed", Rss, false),
             ("feed=atom", Atom, false),
             ("feed=comments-rss2", Rss, true),
+            ("feed=comments-feed", Rss, true),
             ("feed=comments-atom", Atom, true),
             ("feed=rss2&withcomments=1", Rss, true),
             ("withcomments=1&feed=atom", Atom, true),
@@ -264,6 +283,9 @@ mod tests {
             "s=x",
             "s=x&m=2016",
             "tag=trains",
+            "tag[]=trains",
+            "w=5",
+            "post_type[]=page",
             "category_name=travel",
             "author_name=ada",
             "year=2016",
