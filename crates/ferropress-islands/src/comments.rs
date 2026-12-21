@@ -15,7 +15,7 @@
 use rinch::prelude::*;
 use wasm_bindgen_futures::spawn_local;
 
-use crate::api::{self, CommentDto, NewComment, PostError};
+use crate::api::{self, CommentDto, NewComment, PostError, Target};
 
 /// Load state of the comment thread.
 #[derive(Clone, Copy, PartialEq)]
@@ -23,6 +23,31 @@ enum Load {
     Loading,
     Ready,
     Error,
+}
+
+/// What stands where a visitor would write a comment.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Compose {
+    /// Nothing yet: the list, which says whether comments are open, is on its way.
+    Waiting,
+    /// The "Comments are closed." line.
+    Closed,
+    /// The "awaiting moderation" confirmation.
+    Sent,
+    Form,
+}
+
+/// Closed wins over everything. A failed list keeps the form: only the server's answers say a
+/// thread is closed, so without one the island doesn't know, and hiding the form would take it
+/// from every open page too. Posting to a thread that is closed after all is refused, and that
+/// refusal clears `open`.
+fn compose(load: Load, open: bool, submitted: bool) -> Compose {
+    match (open, load, submitted) {
+        (false, _, _) => Compose::Closed,
+        (true, Load::Loading, _) => Compose::Waiting,
+        (true, _, true) => Compose::Sent,
+        (true, _, false) => Compose::Form,
+    }
 }
 
 /// A display-ready comment row (presentation fields precomputed so the `rsx!`
@@ -52,7 +77,7 @@ fn rows(all: &[CommentDto]) -> Vec<Row> {
                 c.author_name.clone()
             },
             url: c.author_url.clone().unwrap_or_default(),
-            date: api::fmt_date(&c.created_at),
+            date: c.date.clone(),
             body: c.body.clone(),
         });
     };
@@ -96,18 +121,18 @@ fn CommentRow(depth: u32, name: String, url: String, date: String, body: String)
     }
 }
 
+/// The thread of `target`, the entry the page shows.
 #[component]
-pub fn comments_island() -> NodeHandle {
-    // Slug lives in a Signal so it is `Copy` and can be read freely from the
+pub fn comments_island(target: Target) -> NodeHandle {
+    // The target lives in a Signal so it is `Copy` and can be read freely from the
     // nested reactive closures (form `onclick`, fetch) without moving an owned
     // String through an `Fn` boundary.
-    let slug = Signal::new(api::current_slug());
-    let has_slug = !slug.get().is_empty();
+    let target = Signal::new(target);
 
     let comments = Signal::new(Vec::<CommentDto>::new());
-    let load = Signal::new(if has_slug { Load::Loading } else { Load::Ready });
-    // Whether the entry takes new comments: open until the list says otherwise (and kept
-    // open when the list fails, so a visitor can still try to post, as before).
+    let load = Signal::new(Load::Loading);
+    // Whether the entry takes new comments: open until the list, or a refused
+    // post, says otherwise (see `compose`).
     let open = Signal::new(true);
 
     // Compose-form state.
@@ -118,19 +143,17 @@ pub fn comments_island() -> NodeHandle {
     let submitted = Signal::new(false);
     let form_error = Signal::new(String::new());
 
-    // Initial load (skipped at the site root, where there is no post slug).
-    if has_slug {
-        spawn_local(async move {
-            match api::fetch_comments(&slug.get()).await {
-                Ok(thread) => {
-                    comments.set(thread.comments);
-                    open.set(thread.open);
-                    load.set(Load::Ready);
-                }
-                Err(_) => load.set(Load::Error),
+    // Initial load.
+    spawn_local(async move {
+        match api::fetch_comments(&target.get()).await {
+            Ok(thread) => {
+                comments.set(thread.comments);
+                open.set(thread.open);
+                load.set(Load::Ready);
             }
-        });
-    }
+            Err(_) => load.set(Load::Error),
+        }
+    });
 
     rsx! {
         section { class: "fp-island",
@@ -168,17 +191,14 @@ pub fn comments_island() -> NodeHandle {
                 p { class: "fp-state", "No comments yet — start the conversation." }
             }
 
-            if !open.get() {
-                p { class: "fp-closed", "Comments are closed." }
-            } else if matches!(load.get(), Load::Loading) {
-                ""
-            } else if submitted.get() {
-                div { class: "fp-confirm",
+            match compose(load.get(), open.get(), submitted.get()) {
+                Compose::Waiting => "",
+                Compose::Closed => p { class: "fp-closed", "Comments are closed." },
+                Compose::Sent => div { class: "fp-confirm",
                     strong { "Thanks for your comment." }
                     "It's awaiting moderation and will appear once approved."
-                }
-            } else {
-                div { class: "fp-form",
+                },
+                Compose::Form => div { class: "fp-form",
                     div { class: "fp-form-title", "Leave a comment" }
                     div { class: "fp-row",
                         div { class: "fp-field",
@@ -228,10 +248,10 @@ pub fn comments_island() -> NodeHandle {
                             let mail = email.get().trim().to_owned();
                             form_error.set(String::new());
                             submitting.set(true);
-                            let post_slug = slug.get();
+                            let entry = target.get();
                             spawn_local(async move {
                                 let payload = NewComment {
-                                    slug: &post_slug,
+                                    target: &entry,
                                     author_name: &author,
                                     author_email: if mail.is_empty() { None } else { Some(mail.as_str()) },
                                     body: &text,
@@ -252,5 +272,49 @@ pub fn comments_island() -> NodeHandle {
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{CommentDto, Compose, Load, compose, rows};
+
+    /// A closed thread never has a form, an open one waits for the list, and a list that
+    /// can't be fetched leaves the form.
+    #[test]
+    fn the_form_shows_only_where_comments_are_not_known_to_be_closed() {
+        for load in [Load::Loading, Load::Ready, Load::Error] {
+            for submitted in [false, true] {
+                assert_eq!(compose(load, false, submitted), Compose::Closed);
+            }
+        }
+        assert_eq!(compose(Load::Loading, true, false), Compose::Waiting);
+        assert_eq!(compose(Load::Ready, true, false), Compose::Form);
+        assert_eq!(compose(Load::Error, true, false), Compose::Form);
+        assert_eq!(compose(Load::Ready, true, true), Compose::Sent);
+        assert_eq!(compose(Load::Error, true, true), Compose::Sent);
+    }
+
+    /// Each row prints the date the server sent, untouched, whatever the timestamp says.
+    #[test]
+    fn rows_show_the_servers_date() {
+        let listed: Vec<CommentDto> = serde_json::from_value(serde_json::json!([
+            {"id": 1, "author_name": "Ada", "body": "Late.", "date": "April 16, 2018",
+             "created_at": "2018-04-17T01:51:00Z"},
+            {"id": 2, "body": "Later.", "date": "17/04/2018", "parent_id": 1,
+             "created_at": "2018-04-17T14:00:00Z"},
+        ]))
+        .expect("the API's JSON");
+        let shown: Vec<(u32, String, String)> = rows(&listed)
+            .into_iter()
+            .map(|row| (row.depth, row.name, row.date))
+            .collect();
+        assert_eq!(
+            shown,
+            [
+                (0, "Ada".to_owned(), "April 16, 2018".to_owned()),
+                (1, "Anonymous".to_owned(), "17/04/2018".to_owned()),
+            ]
+        );
     }
 }
