@@ -39,6 +39,17 @@ pub(super) fn page_listing(rows: Vec<Value>) -> Value {
     ctx
 }
 
+/// The page every other check renders declared page template `name` with: a sectioned page,
+/// with probe rows in `recent_posts` when the template opts in to them, as the server always
+/// gives such a template a list (so `recent_posts | length` must work in every check).
+pub(super) fn page_probe(theme: &ThemeUnderCheck, name: &str) -> Value {
+    if theme.recent_posts.iter().any(|(opted, _)| opted == name) {
+        page_listing(probe_rows())
+    } else {
+        probes::page_with_sections(SECTIONED_BODY)
+    }
+}
+
 pub(super) fn recent_posts(theme: &ThemeUnderCheck) -> Vec<Finding> {
     let mut f = Findings::new(theme, Check::RecentPosts);
     for (name, _) in &theme.recent_posts {
@@ -125,5 +136,24 @@ mod tests {
              {{ post.title }}{% endfor %}{% endblock %}",
         );
         assert_eq!(recent_posts(&theme).len(), 1);
+    }
+
+    /// Every check renders an opted-in template with a list, as the server does, so a filter
+    /// that needs one (`length` refuses an undefined value) passes them all.
+    #[test]
+    fn every_check_gives_an_opted_in_template_its_list() {
+        let theme = opting_in(
+            "{% extends \"base.html\" %}{% block main %}{% if recent_posts | length > 1 %}\
+             <h3>More</h3>{% endif %}{% for post in recent_posts %}\
+             <a href=\"{{ post.url }}\">{{ post.title }}</a>{% endfor %}{% endblock %}",
+        );
+        for check in [
+            Check::CanonicalShapesRender,
+            Check::SearchOmittedWithoutBackend,
+            Check::WidgetAreasRender,
+            Check::RecentPosts,
+        ] {
+            assert_eq!(super::super::run(&theme, check), Vec::new(), "{check:?}");
+        }
     }
 }

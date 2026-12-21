@@ -78,7 +78,7 @@ fn shapes(theme: &ThemeUnderCheck) -> Vec<Shape> {
         shapes.push(Shape::new(
             file.clone(),
             file,
-            probes::page_with_sections(SECTIONED_BODY),
+            super::recent_posts::page_probe(theme, name),
         ));
     }
     if theme.engine.has_template(NOT_FOUND_TEMPLATE) {
