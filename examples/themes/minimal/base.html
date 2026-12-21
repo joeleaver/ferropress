@@ -13,6 +13,7 @@
 <link rel="alternate" type="application/rss+xml" title="RSS feed" href="/feed.xml">
 <link rel="alternate" type="application/rss+xml" title="Comments feed" href="/comments/feed">
 {% if archive and archive.feed %}<link rel="alternate" type="application/rss+xml" title="This archive's feed" href="{{ archive.feed.rss }}">{% endif %}
+{% if comments_feed %}<link rel="alternate" type="application/rss+xml" title="Comments on this page" href="{{ comments_feed.rss }}">{% endif %}
 <link rel="icon" href="{{ asset_url('img/mark.svg') }}" type="image/svg+xml">
 <link rel="stylesheet" href="{{ asset_url('css/site.css') }}">
 </head>

@@ -66,12 +66,15 @@ use self::xml::absolutize_root_relative;
 mod author;
 mod comments;
 mod doc;
+mod entry;
 mod term;
 mod xml;
 
 pub use self::author::{AuthorFeedRoute, author_feed_route, serve_author_feed};
 pub(crate) use self::comments::comments_feed_cache_key;
 pub use self::comments::serve_comments_feed;
+pub(crate) use self::entry::entry_comments_feed_cache_key;
+pub use self::entry::{entry_feed_path, serve_entry_comments_feed};
 pub use self::term::serve_term_feed;
 
 /// Which syndication format to serialize a [`CachedFeed`] into. Both share one cached envelope

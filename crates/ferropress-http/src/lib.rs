@@ -287,6 +287,10 @@ pub(crate) async fn serve_page(State(state): State<AppState>, req: Request) -> R
     if let Some(route) = ferropress_serve::feed_route(&state.taxonomies.current(), &path) {
         return feed::serve_route(&state, req.headers(), route).await;
     }
+    // So is a published post's or page's own comments feed (`<permalink>/feed`).
+    if let Some(response) = feed::entry_feed(&state, req.headers(), &path).await {
+        return response;
+    }
 
     // A moved URL 301s to its new home BEFORE the cache is consulted, so a renamed/re-parented
     // page's old path forwards instead of serving a stale blob or 404ing. The shadow-guard (the
@@ -353,6 +357,10 @@ pub(crate) async fn serve_page(State(state): State<AppState>, req: Request) -> R
         // an alias never shadows a route, an archive, a redirect or content
         // (`ferropress_core::media_aliases`, "Precedence").
         Resolved::NotFound => {
+            // A moved post's or page's comments feed follows it: `/old/feed` → `/new/feed`.
+            if let Some(response) = feed::moved_entry_feed(&state, &raw).await {
+                return response;
+            }
             // The posts page's listing pages move with it the same way (WordPress's old-slug
             // redirect keeps the page number too): `/old-blog/page/2` → `/blog/page/2`.
             if let Some(target) = state.redirects.lookup_archive_page(&raw, |listing| {

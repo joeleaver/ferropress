@@ -9,6 +9,8 @@
 
 use super::*;
 
+use ferropress_core::value::Object;
+
 use crate::content::escape_html;
 use crate::content_index::ContentIndex;
 use crate::recent_comments::recent_approved_comments;
@@ -58,19 +60,14 @@ async fn build_comments_feed(
     let recent = recent_approved_comments(store, index, settings.feed_items as usize).await?;
     let items = recent
         .into_iter()
-        .map(|c| {
-            let body = Some(content::str_field(&c.comment, "body"))
-                .filter(|b| !b.trim().is_empty())
-                .unwrap_or_else(|| content::str_field(&c.comment, "plaintext"));
-            CachedCommentItem {
-                id: c.comment.id.0,
-                target_title: c.target.title,
-                target_href: c.target.href,
-                user_id: c.user_id,
-                guest_name: content::str_field(&c.comment, "author_name"),
-                body,
-                created_at: c.comment.get("created_at").and_then(Value::as_datetime),
-            }
+        .map(|c| CachedCommentItem {
+            id: c.comment.id.0,
+            body: comment_body(&c.comment),
+            target_title: c.target.title,
+            target_href: c.target.href,
+            user_id: c.user_id,
+            guest_name: content::str_field(&c.comment, "author_name"),
+            created_at: c.comment.get("created_at").and_then(Value::as_datetime),
         })
         .collect();
     Ok(CachedCommentFeed { items })
@@ -125,12 +122,7 @@ pub async fn serve_comments_feed(
         .items
         .iter()
         .map(|item| {
-            let author = item
-                .user_id
-                .and_then(|id| authors.name(id))
-                .map(str::to_owned)
-                .or_else(|| Some(item.guest_name.clone()).filter(|n| !n.trim().is_empty()))
-                .unwrap_or_else(|| "Anonymous".to_owned());
+            let author = commenter_name(authors, item.user_id, &item.guest_name);
             Entry {
                 title: format!(
                     "Comment on {} by {author}",
@@ -164,9 +156,30 @@ pub async fn serve_comments_feed(
     })
 }
 
+/// A comment's text: its `body`, else its derived `plaintext`.
+pub(super) fn comment_body(comment: &Object) -> String {
+    Some(content::str_field(comment, "body"))
+        .filter(|b| !b.trim().is_empty())
+        .unwrap_or_else(|| content::str_field(comment, "plaintext"))
+}
+
+/// The name a comment is shown under: its registered author's display name (live), else the
+/// guest name it was left with, else "Anonymous".
+pub(super) fn commenter_name(
+    authors: &AuthorDirectory,
+    user_id: Option<u64>,
+    guest_name: &str,
+) -> String {
+    user_id
+        .and_then(|id| authors.name(id))
+        .map(str::to_owned)
+        .or_else(|| Some(guest_name.to_owned()).filter(|n| !n.trim().is_empty()))
+        .unwrap_or_else(|| "Anonymous".to_owned())
+}
+
 /// A plain-text comment as HTML: escaped, a paragraph per blank-line-separated block, line
 /// breaks kept.
-fn comment_html(body: &str) -> String {
+pub(super) fn comment_html(body: &str) -> String {
     body.split("\n\n")
         .map(str::trim)
         .filter(|p| !p.is_empty())

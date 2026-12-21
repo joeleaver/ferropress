@@ -56,7 +56,8 @@ pub const BASE_SRC: &str = concat!(
 <link rel="alternate" type="application/rss+xml" title="RSS feed" href="/feed.xml">
 <link rel="alternate" type="application/atom+xml" title="Atom feed" href="/feed.atom">
 <link rel="alternate" type="application/rss+xml" title="Comments feed" href="/comments/feed">
-{% if archive and archive.feed %}<link rel="alternate" type="application/rss+xml" title="{{ archive.name }} — RSS feed" href="{{ archive.feed.rss }}">
+{% if comments_feed %}<link rel="alternate" type="application/rss+xml" title="{{ title }} — Comments feed" href="{{ comments_feed.rss }}">
+{% endif %}{% if archive and archive.feed %}<link rel="alternate" type="application/rss+xml" title="{{ archive.name }} — RSS feed" href="{{ archive.feed.rss }}">
 <link rel="alternate" type="application/atom+xml" title="{{ archive.name }} — Atom feed" href="{{ archive.feed.atom }}">
 {% endif %}<title>{{ page_title }}</title>
 {% if page_description %}<meta name="description" content="{{ page_description }}">

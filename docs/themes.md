@@ -423,13 +423,16 @@ template, but not one that only blows up on real content they don't render.
 | `/feed.xml`, `/feed.atom` | The site's RSS and Atom feeds. |
 | `/comments/feed`, `/comments/feed/atom` | The newest approved comments on published posts and pages. |
 | `/?s=words`, `/?s=words&paged=2` | The [search results](#search) for `words` (`search.html`). |
+| `/<post-slug>/feed`, `/<page>/<child>/feed`, `…/feed/atom` | That published post's or page's approved comments (see [Comment feeds](#comment-feeds)). |
 
 A trailing slash serves the same page or feed, and `…/page/1` redirects to the listing's own
 URL. When two could claim one address, the first of these wins:
 
 1. the site's fixed routes (the site feeds, `robots.txt`, the sitemap, the admin, MCP);
 2. the comments feed and a live term archive's feed (`feed` is a reserved term slug, so no
-   archive can sit at a feed's address, and no page may take the comments feed's path);
+   archive can sit at a feed's address, and no page may take the comments feed's path), then
+   a published post's or page's own comments feed, unless a published page sits at that very
+   path (a child page slugged `feed`);
 3. a live term archive and its pages;
 4. the posts page's list and its pages;
 5. a redirect recorded in **Redirects**;
@@ -440,7 +443,7 @@ URL. When two could claim one address, the first of these wins:
 So a post slugged `2024`, or a page at `2024/03`, keeps its address, and the date archive there
 is simply not served; nothing has to be reserved for date archives. A page at
 `author/ada-lovelace` likewise keeps that address, and Ada's archive and its feeds are then not
-served.
+served: `/author/ada-lovelace/feed` is that page's own comments feed.
 
 ### Author archives
 
@@ -566,6 +569,9 @@ custom menu link (`nav.<location>[].href`) is sent as the author wrote it.
 | `newer.url` | string | single | Its URL. |
 | `comments_open` | bool | single | The entry takes new comments. `false` once its author closed them, or while the site's comments are closed (Settings › Discussion); the comments island then lists the approved comments and says "Comments are closed" instead of showing its form. See [Closed comments](#closed-comments). |
 | `comment_count` | number | single | How many approved comments the entry has, replies included; pending, spam and trashed ones never count. Read when the page is served, so approving, unapproving, spamming or deleting a comment changes it at once, cached pages included. See [Comment counts](#comment-counts). |
+| `comments_feed` | object or null | single | The entry's own comments feed, to advertise in `<head>`: set while the entry takes comments or has any (as WordPress advertises it), null otherwise and on a draft preview. See [Comment feeds](#comment-feeds). |
+| `comments_feed.rss` | string | single | Its RSS feed (`/hello-world/feed`). |
+| `comments_feed.atom` | string | single | Its Atom feed (`/hello-world/feed/atom`). |
 | `recent_posts` | list | recent | The site's newest published posts, newest first, at most the template's `recent_posts` count. Absent from every other template. See [Recent posts on a page](#recent-posts-on-a-page). |
 | `recent_posts[].title` | string | recent | As `posts[].title`. |
 | `recent_posts[].url` | string | recent | As `posts[].url`. |
@@ -1315,6 +1321,33 @@ a row with none says "Leave a comment" while its comments are open.
 The count is read when a page is served, not baked into the cached page: a moderation decision
 changes it on the post's page and on every listing showing the post at once, and no page is
 rendered again for it, however busy the thread.
+
+## Comment feeds
+
+Every published post and page has its own comments feed, as in WordPress: `<its URL>/feed`
+(RSS 2.0) and `<its URL>/feed/atom` (Atom 1.0), a trailing slash allowed. It lists the
+entry's newest approved comments, replies included, newest first, as many as **Feed items**
+(Settings › Reading); each is titled "By: {commenter}" and links to the entry's comments. A
+draft, pending, scheduled, private or trashed entry's feed is a 404, and so is the posts
+page's, which is a listing rather than a page. Closing an entry's comments keeps its feed, with
+the comments already there.
+
+Like the page, the feed is cached; approving, unapproving, spamming, editing or deleting a
+comment drops only that entry's feed, which the next request builds again. The entry's title
+and address are read when the feed is served, so renaming or moving the entry needs nothing
+rebuilt. A post or page that moved, an imported one at its old WordPress permalink
+(`/2023/11/06/hello-world/feed/`) included, forwards its old feed address (301) to the new
+one, through the same redirect its page uses.
+
+`comments_feed` on `single.html` gives the two URLs, set while the entry takes comments or has
+some, which is when WordPress advertises it. The built-in theme and the example theme put it in
+`<head>`:
+
+```jinja
+{% if comments_feed %}<link rel="alternate" type="application/rss+xml" title="Comments on this page" href="{{ comments_feed.rss }}">{% endif %}
+```
+
+A theme without the line still has the feeds; readers just don't discover them from the page.
 
 ## Closed comments
 
