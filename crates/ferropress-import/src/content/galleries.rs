@@ -74,9 +74,13 @@ impl Converter<'_, '_> {
 
     /// A gallery block from its images (nothing when there are none), wearing the
     /// style of `look`, the gallery block it came from (when it came from one).
+    ///
+    /// It enlarges on click when its block says so (`"linkTo":"lightbox"`, WordPress
+    /// 6.4+), or when every image in it does; its images then leave the setting to it, so
+    /// the gallery's own toggle turns it off for them all.
     pub(crate) fn push_gallery(
         &mut self,
-        images: Vec<Block>,
+        mut images: Vec<Block>,
         columns: Option<u8>,
         look: Option<&GBlock>,
         f: &mut Flow,
@@ -88,10 +92,24 @@ impl Converter<'_, '_> {
             return;
         }
         let columns = columns.map(|c| c.clamp(1, 8));
-        let mut gallery = block_with(BlockKind::Gallery { columns }, images);
+        let enlarge = look.is_some_and(|b| b.attr_str("linkTo") == Some("lightbox"))
+            || images.iter().all(enlarges);
+        if enlarge {
+            for image in &mut images {
+                if let BlockKind::Image { enlarge, .. } = &mut image.kind {
+                    *enlarge = false;
+                }
+            }
+        }
+        let mut gallery = block_with(BlockKind::Gallery { columns, enlarge }, images);
         gallery.style = look.and_then(|b| self.block_style(b, "gallery"));
         f.out.push(gallery);
     }
+}
+
+/// Whether `image`, an image block, enlarges on click.
+fn enlarges(image: &Block) -> bool {
+    matches!(image.kind, BlockKind::Image { enlarge: true, .. })
 }
 
 /// `columns-3` (block editor) or `gallery-columns-3` (classic) → 3.

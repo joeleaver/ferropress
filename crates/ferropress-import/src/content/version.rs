@@ -82,7 +82,10 @@ use super::Converted;
 ///   two top-level blocks, ending a paragraph it is in (`super::more`), where version 15
 ///   removed every one and reported `more_tag`. One that can't be kept (a second, one
 ///   inside another block) is reported as `more_dropped` ([`renamed_codes`]).
-pub const CONVERTER_VERSION: u64 = 16;
+/// - **17**: a picture that enlarges on click (an image block's `"lightbox":{"enabled":true}`,
+///   a gallery's `"linkTo":"lightbox"`) enlarges, where version 16 dropped the setting
+///   without a word (see [`ENLARGE_DROPPED`]).
+pub const CONVERTER_VERSION: u64 = 17;
 
 /// What a converter before version 16 reported for every read-more break, kept or not:
 /// this one reports a break it removes as `more_dropped` ([`renamed_codes`]) and keeps
@@ -155,6 +158,11 @@ pub const TEXT_ALIGN_DROPPED: &str = "text_align_dropped";
 /// keeps a size in, so a re-run converts that entry again.
 pub const FONT_SIZE_LOST: &str = "font_size_lost";
 
+/// What a converter before version 17 lost when it dropped "enlarge on click" from an image
+/// or a gallery. It never reported it; [`earlier_codes`] assumes it for a body this
+/// converter keeps one in, so a re-run converts that entry again.
+pub const ENLARGE_DROPPED: &str = "enlarge_dropped";
+
 /// The codes a converter before version 2 reported a form's pieces under, which this
 /// one reports as `form_found`: the same loss, named differently.
 pub const FORM_CODES_BEFORE_2: [&str; 5] = [
@@ -195,6 +203,8 @@ pub struct Summary {
     pub holds_text_color: bool,
     /// A read-more break.
     pub holds_more: bool,
+    /// An image or gallery that enlarges on click.
+    pub holds_enlarge: bool,
 }
 
 impl Summary {
@@ -239,6 +249,13 @@ impl Summary {
                 text_runs(k).iter().any(|r| r.color.is_some())
             }),
             holds_more: converted.tree.more_at().is_some(),
+            holds_enlarge: holds(&converted.tree.blocks, &|k| {
+                matches!(
+                    k,
+                    BlockKind::Image { enlarge: true, .. }
+                        | BlockKind::Gallery { enlarge: true, .. }
+                )
+            }),
         }
     }
 }
@@ -249,7 +266,7 @@ impl Summary {
 /// [`BUTTON_FLATTENED`], [`TEXT_ALIGN_DROPPED`], [`STYLE_LOST`], [`DIVI_FLATTENED`],
 /// [`LINK_WINDOW_DROPPED`], [`MEDIA_TEXT_FLATTENED`], [`LAYOUT_WIDTH_DROPPED`],
 /// [`FONT_SIZE_LOST`], [`DIVI_PAGE_MISREAD`], [`IMAGE_ID_OVERRIDDEN`],
-/// [`TEXT_COLOR_LOST`]), and [`MORE_TAG`] for a break this converter keeps, which
+/// [`TEXT_COLOR_LOST`], [`ENLARGE_DROPPED`]), and [`MORE_TAG`] for a break this converter keeps, which
 /// converters before 16 reported. `stored` is the tree
 /// that conversion wrote, when it is still as written (the record's stamp matches): it tells
 /// a version-0 record made by 0.9.0 (already holding layouts) from one made by an older
@@ -299,6 +316,9 @@ pub fn earlier_codes(
     }
     if version < 16 && now.holds_more {
         codes.insert(MORE_TAG);
+    }
+    if version < 17 && now.holds_enlarge {
+        codes.insert(ENLARGE_DROPPED);
     }
     codes
 }
