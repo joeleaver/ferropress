@@ -61,6 +61,7 @@ use ferropress_core::value::{
     FieldMap, Object, ObjectId, TypeName, Value, datetime_to_rfc3339, now_millis,
 };
 use ferropress_core::{COMMENT_TYPE, CommentStatus, PAGE_TYPE, POST_TYPE};
+use ferropress_serve::datefmt::format_datetime;
 
 use crate::AppState;
 use crate::comment_fields;
@@ -149,6 +150,9 @@ pub struct CommentDto {
     body: String,
     /// RFC3339 UTC timestamp.
     created_at: String,
+    /// The same moment as the site shows dates (its timezone and date format, live), for the
+    /// island to print as it is. Empty when the comment has no timestamp.
+    date: String,
     /// The comment this one replies to, if any (threading).
     #[serde(skip_serializing_if = "Option::is_none")]
     parent_id: Option<u64>,
@@ -274,6 +278,7 @@ async fn approved_comments(
     //    Only surface `parent_id` when the parent is itself in the returned
     //    approved set, so the public thread graph is closed: a reply whose parent
     //    is pending / spam / trashed renders as top-level rather than dangling.
+    let settings = state.settings.current();
     let dtos: Vec<CommentDto> = ordered
         .into_iter()
         .zip(parent_groups)
@@ -283,6 +288,7 @@ async fn approved_comments(
                 .next()
                 .map(|ObjectId(n)| n)
                 .filter(|pid| approved_set.contains(pid));
+            let created_at = datetime_field(&obj, "created_at");
             CommentDto {
                 id: obj.id.0,
                 author_name: str_field(&obj, "author_name").unwrap_or_default(),
@@ -293,8 +299,9 @@ async fn approved_comments(
                     .or_else(|| str_field(&obj, "plaintext"))
                     .unwrap_or_default(),
                 // Stored as epoch-millis; the public contract is RFC3339 UTC.
-                created_at: datetime_field(&obj, "created_at")
-                    .and_then(datetime_to_rfc3339)
+                created_at: created_at.and_then(datetime_to_rfc3339).unwrap_or_default(),
+                date: created_at
+                    .map(|ms| format_datetime(ms, &settings.date_format, &settings.timezone))
                     .unwrap_or_default(),
                 parent_id,
             }

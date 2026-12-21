@@ -52,7 +52,7 @@ fn rows(all: &[CommentDto]) -> Vec<Row> {
                 c.author_name.clone()
             },
             url: c.author_url.clone().unwrap_or_default(),
-            date: api::fmt_date(&c.created_at),
+            date: c.date.clone(),
             body: c.body.clone(),
         });
     };
@@ -250,5 +250,33 @@ pub fn comments_island(target: Target) -> NodeHandle {
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{CommentDto, rows};
+
+    /// Each row prints the date the server sent, untouched, whatever the timestamp says.
+    #[test]
+    fn rows_show_the_servers_date() {
+        let listed: Vec<CommentDto> = serde_json::from_value(serde_json::json!([
+            {"id": 1, "author_name": "Ada", "body": "Late.", "date": "April 16, 2018",
+             "created_at": "2018-04-17T01:51:00Z"},
+            {"id": 2, "body": "Later.", "date": "17/04/2018", "parent_id": 1,
+             "created_at": "2018-04-17T14:00:00Z"},
+        ]))
+        .expect("the API's JSON");
+        let shown: Vec<(u32, String, String)> = rows(&listed)
+            .into_iter()
+            .map(|row| (row.depth, row.name, row.date))
+            .collect();
+        assert_eq!(
+            shown,
+            [
+                (0, "Ada".to_owned(), "April 16, 2018".to_owned()),
+                (1, "Anonymous".to_owned(), "17/04/2018".to_owned()),
+            ]
+        );
     }
 }

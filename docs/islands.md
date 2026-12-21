@@ -13,6 +13,9 @@ The comments island finds its entry by the page's URL path. At `/` the path name
 it reads the page's id from the `<meta name="fp-comments-page">` core puts in a static front
 page's head; without one, `/` has no thread and the island doesn't mount.
 
+The server writes each comment's date the way the site shows its other dates, in the site's
+timezone and date format (Settings › General); the island prints it as it comes.
+
 ## What an island leaves alone
 
 An island is a guest in a page your theme styled. It injects three `<style>`

@@ -20,8 +20,10 @@ pub struct CommentDto {
     pub author_url: Option<String>,
     #[serde(default)]
     pub body: String,
+    /// When it was written, as the site shows dates: formatted by the server, in the site's
+    /// timezone and date format.
     #[serde(default)]
-    pub created_at: String,
+    pub date: String,
     #[serde(default)]
     pub parent_id: Option<u64>,
 }
@@ -204,16 +206,6 @@ pub async fn fetch_search(query: &str) -> Result<Vec<SearchHit>, String> {
     resp.json::<Vec<SearchHit>>()
         .await
         .map_err(|e| e.to_string())
-}
-
-/// A display date from an RFC3339 timestamp: just the `YYYY-MM-DD` date part
-/// (no date library in the wasm bundle for v1; relative time is a refinement).
-pub fn fmt_date(created_at: &str) -> String {
-    created_at
-        .split('T')
-        .next()
-        .unwrap_or(created_at)
-        .to_owned()
 }
 
 #[cfg(test)]

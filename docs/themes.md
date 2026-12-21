@@ -1360,6 +1360,15 @@ lists and posts by that id. A comment therefore goes to the page the visitor was
 when the front page setting changed while they wrote. At `/` with no static front page there is
 no thread, and an `id="fp-comments"` element there stays empty.
 
+## Comment dates
+
+The comments island shows each comment's date as the page's own dateline is written: in the
+site's timezone and **Date format** (Settings › General). A comment made at 9:51 pm on April 16
+says April 16, whatever the day was in UTC. Changing either setting changes the dates at the
+next page load. The Recent Comments widget shows no dates. The comments feeds give the same
+moment in their formats' own machine-readable form, in UTC (`Tue, 17 Apr 2018 01:51:00 +0000`),
+which a feed reader shows in its reader's timezone.
+
 ## Closed comments
 
 An author can close comments on one post or page, in its editor's Discussion section or
