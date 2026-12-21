@@ -57,7 +57,8 @@ date (an unscheduled draft) is "no date".
 | pingback, trackback | — | skipped, counted in the report |
 | nav menu + items | Menu + MenuItems | order, nesting, target; items pointing at imported posts / pages / terms link to their new paths. Menu *locations* are theme settings, not in the export: reported |
 | attachment (image) | Media | the file comes from `--uploads-dir` or an [uploads archive](#an-uploads-archive), or is downloaded from its URL; alt text kept, caption carried into the image blocks that show it |
-| attachment (not an image) | — | Ferropress media holds images only: reported, links to it stay pointing at the old site |
+| attachment (PDF, text, CSV) | [Site file](site-files.md) | served at its old address, so old links go on working; its bytes come from where an image's do. See [Files](#files) |
+| attachment (any other type) | — | reported; links to it keep pointing at the old site, unless a site file holds its address. See [Files](#files) |
 | `_thumbnail_id` | featured image | |
 | `_wp_old_slug`, the old permalink | Redirect | see *Old URLs* |
 | other post meta | — | only meta with a Ferropress field is read; the rest is listed (key names, once per key) in the report |
@@ -137,8 +138,8 @@ A post's or page's fingerprint also covers what its references resolved to on th
 site: its author, featured image, terms and parent page, each attachment its body
 names, and the path of each entry it links to. A re-run whose source is unchanged
 still writes the entry again when one of those now resolves differently, such as an
-image that failed to download last time, or a linked post that failed and was
-imported now, with the same `edited_locally` rule.
+image that failed to download last time, a linked post that failed and was
+imported now, or a linked [file](#files) this site now serves, with the same `edited_locally` rule.
 
 Block uids are fresh on every conversion, so the fingerprint is of the source,
 not of the converted tree. Each field is fed to the hash length-prefixed, so it is
@@ -297,7 +298,7 @@ a site with a WordPress import, a request for `/` with one of these parameters g
 
 | Link | Goes to |
 |---|---|
-| `/?p=<id>`, `/?page_id=<id>`, `/?attachment_id=<id>` | the post's or page's URL, or the image's own (as its old attachment page does); as in WordPress, any of the three finds any of them |
+| `/?p=<id>`, `/?page_id=<id>`, `/?attachment_id=<id>` | the post's or page's URL, or the image's or [file's](#files) own (as its old attachment page does); as in WordPress, any of the three finds any of them |
 | `/?cat=<id>` | the category's archive |
 | `/?author=<id>` | the author's archive (*Authors* above), while it has one |
 | `/?m=<yyyy>`, `/?m=<yyyymm>`, `/?m=<yyyymmdd>` | the date archive, `/2016`, `/2016/01` or `/2016/01/04` (the release after 0.15.0) |
@@ -409,7 +410,8 @@ media, posts and pages, comments, menus, redirects.
   is kept), `post_tag` → `tag`. A term whose slug its taxonomy already has is adopted.
   Terms of other taxonomies (`post_format`, a plugin's) are not imported, reported
   once per taxonomy as `taxonomy_skipped`; `nav_menu` terms become menus.
-- **Media**: images only (the type is sniffed from the bytes). The file is read from
+- **Media**: images (the type is sniffed from the bytes), and documents, which become
+  site files (see [Files](#files)). The file is read from
   `--uploads-dir` by its uploads path (`2024/03/cat.jpg`; for an attachment with no
   `_wp_attached_file`, as in a WordPress.com export, the path after
   `/wp-content/uploads/` in its URL, else its year and month folders and name) when
@@ -418,9 +420,9 @@ media, posts and pages, comments, menus, redirects.
   from the attachment's URL over HTTP(S) (see *Media downloads*). The alt text is
   `_wp_attachment_image_alt`. The attachment's excerpt, its caption, goes where
   WordPress shows it: into the image and gallery blocks that use the attachment (a
-  Ferropress media item has no caption of its own). An attachment
-  that is not an image is `non_image_attachment`; one that cannot be read or stored
-  is `media_failed`, and links to it keep pointing at the old site
+  Ferropress media item has no caption of its own). An image that cannot be read or
+  stored is `media_failed`, a document `file_failed`, an attachment of a type the import
+  does not add `non_image_attachment`, and links to them keep pointing at the old site
   (`media_unresolved`). Uploads files no attachment in the export claims (an export
   of posts only) are not fetched: they are `media_unresolved` where used.
 - **Posts and pages**: links between them need each one's new path before any is
@@ -585,7 +587,7 @@ the files of a site that keeps none), `uploads/`, `wp-content/uploads/`, or a
 `wp-content/uploads/` further down in a backup of the whole site. Files are matched as
 `--uploads-dir` matches them, by their uploads path (`2024/03/cat.jpg`). A file the archive
 lacks, or whose copy there can't be read, is fetched from its URL; when that fails too it is
-`media_failed`, saying both. A dry run reads no file; it reports each one the archive lacks
+`media_failed` (`file_failed` for a document), saying both. A dry run reads no file; it reports each one the archive lacks
 (`media_not_in_archive`).
 
 **Sending it.** On Tools › Import, *Add uploads archive* appears once an export is chosen.
@@ -620,7 +622,7 @@ crash. What bounds an archive is therefore that disk:
 | A tar.gz unpacked (it is unpacked to a second temporary file, as its files can't be read out of order) | 8 GiB |
 | What one import reads out of an archive | 8 GiB |
 | Files, folders and links in it | 200,000, their list at most 48 MiB. A tar with sparse files (`tar --sparse`) is refused |
-| One image | 25 MiB, as for any upload |
+| One image or document | 25 MiB, as for any upload |
 
 A larger uploads folder goes in several archives, by year say: import once with each (a
 picture not found in one is `media_failed` until the run that has it), or use the command
@@ -629,6 +631,45 @@ line.
 An archive is untrusted input. Sizes are counted as the bytes come out, never taken from
 what it declares. One with a path that leaves its folder (`..`, an absolute path, a drive
 letter) or an encrypted file is refused whole; a link in it is never followed.
+
+### Files
+
+A WordPress media library also holds files that are not images. The import brings the ones
+that are plain documents, **PDF, text (`.txt`) and CSV**, in as [site files](site-files.md)
+at the address they had (`/wp-content/uploads/2024/03/report.pdf`; one a CDN served goes
+where WordPress kept it), and makes links to them local (the release after 0.15.0).
+
+**No other type is added.** A site file runs on this site's own address, with the reach a
+theme's scripts have, so an HTML page, a script, a stylesheet, an SVG or an XML file from an
+export must be looked at first. Each is `non_image_attachment`, naming the address to upload
+it at under **Site → Site files**; import again after that. Video, audio, office documents
+and archives are types a site file can't have. Adding files also takes the `ManageSiteFiles`
+capability, which every Administrator has.
+
+**Nor is one at the site's root or in a hidden folder.** An export says itself where its files were, and a
+file there can speak for the whole site (`/ads.txt`, a
+certificate authority's check under `/.well-known/`). A document there is
+`non_image_attachment` too, for you to upload if it belongs there.
+
+**Links.** Whenever a site file holds the path a link to the old site names, however it came
+to be there, the link becomes that path here, its query and fragment kept (`#page=3`): in
+posts and pages, menus and old attachment pages. So a standalone page (`/tool.html`) uploaded
+by hand before the import, or before a re-run, is linked locally too. A re-run writes an entry
+again when a file it links to has come here since, or gone, with the usual `edited_locally`
+rule.
+
+**What is here is kept.** A file already at the address is taken as the attachment, whatever
+its type or contents, and never fetched or written over, with `--overwrite` too: replace it
+under Site files. One deleted here stays deleted (`deleted_locally`; `--overwrite` brings it
+back).
+
+**When it can't be.** `file_failed` says why: the file can't be read or fetched, what came
+back is a web page rather than the document (as a site that is gone often answers), the
+address is one a site file can't have (a space or accented letter in the name) or something
+else holds it, the site has as many files as it may hold ([limits](site-files.md)), or a text
+or CSV file isn't UTF-8 (one saved by an older Excel, say: save it as UTF-8 and upload it
+under Site files). Links to it keep pointing at the old site. A dry run, which reads no file,
+reports the address and the number of files.
 
 ### Media downloads
 
@@ -645,7 +686,7 @@ check, and so does each redirect hop, since every hop resolves through it; the
 connection is then made to the address checked, so a name cannot answer differently
 in between. No proxy from the environment is used. A download follows at most 5
 redirects, takes at most 2 minutes (15 seconds to connect) and 25 MiB; a refused or
-failed one is `media_failed` with the reason, and the import goes on.
+failed one is `media_failed` (`file_failed` for a document) with the reason, and the import goes on.
 
 The admin screen and the MCP tool always refuse non-public hosts. The command line
 does too unless `--allow-private-hosts` is given, for an old site on the operator's
@@ -706,9 +747,10 @@ object not imported; the rest were imported with what is said changed or left ou
 | `taxonomy_skipped` | Warning | a taxonomy Ferropress does not have (`post_format`, a plugin's) → its terms are not imported, once per taxonomy |
 | `post_type_skipped` | Warning | a custom post type → not imported, once per type with a count (a form plugin's form post type is reported per form, as `form_found`: see [Forms](#forms)) |
 | `attachment_metadata_unreadable` | Warning | an attachment's serialized metadata does not decode → its size variants are unknown (no aliases for them) |
-| `non_image_attachment` | Warning | an attachment that is not an image → not imported |
+| `non_image_attachment` | Warning | an attachment that is not an image, nor a document the import adds as a [site file](#files) (or the importing user may not manage site files) → not imported |
+| `file_failed` | Error | a PDF, text or CSV file that could not be read, fetched or stored, or whose old address no site file can have ([Files](#files)) |
 | `media_failed` | Error | an image that could not be read, fetched or stored |
-| `media_not_in_archive` | Warning | in a dry run, an image the [uploads archive](#an-uploads-archive) lacks → the import will try its URL |
+| `media_not_in_archive` | Warning | in a dry run, an image or document the [uploads archive](#an-uploads-archive) lacks → the import will try its URL |
 | `aliases_refused` | Warning | an image's old upload paths clash with an existing alias → imported without them |
 | `aliases_truncated` | Warning | more than 200 old upload paths → the first 200 kept |
 | `password_removed` | Warning | a password-protected post → Private when published or scheduled; otherwise its password is dropped |
@@ -1221,13 +1263,13 @@ could not be imported).
 | `custom_html_converted` | Note | a Custom HTML block or a Divi Code module → converted to blocks (content holds no raw HTML) |
 | `table_flattened` | Warning | a table → one paragraph per row, cells separated by ` \| `, header cells bold |
 | `embed_from_iframe` | Note | an `<iframe>` → an Embed (YouTube / Vimeo players become the video's page URL; a Kindle Instant Preview card becomes a `kindle` embed, shown as its frame: [Embeds](#embeds)) |
-| `non_image_media` | Warning | `<video>`, `<audio>`, `[audio]`, `[video]` → a link to the file; `[playlist]` → removed |
+| `non_image_media` | Warning | `<video>`, `<audio>`, `[audio]`, `[video]` → a link to the file (a Note when [this site serves it](#files), as nothing is left to do); `[playlist]` → removed |
 | `external_image` | Warning | an image hosted elsewhere → a link to it (Ferropress shows only its own media; `--fetch-external-images` fetches it instead: [Images from other sites](#images-from-other-sites)) |
 | `external_image_fetched` | Note | an image hosted elsewhere, fetched into the media library (or, in a dry run, that would be) → an image shown from there; its source in the report |
 | `tracking_pixel_dropped` | Note | an image hosted elsewhere declared 1×1 or 0×0 by its `width` and `height` (an affiliate or analytics tracking pixel) → removed, with any link around only it; the text around it stays one paragraph; its source in the report |
 | `image_id_mismatch` | Warning | an image whose `[caption]` `id`, image block `id`, media-and-text `mediaId` or old gallery `data-id` names another attachment than the `<img>` itself (its `wp-image-N` class, else the file its `src` is) (or else the uploads file its `src` names) → the image's own picture, as WordPress showed it; both in the message, the image's `src` in the report |
 | `image_id_overridden` | Note | never reported by this converter: what converter 12 and older did with such an image (showed the picture its caption or block named), named so a re-run converts those entries again ([Re-running after an upgrade](#re-running-after-an-upgrade)) |
-| `media_unresolved` | Warning | an upload or attachment that was not imported → a link to where it was |
+| `media_unresolved` | Warning | an upload or attachment that was not imported, nor is served here as a [site file](#files) → a link to where it was |
 | `link_not_rewritten` | Note | a link to an old-site page that was not imported → left pointing at the old site |
 | `link_target_dropped` | Note | links whose `target` is neither `_blank` nor `_self` (a named window or frame), or an image's link that opened a new window (an image's link has no such setting) → the link kept, opening in the same window; reported once per body, with how many links, the values, and each link in the report |
 | `link_rel_dropped` | Note | links with a `rel` value other than `noopener` (`nofollow`, `noreferrer`, `sponsored`…; not WordPress's own `attachment wp-att-…`) → the link kept without it; reported once per body, as above. `noopener` itself is written on every link that opens a new window |

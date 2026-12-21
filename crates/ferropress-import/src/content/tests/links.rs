@@ -154,3 +154,59 @@ fn a_converter_before_9_dropped_what_is_now_a_new_window() {
     assert!(!plain.holds_window_link);
     assert!(!earlier_codes(8, &plain, None).contains(LINK_WINDOW_DROPPED));
 }
+
+/// A site that serves the old `/files/guide.pdf` and `/files/map.svg` itself.
+struct Serves;
+
+impl Resolve for Serves {
+    fn media(&self, _attachment: u64) -> Option<String> {
+        None
+    }
+    fn upload(&self, _file: &str) -> Option<String> {
+        None
+    }
+    fn item_path(&self, _item: u64) -> Option<String> {
+        None
+    }
+    fn file(&self, _target: Option<&LinkTarget>, href: &str) -> Option<String> {
+        let at = href.find("/files/")?;
+        Some(href[at..].to_owned())
+    }
+}
+
+#[test]
+fn a_link_to_a_file_this_site_serves_is_local_however_it_was_made() {
+    let fixture = Fixture::new();
+    let ctx = Context {
+        urls: &fixture.urls,
+        resolve: &Serves,
+        attachments: &fixture.attachments,
+        reusable: &fixture.reusable,
+        item: 1,
+        footnotes: None,
+        styles: &crate::content::NoStyles,
+    };
+    let old = "https://www.example.org/files";
+    let out = convert(
+        &format!(
+            "<p><a href=\"{old}/guide.pdf#page=3\">Guide</a></p>\
+             <object data=\"{old}/guide.pdf\"></object>\
+             <img src=\"{old}/map.svg\" alt=\"Map\">\
+             <p><a href=\"https://www.example.org/else.pdf\">Else</a></p>"
+        ),
+        &ctx,
+    );
+    let all: Vec<_> = out.tree.blocks.iter().flat_map(links).collect();
+    assert_eq!(
+        all,
+        [
+            ("Guide", "/files/guide.pdf#page=3", false),
+            ("guide.pdf", "/files/guide.pdf", false),
+            ("Map", "/files/map.svg", false),
+            ("Else", "https://www.example.org/else.pdf", false),
+        ]
+    );
+    let object = under(&out, "non_image_media");
+    assert_eq!(object[0].level, Level::Note, "nothing is left to do");
+    assert!(object[0].message.contains("this site serves"));
+}

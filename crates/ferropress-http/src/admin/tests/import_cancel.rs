@@ -15,7 +15,9 @@ use serde_json::{Value, json};
 
 /// A site whose import jobs stall on their first image until cancelled, and the
 /// cookie of an Administrator (jane) signed in to it.
-async fn stalled_site(dir: &Path) -> (Arc<dyn RhypeStore>, AppState, AuthedUser, String) {
+pub(super) async fn stalled_site(
+    dir: &Path,
+) -> (Arc<dyn RhypeStore>, AppState, AuthedUser, String) {
     let (store, mut state, who) = site(dir).await;
     state.imports = ImportJobs::with_stalled_media();
     let cookie = admin_cookie(&state, &store).await;
