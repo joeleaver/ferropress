@@ -21,7 +21,7 @@ use std::sync::{Arc, Weak};
 use axum::body::Bytes;
 use serde::Serialize;
 
-use super::super::archive::{MAX_ARCHIVE_BYTES, UploadsArchive, spool_file};
+use super::super::archive::{MAX_ARCHIVE_BYTES, Unusable, UploadsArchive, spool_file};
 use super::*;
 // Tokio's clock, which the timer below sleeps by (and a test can move).
 use tokio::time::Instant;
@@ -53,6 +53,12 @@ pub(super) struct Held {
     owner: u64,
     pub(super) info: ArchiveInfo,
     used: Instant,
+    /// The disk it takes: its announced size, and once read what it really takes (a
+    /// tar.gz's is unpacked).
+    disk: u64,
+    /// Why it was refused once whole. Kept in its place (its file is gone) so that a
+    /// caller who lost that answer and asks again is told.
+    refused: Option<String>,
     /// The file the parts are written to; one part at a time. Taken once it is whole.
     parts: Arc<tokio::sync::Mutex<Option<std::fs::File>>>,
     /// Set when `info.ready`.
@@ -66,6 +72,14 @@ impl Held {
 
     pub(super) fn touch(&mut self) {
         self.used = Instant::now();
+    }
+
+    /// Give its disk back, keeping only `why`; the error that says it.
+    fn refuse(&mut self, why: String) -> AdminError {
+        self.disk = 0;
+        self.archive = None;
+        self.refused = Some(why.clone());
+        AdminError::BadRequest(why)
     }
 }
 
@@ -131,13 +145,7 @@ impl ImportJobs {
         {
             let mut inner = self.lock();
             inner.expire();
-            let held: u64 = inner
-                .archives
-                .values()
-                .filter(|a| a.owner != owner)
-                .map(|a| a.info.size)
-                .sum();
-            if held + size > MAX_HELD_ARCHIVE_BYTES {
+            if inner.disk_of_others(owner) + size > MAX_HELD_ARCHIVE_BYTES {
                 return Err(AdminError::Conflict(
                     "too many uploads archives are waiting to be imported on this site; try again within the hour"
                         .to_owned(),
@@ -150,6 +158,8 @@ impl ImportJobs {
                     owner,
                     info: info.clone(),
                     used: Instant::now(),
+                    disk: size,
+                    refused: None,
                     parts: Arc::new(tokio::sync::Mutex::new(Some(file))),
                     archive: None,
                 },
@@ -231,6 +241,15 @@ impl ImportJobs {
             return Ok(info);
         };
         let whole = end == info.size;
+        // One archive is read at a time: a tar.gz may take a lot of disk doing it.
+        let _reading = match whole {
+            true => Some(self.reading.lock().await),
+            false => None,
+        };
+        if whole {
+            // Replaced or removed while another was read: nobody waits for this one.
+            self.lock().archive_of(owner, id)?;
+        }
         let dir = Arc::clone(&self.spool_dir);
         let written = tokio::task::spawn_blocking(move || {
             // Where the part goes is said each time: one that failed partway is written
@@ -242,9 +261,14 @@ impl ImportJobs {
             if !whole {
                 return Ok((Some(writing), None));
             }
-            UploadsArchive::open(writing, &dir)
-                .map(|a| (None, Some(Arc::new(a))))
-                .map_err(|why| (None, AdminError::BadRequest(why)))
+            // The same file, for another try should the disk have no room to unpack it.
+            let again = writing.try_clone();
+            let archive = UploadsArchive::open(writing, &dir).map_err(|e| match e {
+                Unusable::Refused(why) => (None, AdminError::BadRequest(why)),
+                Unusable::Disk(e) => (Some(again), not_kept(e)),
+            })?;
+            let disk = archive.disk_bytes().map_err(|e| (None, not_kept(e)))?;
+            Ok((None, Some((Arc::new(archive), disk))))
         })
         .await
         // A panic took the file with it: refused like an archive that can't be read.
@@ -253,21 +277,33 @@ impl ImportJobs {
         match written {
             Ok((writing, archive)) => {
                 *file = writing;
+                let others = inner.disk_of_others(owner);
                 let held = inner.archive_of(owner, id)?;
                 held.touch();
                 held.info.received = end;
-                held.info.ready = archive.is_some();
-                held.info.files = archive.as_ref().map(|a| a.files());
-                held.archive = archive;
+                if let Some((archive, disk)) = archive {
+                    if others + disk > MAX_HELD_ARCHIVE_BYTES {
+                        return Err(held.refuse(format!(
+                            "unpacked, the archive takes {} GiB, more than there is room for beside the other uploads archives waiting on this site; send it again later, or as a zip, which is not unpacked",
+                            disk.div_ceil(1 << 30)
+                        )));
+                    }
+                    held.disk = disk;
+                    held.info.ready = true;
+                    held.info.files = Some(archive.files());
+                    held.archive = Some(archive);
+                }
                 Ok(held.info.clone())
             }
             Err((writing, e)) => {
-                match writing {
-                    Some(Ok(writing)) => *file = Some(writing),
-                    // Refused, or its file is lost: nothing more can be done with it.
-                    _ => {
-                        inner.archives.remove(id);
-                    }
+                if let Some(Ok(writing)) = writing {
+                    *file = Some(writing);
+                    return Err(e);
+                }
+                // Refused, or its file is lost: nothing more can be done with it.
+                let why = describe(&e);
+                if let Ok(held) = inner.archive_of(owner, id) {
+                    held.refuse(why);
                 }
                 Err(e)
             }
@@ -278,25 +314,43 @@ impl ImportJobs {
     pub fn drop_archive(&self, importer: &Importer, id: &str) -> Result<(), AdminError> {
         let mut inner = self.lock();
         inner.expire();
-        inner.archive_of(importer.user().id.0, id)?;
+        let owner = importer.user().id.0;
+        if inner.archives.get(id).is_none_or(|a| a.owner != owner) {
+            return Err(gone());
+        }
         inner.archives.remove(id);
         Ok(())
     }
 
-    /// How many archives are held (the tests' look at what is left).
+    /// How many archives take disk (the tests' look at what is left).
     #[cfg(test)]
     pub(crate) fn archives_held(&self) -> usize {
-        self.lock().archives.len()
+        let inner = self.lock();
+        inner.archives.values().filter(|a| a.disk > 0).count()
     }
 }
 
 impl Inner {
-    /// `owner`'s archive `id`.
-    pub(super) fn archive_of(&mut self, owner: u64, id: &str) -> Result<&mut Held, AdminError> {
+    /// The disk the archives of everyone but `owner` take.
+    fn disk_of_others(&self, owner: u64) -> u64 {
         self.archives
+            .values()
+            .filter(|a| a.owner != owner)
+            .map(|a| a.disk)
+            .sum()
+    }
+
+    /// `owner`'s archive `id`; the reason, for one that was refused.
+    pub(super) fn archive_of(&mut self, owner: u64, id: &str) -> Result<&mut Held, AdminError> {
+        let held = self
+            .archives
             .get_mut(id)
             .filter(|a| a.owner == owner)
-            .ok_or_else(gone)
+            .ok_or_else(gone)?;
+        match &held.refused {
+            Some(why) => Err(AdminError::BadRequest(why.clone())),
+            None => Ok(held),
+        }
     }
 
     /// The archive a job is to read, which must have arrived whole.
@@ -398,6 +452,88 @@ mod tests {
         assert!(begin(3, 1).await.is_err(), "no room beside theirs");
         assert!(begin(2, 5).await.is_ok(), "replaces their own");
         assert!(begin(3, 1).await.is_ok());
+        assert_eq!(jobs.archives_held(), 3);
+    }
+
+    /// A disk with no room to unpack on keeps what was sent: the last part again, and it
+    /// is tried again.
+    #[tokio::test]
+    async fn an_archive_the_disk_cannot_unpack_is_kept_for_another_try() {
+        let dir = tempfile::tempdir().unwrap();
+        let spool = dir.path().join("spool");
+        let jobs = ImportJobs::default().with_spool_dir(spool.clone());
+        let mut tar = tar::Builder::new(Vec::new());
+        let mut header = tar::Header::new_gnu();
+        header.set_size(3);
+        header.set_mode(0o644);
+        tar.append_data(&mut header, "2024/a.jpg", &b"abc"[..])
+            .unwrap();
+        let mut gz = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
+        gz.write_all(&tar.into_inner().unwrap()).unwrap();
+        let gz = Bytes::from(gz.finish().unwrap());
+        let who = importer(1);
+        let up = jobs
+            .begin_archive(&who, "u.tgz", gz.len() as u64)
+            .await
+            .unwrap();
+        jobs.add_to_archive(&who, &up.id, 0, gz.slice(..20))
+            .await
+            .unwrap();
+        // No file can be made in the folder: a file stands where it was.
+        std::fs::remove_dir(&spool).unwrap();
+        std::fs::write(&spool, b"").unwrap();
+        let last = || jobs.add_to_archive(&who, &up.id, 20, gz.slice(20..));
+        let e = last().await.unwrap_err();
+        assert!(matches!(e, AdminError::Conflict(_)), "{}", describe(&e));
+        assert_eq!(jobs.archives_held(), 1);
+        std::fs::remove_file(&spool).unwrap();
+        assert!(last().await.unwrap().ready);
+    }
+
+    /// A small tar.gz can take gigabytes once read: that is what counts from then on.
+    #[tokio::test]
+    async fn an_archive_counts_for_the_disk_it_takes_unpacked() {
+        let jobs = ImportJobs::default();
+        let mut tar = tar::Builder::new(Vec::new());
+        let mut header = tar::Header::new_gnu();
+        header.set_size(1 << 20);
+        header.set_mode(0o644);
+        tar.append_data(
+            &mut header,
+            "2024/a.jpg",
+            std::io::Read::take(std::io::repeat(0), 1 << 20),
+        )
+        .unwrap();
+        let mut gz = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
+        gz.write_all(&tar.into_inner().unwrap()).unwrap();
+        let gz = Bytes::from(gz.finish().unwrap());
+        let send = |who: u64| {
+            let (jobs, gz) = (jobs.clone(), gz.clone());
+            async move {
+                let who = importer(who);
+                let up = jobs.begin_archive(&who, "u.tgz", gz.len() as u64).await?;
+                let sent = jobs.add_to_archive(&who, &up.id, 0, gz.clone()).await;
+                // Asked again, as after an answer that was lost.
+                let again = jobs.add_to_archive(&who, &up.id, 0, gz).await;
+                assert_eq!(
+                    sent.as_ref().map_err(describe),
+                    again.as_ref().map_err(describe)
+                );
+                sent
+            }
+        };
+        assert!(send(1).await.unwrap().ready);
+        let disk = jobs.lock().archives.values().next().unwrap().disk;
+        assert!(disk > 1 << 20, "{disk}");
+        // Room for another as it is sent, not as it unpacks.
+        jobs.begin_archive(&importer(2), "u.zip", MAX_ARCHIVE_BYTES)
+            .await
+            .unwrap();
+        jobs.begin_archive(&importer(3), "u.zip", MAX_ARCHIVE_BYTES - 2 * (1 << 20))
+            .await
+            .unwrap();
+        let e = describe(&send(4).await.unwrap_err());
+        assert!(e.contains("more than there is room for"), "{e}");
         assert_eq!(jobs.archives_held(), 3);
     }
 }

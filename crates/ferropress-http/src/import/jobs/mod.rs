@@ -65,6 +65,8 @@ pub struct ImportJobs {
     source: JobSource,
     /// Where uploads archives are kept.
     spool_dir: Arc<PathBuf>,
+    /// Held while an archive that arrived whole is read.
+    reading: Arc<tokio::sync::Mutex<()>>,
 }
 
 impl Default for ImportJobs {
@@ -73,6 +75,7 @@ impl Default for ImportJobs {
             inner: Arc::default(),
             source: JobSource::default(),
             spool_dir: Arc::new(std::env::temp_dir()),
+            reading: Arc::default(),
         }
     }
 }

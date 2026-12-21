@@ -88,6 +88,21 @@ pub struct UploadsArchive {
     members: HashMap<String, Member>,
 }
 
+/// Why an archive cannot be read.
+#[derive(Debug)]
+pub(super) enum Unusable {
+    /// The archive itself: sending it again changes nothing.
+    Refused(String),
+    /// The disk it is unpacked to, which may have room later.
+    Disk(io::Error),
+}
+
+impl From<String> for Unusable {
+    fn from(why: String) -> Self {
+        Unusable::Refused(why)
+    }
+}
+
 /// An unnamed temporary file in `dir` (created if missing). It has no path, so nothing
 /// can be left behind: the system frees it when it is closed, a crash or a kill
 /// included.
@@ -99,11 +114,11 @@ pub(super) fn spool_file(dir: &Path) -> io::Result<File> {
 impl UploadsArchive {
     /// Index the archive in `file`; a tar.gz is unpacked into another [`spool_file`] in
     /// `dir` first. The error says why it was refused.
-    pub(super) fn open(file: File, dir: &Path) -> Result<Self, String> {
+    pub(super) fn open(file: File, dir: &Path) -> Result<Self, Unusable> {
         Self::open_within(file, dir, LIMITS)
     }
 
-    fn open_within(mut file: File, dir: &Path, limits: Limits) -> Result<Self, String> {
+    fn open_within(mut file: File, dir: &Path, limits: Limits) -> Result<Self, Unusable> {
         let mut head = Vec::new();
         let unreadable = |e: io::Error| format!("the archive could not be read: {e}");
         file.seek(SeekFrom::Start(0)).map_err(unreadable)?;
@@ -122,12 +137,13 @@ impl UploadsArchive {
         } else {
             return Err(
                 "the file is not a zip or tar.gz archive; make one of the wp-content/uploads folder"
-                    .to_owned(),
+                    .to_owned()
+                    .into(),
             );
         }
         let members = entries.under_uploads();
         if members.is_empty() {
-            return Err("the archive holds no files".to_owned());
+            return Err("the archive holds no files".to_owned().into());
         }
         Ok(UploadsArchive {
             file: Mutex::new(file),
@@ -138,6 +154,11 @@ impl UploadsArchive {
     /// How many files it holds.
     pub fn files(&self) -> usize {
         self.members.len()
+    }
+
+    /// The bytes it takes on disk: a tar.gz's, unpacked.
+    pub(super) fn disk_bytes(&self) -> io::Result<u64> {
+        Ok(self.lock().metadata()?.len())
     }
 
     /// Whether it lists `file` (`2024/03/cat.jpg`).
@@ -230,13 +251,18 @@ impl Entries {
     /// Count one more entry, whose record takes `bytes` of the archive's list.
     fn count(&mut self, bytes: u64) -> Result<(), String> {
         self.listed += 1;
-        self.index_bytes += bytes;
         if self.listed > self.limits.entries {
             return Err(format!(
                 "the archive lists more than {} files and folders; split it into several, and import once with each",
                 self.limits.entries
             ));
         }
+        self.list(bytes)
+    }
+
+    /// Count `bytes` more of the archive's list.
+    fn list(&mut self, bytes: u64) -> Result<(), String> {
+        self.index_bytes += bytes;
         if self.index_bytes > self.limits.index_bytes {
             return Err(format!(
                 "the archive's list of files takes more than {} MiB; split it into several, and import once with each",

@@ -597,7 +597,8 @@ site):
   admin sends 8). A part sent again because its answer was lost changes nothing; one that
   would leave a gap is a 409 saying where to go on.
 - The part that completes it has its list of files read: it is then `ready`, or refused with
-  the reason and dropped.
+  the reason and dropped (asking again within the hour says the reason again). When the
+  server's disk has no room for it, it is kept, and sending the last part again tries again.
 - `DELETE /admin/api/import/archives/{id}` drops it.
 
 Each user holds one at a time: a new one replaces theirs. It is dropped as soon as an import
@@ -613,10 +614,10 @@ crash. What bounds an archive is therefore that disk:
 | Limit | Value |
 |---|---|
 | One archive | 4 GiB |
-| The archives held for all users together, by the size they were announced with | 8 GiB |
+| The archives held for all users together: the size they were announced with, and a tar.gz's unpacked size once it has arrived | 8 GiB, and one more being unpacked |
 | A tar.gz unpacked (it is unpacked to a second temporary file, as its files can't be read out of order) | 8 GiB |
 | What one import reads out of an archive | 8 GiB |
-| Files, folders and links in it | 200,000, their list at most 48 MiB |
+| Files, folders and links in it | 200,000, their list at most 48 MiB. A tar with sparse files (`tar --sparse`) is refused |
 | One image or document | 25 MiB, as for any upload |
 
 A larger uploads folder goes in several archives, by year say: import once with each (a

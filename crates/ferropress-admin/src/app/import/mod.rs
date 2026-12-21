@@ -261,8 +261,8 @@ impl ImportScreen {
     }
 
     fn send(self, file: web_sys::File) {
+        // The uploads archive stays: a corrected export of the same site needs it again.
         self.start_over();
-        self.archive.remove();
         self.sending.set(Some(file.name()));
         let generation = self.generation.get();
         spawn_local(async move {

@@ -15,7 +15,10 @@ fn open_with(bytes: &[u8], limits: Limits) -> Result<UploadsArchive, String> {
     let dir = tempfile::tempdir().unwrap();
     let mut file = spool_file(dir.path()).unwrap();
     file.write_all(bytes).unwrap();
-    UploadsArchive::open_within(file, dir.path(), limits)
+    UploadsArchive::open_within(file, dir.path(), limits).map_err(|e| match e {
+        Unusable::Refused(why) => why,
+        Unusable::Disk(e) => panic!("the disk: {e}"),
+    })
 }
 
 fn open(bytes: &[u8]) -> Result<UploadsArchive, String> {
@@ -275,6 +278,39 @@ fn a_zip_that_claims_entries_it_does_not_have_is_refused() {
     assert!(open(&zip).unwrap_err().contains("damaged"));
 }
 
+/// macOS writes no ZIP64 record: past 65,535 files its count starts again at 0.
+#[test]
+fn a_zip_with_more_files_than_its_count_can_say_is_read_whole() {
+    let names: Vec<String> = (0..65_538).map(|i| format!("2024/{i}.jpg")).collect();
+    let files: Vec<(&str, &[u8])> = names.iter().map(|n| (n.as_str(), &b"x"[..])).collect();
+    let stored = SimpleFileOptions::default().compression_method(CompressionMethod::Stored);
+    let mut zip = zip_as(&files, stored);
+    // The writer's ZIP64 record goes: its size and offset are what the plain one says.
+    let end = zip.len() - 22;
+    let wide = end - 20 - 56;
+    let (size, offset) = (wide + 40, wide + 48);
+    zip.copy_within(size..size + 4, end + 12);
+    zip.copy_within(offset..offset + 4, end + 16);
+    zip.drain(wide..end);
+    let end = wide;
+    let say = |zip: &mut Vec<u8>, count: u16| {
+        zip[end + 8..end + 10].copy_from_slice(&count.to_le_bytes());
+        zip[end + 10..end + 12].copy_from_slice(&count.to_le_bytes());
+    };
+    say(&mut zip, 2);
+    let archive = open(&zip).unwrap();
+    assert_eq!(archive.files(), 65_538);
+    assert_eq!(
+        read(&archive, "2024/65537.jpg"),
+        Some(Ok(b"x".to_vec())),
+        "its last file"
+    );
+    // Any other count is a list broken off partway.
+    say(&mut zip, 3);
+    let broken = open(&zip).map(|a| a.files());
+    assert!(broken.unwrap_err().contains("damaged"));
+}
+
 #[test]
 fn a_zip64_archive_is_read() {
     // Large-file entries, and a ZIP64 end record in place of the plain one's numbers.
@@ -330,6 +366,41 @@ fn long_tar_names_are_read_in_both_formats() {
         let archive = open(&bytes).unwrap();
         assert_eq!(archive.files(), 1);
         assert_eq!(read(&archive, &long), Some(Ok(b"abc".to_vec())));
+    }
+}
+
+/// The headers that carry a file's long name or its times are not files.
+#[test]
+fn tar_headers_about_a_file_do_not_count_as_files() {
+    let mut pax = Vec::new();
+    for name in ["2024/a.jpg", "2024/b.jpg"] {
+        let mut about = ::tar::Builder::new(Vec::new());
+        about
+            .append_pax_extensions([("mtime", &b"1700000000.5"[..])])
+            .unwrap();
+        pax.extend_from_slice(&about.into_inner().unwrap()[..1024]);
+        tar_entry(&mut pax, name, ::tar::EntryType::Regular, b"abc");
+    }
+    let two = Limits {
+        entries: 2,
+        ..LIMITS
+    };
+    assert_eq!(open_with(&pax, two).unwrap().files(), 2);
+}
+
+#[test]
+fn a_tar_of_sparse_files_is_refused_saying_so() {
+    let mut old = Vec::new();
+    tar_entry(&mut old, "2024/a.jpg", ::tar::EntryType::GNUSparse, b"abc");
+    let mut pax = ::tar::Builder::new(Vec::new());
+    pax.append_pax_extensions([("GNU.sparse.name", &b"2024/a.jpg"[..])])
+        .unwrap();
+    let mut pax = pax.into_inner().unwrap();
+    pax.truncate(1024);
+    tar_entry(&mut pax, "2024/x/a.jpg", ::tar::EntryType::Regular, b"abc");
+    for bytes in [old, pax] {
+        let e = open(&bytes).unwrap_err();
+        assert!(e.contains("--sparse"), "{e}");
     }
 }
 
