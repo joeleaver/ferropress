@@ -103,10 +103,6 @@ pub async fn serve_comments_feed(
 
     let base = resolve_base(settings, request_origin);
     let site_title = settings.title_or_default();
-    let self_path = match format {
-        FeedFormat::Rss => COMMENTS_FEED_RSS_PATH,
-        FeedFormat::Atom => COMMENTS_FEED_ATOM_PATH,
-    };
     let channel = Channel {
         title: format!("Comments on {site_title}"),
         description: format!("The latest comments on {site_title}"),
@@ -115,7 +111,7 @@ pub async fn serve_comments_feed(
         } else {
             base.clone()
         },
-        self_link: abs_url(&base, self_path),
+        self_link: abs_url(&base, format.comments_path()),
         id: feed_identity_at(settings, COMMENTS_FEED_ATOM_PATH),
         author: site_title.to_owned(),
         updated: feed

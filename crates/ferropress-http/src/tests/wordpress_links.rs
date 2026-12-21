@@ -20,7 +20,7 @@ use crate::admin::AuthedUser;
 use crate::admin::tests::import_apply::SAMPLE;
 use crate::import::{self, MediaSource, Options, Outcome};
 
-const MOVED: StatusCode = StatusCode::MOVED_PERMANENTLY;
+pub(super) const MOVED: StatusCode = StatusCode::MOVED_PERMANENTLY;
 
 /// Every file is a tiny PNG.
 struct Png;
@@ -32,7 +32,7 @@ impl MediaSource for Png {
 }
 
 /// A live site with the default taxonomies, an administrator, and their session cookie.
-async fn live(dir: &Path) -> (LiveSite, AuthedUser, String) {
+pub(super) async fn live(dir: &Path) -> (LiveSite, AuthedUser, String) {
     let store: Arc<dyn RhypeStore> =
         Arc::new(EmbeddedStore::open_in_memory().expect("open in-memory store"));
     ferropress_core::seed::provision_defaults(store.as_ref())
@@ -50,24 +50,24 @@ async fn live(dir: &Path) -> (LiveSite, AuthedUser, String) {
     (site, who, cookie)
 }
 
-async fn save_settings(site: &LiveSite, cookie: &str, values: serde_json::Value) {
+pub(super) async fn save_settings(site: &LiveSite, cookie: &str, values: serde_json::Value) {
     let body = serde_json::json!({ "values": values });
     let (code, body) = site.admin("PUT", "/admin/api/settings", cookie, body).await;
     assert_eq!(code, StatusCode::OK, "settings: {body}");
 }
 
-async fn apply(site: &LiveSite, who: &AuthedUser, export: &Export) -> Outcome {
+pub(super) async fn apply(site: &LiveSite, who: &AuthedUser, export: &Export) -> Outcome {
     let importer = import::Importer::authorize(who).expect("an Administrator");
     import::apply(&site.state, &importer, export, &Options::default(), &Png)
         .await
         .expect("the import runs")
 }
 
-fn sample() -> Export {
+pub(super) fn sample() -> Export {
     wxr::parse(SAMPLE).expect("the sample parses")
 }
 
-async fn id_of(site: &LiveSite, ty: &str, field: &str, value: &str) -> u64 {
+pub(super) async fn id_of(site: &LiveSite, ty: &str, field: &str, value: &str) -> u64 {
     let rows = site.store.scan(&TypeName::from(ty)).await.expect("scan");
     rows.iter()
         .find(|o| o.get(field) == Some(&Value::String(value.to_owned())))
@@ -76,7 +76,7 @@ async fn id_of(site: &LiveSite, ty: &str, field: &str, value: &str) -> u64 {
         .0
 }
 
-async fn set(site: &LiveSite, ty: &str, id: u64, field: &str, value: Value) {
+pub(super) async fn set(site: &LiveSite, ty: &str, id: u64, field: &str, value: Value) {
     let patch = HashMap::from([(field.to_owned(), value)]);
     site.store
         .update(&TypeName::from(ty), ObjectId(id), patch)
@@ -85,7 +85,7 @@ async fn set(site: &LiveSite, ty: &str, id: u64, field: &str, value: Value) {
 }
 
 /// What the import made of `kind` `wp_id`: its `(type, id)`.
-async fn made(site: &LiveSite, source: &str, kind: &str, wp_id: &str) -> (String, u64) {
+pub(super) async fn made(site: &LiveSite, source: &str, kind: &str, wp_id: &str) -> (String, u64) {
     let records = ferropress_core::import_records::load_source(site.store.as_ref(), source)
         .await
         .expect("records");
@@ -94,7 +94,7 @@ async fn made(site: &LiveSite, source: &str, kind: &str, wp_id: &str) -> (String
     (r.target_type.clone(), r.target_id)
 }
 
-async fn text(site: &LiveSite, ty: &str, id: u64, field: &str) -> String {
+pub(super) async fn text(site: &LiveSite, ty: &str, id: u64, field: &str) -> String {
     let obj = site
         .store
         .get(&TypeName::from(ty), ObjectId(id))
