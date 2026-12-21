@@ -10,7 +10,7 @@ use ferropress_core::SETTING_TYPE;
 use ferropress_core::comments_open::SITE_COMMENTS_OPEN_KEY;
 
 /// Store the site's setting as the settings API does: the row's `value` is JSON text.
-async fn set_site_open(store: &Arc<dyn RhypeStore>, open: bool) {
+pub(super) async fn set_site_open(store: &Arc<dyn RhypeStore>, open: bool) {
     let ty = TypeName::from(SETTING_TYPE);
     let value = Value::String(open.to_string());
     let existing = store

@@ -40,7 +40,12 @@ pub fn start() {
     let theme = styles::island_theme();
     rinch_web::mount_selector("#fp-search", theme.clone(), search::search_island);
     mount_search_widgets(&theme);
-    rinch_web::mount_selector("#fp-comments", theme, comments::comments_island);
+    // A page with no entry of its own (`/` with no static front page) has no thread.
+    if let Some(target) = api::current_target() {
+        rinch_web::mount_selector("#fp-comments", theme, move |scope| {
+            comments::comments_island(scope, target)
+        });
+    }
 }
 
 /// Mount the search island into every Search widget on the page (a sidebar can hold more

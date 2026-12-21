@@ -15,7 +15,7 @@
 use rinch::prelude::*;
 use wasm_bindgen_futures::spawn_local;
 
-use crate::api::{self, CommentDto, NewComment, PostError};
+use crate::api::{self, CommentDto, NewComment, PostError, Target};
 
 /// Load state of the comment thread.
 #[derive(Clone, Copy, PartialEq)]
@@ -96,16 +96,16 @@ fn CommentRow(depth: u32, name: String, url: String, date: String, body: String)
     }
 }
 
+/// The thread of `target`, the entry the page shows.
 #[component]
-pub fn comments_island() -> NodeHandle {
-    // Slug lives in a Signal so it is `Copy` and can be read freely from the
+pub fn comments_island(target: Target) -> NodeHandle {
+    // The target lives in a Signal so it is `Copy` and can be read freely from the
     // nested reactive closures (form `onclick`, fetch) without moving an owned
     // String through an `Fn` boundary.
-    let slug = Signal::new(api::current_slug());
-    let has_slug = !slug.get().is_empty();
+    let target = Signal::new(target);
 
     let comments = Signal::new(Vec::<CommentDto>::new());
-    let load = Signal::new(if has_slug { Load::Loading } else { Load::Ready });
+    let load = Signal::new(Load::Loading);
     // Whether the entry takes new comments: open until the list says otherwise (and kept
     // open when the list fails, so a visitor can still try to post, as before).
     let open = Signal::new(true);
@@ -118,19 +118,17 @@ pub fn comments_island() -> NodeHandle {
     let submitted = Signal::new(false);
     let form_error = Signal::new(String::new());
 
-    // Initial load (skipped at the site root, where there is no post slug).
-    if has_slug {
-        spawn_local(async move {
-            match api::fetch_comments(&slug.get()).await {
-                Ok(thread) => {
-                    comments.set(thread.comments);
-                    open.set(thread.open);
-                    load.set(Load::Ready);
-                }
-                Err(_) => load.set(Load::Error),
+    // Initial load.
+    spawn_local(async move {
+        match api::fetch_comments(&target.get()).await {
+            Ok(thread) => {
+                comments.set(thread.comments);
+                open.set(thread.open);
+                load.set(Load::Ready);
             }
-        });
-    }
+            Err(_) => load.set(Load::Error),
+        }
+    });
 
     rsx! {
         section { class: "fp-island",
@@ -228,10 +226,10 @@ pub fn comments_island() -> NodeHandle {
                             let mail = email.get().trim().to_owned();
                             form_error.set(String::new());
                             submitting.set(true);
-                            let post_slug = slug.get();
+                            let entry = target.get();
                             spawn_local(async move {
                                 let payload = NewComment {
-                                    slug: &post_slug,
+                                    target: &entry,
                                     author_name: &author,
                                     author_email: if mail.is_empty() { None } else { Some(mail.as_str()) },
                                     body: &text,

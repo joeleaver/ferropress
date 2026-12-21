@@ -1349,6 +1349,17 @@ some, which is when WordPress advertises it. The built-in theme and the example 
 
 A theme without the line still has the feeds; readers just don't discover them from the page.
 
+## Comments on the front page
+
+A page shown as the static front page has its one comment thread both at `/` and at its own
+address: approved comments are listed, a visitor can post, and closed comments are closed. A
+theme needs nothing for that beyond `id="fp-comments"` in the page's template. Core adds the
+shown page's id to the head of the page it serves at `/`
+(`<meta name="fp-comments-page" content="42">`), just before the head closes, and the island
+lists and posts by that id. A comment therefore goes to the page the visitor was reading, even
+when the front page setting changed while they wrote. At `/` with no static front page there is
+no thread, and an `id="fp-comments"` element there stays empty.
+
 ## Closed comments
 
 An author can close comments on one post or page, in its editor's Discussion section or
@@ -1429,7 +1440,7 @@ markup. The contract checker verifies them.
 | `data-fp-pager` | `home.html`: the element around the older/newer links | Endless scroll hides it once it works, and shows it again if a fetch fails. |
 | `data-fp-next` | `home.html`: the link to `pager.older` | The page endless scroll fetches next. Only when `pager.older` is set. |
 | `id="fp-search"` | anywhere, only `{% if features.search %}` | The search island mounts here: results as the visitor types, from `/api/search`. Optional; a plain [search form](#search) needs no island. |
-| `id="fp-comments"` | `single.html`, not when `preview_status` is set | The live comments island mounts here. Keep it when `comments_open` is false: the island still lists the approved comments. |
+| `id="fp-comments"` | `single.html`, not when `preview_status` is set | The live comments island mounts here, at `/` too when a static page is the [front page](#comments-on-the-front-page). Keep it when `comments_open` is false: the island still lists the approved comments. |
 
 Write each `data-fp-*` hook as a bare attribute right before the tag's closing `>`
 (`<ol class="rows" data-fp-rows>`), as the example does; the checker looks for it that way.

@@ -39,26 +39,72 @@ pub struct SearchHit {
     pub excerpt: String,
 }
 
-/// The `POST /api/comments` body. Omitting `author_email` when blank lets the
+/// The entry a page's comments belong to, as the comments API takes it: the `slug` or the
+/// `page` parameter.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub enum Target {
+    /// The entry at this path: the page's URL path, as the browser encodes it
+    /// (`caf%C3%A9`), slashes trimmed: a flat post slug like `hello`, or a nested page path
+    /// like `about/team`. The API decodes it exactly as it decoded the page request, so it
+    /// names the page that was served.
+    #[serde(rename = "slug")]
+    Path(String),
+    /// The page with this id: the static front page, whose path (`/`) names nothing.
+    #[serde(rename = "page")]
+    Page(u64),
+}
+
+impl Target {
+    /// The target of a page at `path` (its URL's) whose head names `front_page` (the content
+    /// of its [`COMMENTS_PAGE_META`]). `None` at the root of a site with no static front
+    /// page: a listing has no thread.
+    fn of(front_page: Option<&str>, path: &str) -> Option<Self> {
+        if let Some(id) = front_page.and_then(|id| id.trim().parse().ok()) {
+            return Some(Target::Page(id));
+        }
+        let path = path.trim_matches('/');
+        (!path.is_empty()).then(|| Target::Path(path.to_owned()))
+    }
+
+    /// The query parameter that names it.
+    fn query(&self) -> (&'static str, String) {
+        match self {
+            Target::Path(path) => ("slug", path.clone()),
+            Target::Page(id) => ("page", id.to_string()),
+        }
+    }
+}
+
+/// The `<meta>` in a static front page's head that holds the id of the page shown; mirrors
+/// `ferropress_serve::comment_target::COMMENTS_PAGE_META`.
+const COMMENTS_PAGE_META: &str = "fp-comments-page";
+
+/// The `POST /api/comments` body: the target's own field (`slug` or `page`) beside the rest.
+/// Omitting `author_email` when blank lets the
 /// server treat it as absent (it stores email only when present).
 #[derive(Serialize)]
 pub struct NewComment<'a> {
-    pub slug: &'a str,
+    #[serde(flatten)]
+    pub target: &'a Target,
     pub author_name: &'a str,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub author_email: Option<&'a str>,
     pub body: &'a str,
 }
 
-/// The path of the current page, as its URL carries it (percent-encoded by the browser:
-/// `caf%C3%A9`), slashes trimmed: a flat post slug like `hello`, or a nested page path like
-/// `about/team`. The comments API decodes it exactly as it decoded the page request, so it
-/// names the page that was served. Empty when at the site root.
-pub fn current_slug() -> String {
-    web_sys::window()
-        .and_then(|w| w.location().pathname().ok())
-        .map(|p| p.trim_matches('/').to_owned())
-        .unwrap_or_default()
+/// The entry whose comments the current page shows, if it has any.
+pub fn current_target() -> Option<Target> {
+    let window = web_sys::window()?;
+    let front_page = window
+        .document()
+        .and_then(|d| {
+            d.query_selector(&format!("meta[name=\"{COMMENTS_PAGE_META}\"]"))
+                .ok()
+        })
+        .flatten()
+        .and_then(|meta| meta.get_attribute("content"));
+    let path = window.location().pathname().unwrap_or_default();
+    Target::of(front_page.as_deref(), &path)
 }
 
 /// The response header of `GET /api/comments` that says whether the entry takes new
@@ -88,11 +134,12 @@ pub enum PostError {
     Failed(String),
 }
 
-/// `GET /api/comments?slug=…` → the approved comments for `slug`, and whether it takes new
-/// ones.
-pub async fn fetch_comments(slug: &str) -> Result<Thread, String> {
+/// `GET /api/comments?slug=…` (or `?page=…`) → the approved comments of `target`, and whether
+/// it takes new ones.
+pub async fn fetch_comments(target: &Target) -> Result<Thread, String> {
+    let (param, value) = target.query();
     let resp = gloo_net::http::Request::get("/api/comments")
-        .query([("slug", slug)])
+        .query([(param, value.as_str())])
         .send()
         .await
         .map_err(|e| e.to_string())?;
@@ -171,7 +218,53 @@ pub fn fmt_date(created_at: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{COMMENTS_CLOSED_MESSAGE, PostError, open_from_header, refusal};
+    use super::{
+        COMMENTS_CLOSED_MESSAGE, NewComment, PostError, Target, open_from_header, refusal,
+    };
+
+    #[test]
+    fn a_page_names_its_thread_by_path_and_the_static_front_page_by_id() {
+        let path = |p: &str| Some(Target::Path(p.to_owned()));
+        assert_eq!(Target::of(None, "/hello/"), path("hello"));
+        assert_eq!(
+            Target::of(None, "/about/caf%C3%A9"),
+            path("about/caf%C3%A9")
+        );
+        assert_eq!(Target::of(Some("42"), "/"), Some(Target::Page(42)));
+        assert_eq!(Target::of(None, "/"), None, "a listing at / has no thread");
+        assert_eq!(Target::of(Some("nonsense"), "/"), None);
+    }
+
+    /// What the API reads: `slug` or `page` as a field of its own, in the query and the body.
+    #[test]
+    fn a_target_is_sent_as_its_own_parameter() {
+        for (target, query, field) in [
+            (
+                Target::Path("about/team".to_owned()),
+                ("slug", "about/team"),
+                serde_json::json!({ "slug": "about/team" }),
+            ),
+            (
+                Target::Page(42),
+                ("page", "42"),
+                serde_json::json!({ "page": 42 }),
+            ),
+        ] {
+            let (param, value) = target.query();
+            assert_eq!((param, value.as_str()), query);
+            let mut expected = field;
+            expected["author_name"] = "Ada".into();
+            expected["body"] = "Hello.".into();
+            let sent = serde_json::to_value(NewComment {
+                target: &target,
+                author_name: "Ada",
+                author_email: None,
+                body: "Hello.",
+            })
+            .expect("serializes");
+            assert_eq!(sent, expected);
+        }
+    }
 
     #[test]
     fn only_a_false_header_closes_the_thread() {

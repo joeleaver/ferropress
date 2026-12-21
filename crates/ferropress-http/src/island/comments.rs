@@ -12,6 +12,12 @@
 //! listed for) content that is actually publicly served; drafts and unknown keys are a
 //! clean 404.
 //!
+//! At `/` the path names nothing, so the island sends the `page` param instead: the id of the
+//! static front page the visitor is reading, which that page carries
+//! ([`ferropress_serve::comment_target`]). The comment goes to that page while it is published,
+//! whatever the front page setting says by then. An empty `slug` alone stays a 400: the server
+//! never guesses which page a visitor at `/` had in front of them.
+//!
 //! ## Moderation
 //!
 //! A newly POSTed comment is created with [`CommentStatus::Pending`] — it is NOT
@@ -52,7 +58,7 @@ use ferropress_core::error::CoreError;
 use ferropress_core::hook::{HookEvent, HookKind};
 use ferropress_core::query::Edge;
 use ferropress_core::value::{
-    FieldMap, ObjectId, TypeName, Value, datetime_to_rfc3339, now_millis,
+    FieldMap, Object, ObjectId, TypeName, Value, datetime_to_rfc3339, now_millis,
 };
 use ferropress_core::{COMMENT_TYPE, CommentStatus, PAGE_TYPE, POST_TYPE};
 
@@ -102,12 +108,34 @@ fn page_key(slug: &str) -> Option<String> {
         .map(|decoded| ferropress_serve::slug_from_path(&decoded).to_owned())
 }
 
-/// `GET /api/comments?slug=…` query. `slug` is modeled as `Option` so a
+/// The published entry a request names: by `page`, the id of the static front page it was shown
+/// at `/` (which wins when both are sent), else by `slug`, its path ([`page_key`]). `NotFound`
+/// when no published entry is there.
+async fn resolve_target(
+    state: &AppState,
+    slug: &str,
+    page: Option<u64>,
+) -> Result<(&'static str, Object), ApiError> {
+    let found = match page {
+        Some(id) => ferropress_serve::published_page_by_id(&state.store, id)
+            .await?
+            .map(|page| (PAGE_TYPE, page)),
+        None => {
+            let key = page_key(slug).ok_or(ApiError::NotFound)?;
+            ferropress_serve::resolve_published_entity(&state.store, &key).await?
+        }
+    };
+    found.ok_or(ApiError::NotFound)
+}
+
+/// `GET /api/comments?slug=…` (or `?page=…`) query. `slug` is modeled as `Option` so a
 /// *missing* param is not an extractor rejection: the handler treats absent and
 /// blank identically and returns one uniform 400 JSON error.
 #[derive(Deserialize)]
 pub struct ListQuery {
     slug: Option<String>,
+    /// The static front page's id, sent from `/` in place of `slug` ([`resolve_target`]).
+    page: Option<u64>,
 }
 
 /// One comment as the public island sees it. `author_email` / `author_ip` /
@@ -132,6 +160,8 @@ pub struct CommentDto {
 #[derive(Deserialize)]
 pub struct CreateBody {
     slug: Option<String>,
+    /// The static front page's id, sent from `/` in place of `slug` ([`resolve_target`]).
+    page: Option<u64>,
     author_name: Option<String>,
     author_email: Option<String>,
     author_url: Option<String>,
@@ -150,8 +180,8 @@ pub struct CreateResponse {
     message: &'static str,
 }
 
-/// `GET /api/comments?slug=…` — list the APPROVED comments on the published
-/// entity behind `slug`, oldest first, each with its `parent_id` for threading, with the
+/// `GET /api/comments?slug=…` (or `?page=…`) — list the APPROVED comments on the published
+/// entity it names, oldest first, each with its `parent_id` for threading, with the
 /// [`COMMENTS_OPEN_HEADER`] saying whether it takes new ones.
 pub async fn list(
     State(state): State<AppState>,
@@ -168,15 +198,12 @@ async fn approved_comments(
     query: ListQuery,
 ) -> Result<(bool, Vec<CommentDto>), ApiError> {
     let slug = query.slug.as_deref().unwrap_or("").trim();
-    if slug.is_empty() {
+    if slug.is_empty() && query.page.is_none() {
         return Err(ApiError::BadRequest("missing or empty `slug`".to_owned()));
     }
 
     // Only PUBLISHED content has a public comment thread.
-    let key = page_key(slug).ok_or(ApiError::NotFound)?;
-    let (entity_type, entity) = ferropress_serve::resolve_published_entity(&state.store, &key)
-        .await?
-        .ok_or(ApiError::NotFound)?;
+    let (entity_type, entity) = resolve_target(state, slug, query.page).await?;
     let open = takes_comments(site_comments_open(state.store.as_ref()).await?, &entity);
 
     // 1. Gather this entity's comment ids via the inverse-edge traversal.
@@ -309,8 +336,8 @@ struct CommentCreateHookResult {
     status: Option<CommentStatus>,
 }
 
-/// `POST /api/comments` — accept a new comment on the published entity behind
-/// `slug`. Created [`CommentStatus::Pending`] by default (held for moderation) so
+/// `POST /api/comments` — accept a new comment on the published entity `slug` or `page`
+/// names. Created [`CommentStatus::Pending`] by default (held for moderation) so
 /// it does not appear in [`list`] until approved; the `comment.create` filter hook
 /// may reclassify it first (e.g. a spam plugin sets [`CommentStatus::Spam`]).
 pub async fn create(
@@ -320,7 +347,7 @@ pub async fn create(
 ) -> Result<(StatusCode, Json<CreateResponse>), ApiError> {
     // --- validate inputs (messages are author-written and client-safe) ---
     let slug = body.slug.as_deref().unwrap_or("").trim();
-    if slug.is_empty() {
+    if slug.is_empty() && body.page.is_none() {
         return Err(ApiError::BadRequest("`slug` is required".to_owned()));
     }
 
@@ -337,11 +364,14 @@ pub async fn create(
         .map(str::to_owned);
 
     // --- resolve the target (published Post / Page) ---
-    let key = page_key(slug).ok_or(ApiError::NotFound)?;
-    let slug = key.as_str();
-    let (entity_type, entity) = ferropress_serve::resolve_published_entity(&state.store, slug)
-        .await?
-        .ok_or(ApiError::NotFound)?;
+    let (entity_type, entity) = resolve_target(&state, slug, body.page).await?;
+    // The entry's own path, which is what the moderation hook gets however it was named.
+    let path_field = if entity_type == PAGE_TYPE {
+        "path"
+    } else {
+        "slug"
+    };
+    let entry_path = str_field(&entity, path_field).unwrap_or_default();
 
     // A closed entry, or any entry on a site closed to comments, takes no new comment, a reply
     // included, whatever page the visitor has.
@@ -393,7 +423,7 @@ pub async fn create(
     let mut status = CommentStatus::Pending;
     if state.hooks.has_hooks(COMMENT_CREATE_HOOK) {
         let payload = serde_json::to_value(CommentCreateHook {
-            slug,
+            slug: &entry_path,
             author_name,
             author_email: author_email.as_deref(),
             author_url: author_url.as_deref(),

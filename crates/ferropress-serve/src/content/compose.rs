@@ -2,6 +2,8 @@
 
 use super::*;
 
+use crate::comment_target::with_comments_page;
+
 /// Render a specific (possibly **unpublished**) object through the real public theme,
 /// **uncached**, for the authenticated new-tab draft preview.
 ///
@@ -337,7 +339,8 @@ pub(super) async fn front_page(
 /// the root or the posts page. The static case (only ever at the root) is framed exactly like
 /// its own permalink (only the `is_home` nav flag differs); a galley page is
 /// [`compose_galley`] — so a settings edit or an author rename is reflected with no
-/// regeneration, exactly as on the single-page path.
+/// regeneration, exactly as on the single-page path. A static front's head also names the page
+/// shown, for its comments ([`crate::comment_target`]).
 pub(super) async fn compose_front(
     theme: &ThemeEngine,
     chrome: &Chrome<'_>,
@@ -349,7 +352,8 @@ pub(super) async fn compose_front(
         // A static front never paginates (page is always 1), so its own path (the site root)
         // is always current.
         CachedFront::Static(page) => {
-            compose_single(theme, chrome, page, true, None, Some("/"), recent).await
+            let html = compose_single(theme, chrome, page, true, None, Some("/"), recent).await?;
+            Ok(with_comments_page(html, page.id))
         }
         CachedFront::Galley { rows, total, page } => {
             compose_galley(theme, chrome, rows, *total, *page, at).await

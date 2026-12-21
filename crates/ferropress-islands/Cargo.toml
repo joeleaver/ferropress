@@ -55,6 +55,9 @@ web-sys = { version = "0.3", features = [
 gloo-net = { version = "0.6", default-features = false, features = ["http", "json"] }
 serde = { version = "1", features = ["derive"] }
 
+[dev-dependencies]
+serde_json = "1"
+
 # Smaller, faster wasm in dev (mirrors the rinch islands-web example).
 [profile.dev]
 opt-level = 1

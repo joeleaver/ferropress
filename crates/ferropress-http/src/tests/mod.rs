@@ -309,6 +309,7 @@ mod entry_comment_feeds;
 mod error_pages;
 mod feeds;
 mod forms;
+mod front_page_comments;
 mod health_probes;
 pub(crate) mod live_site;
 mod media_aliases;
