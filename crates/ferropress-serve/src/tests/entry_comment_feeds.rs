@@ -306,8 +306,19 @@ async fn an_unremembered_comment_delete_evicts_every_entry_feed() {
     assert!(!blobs.exists(&ka).await.unwrap() && !blobs.exists(&kb).await.unwrap());
 }
 
+/// A comment created and deleted while the loop lags: whichever of its two changes the loop
+/// reaches, the ledger cannot name its entry, and no feed may go on listing it.
 #[tokio::test]
-async fn a_comment_created_and_deleted_while_the_loop_lags_leaves_no_feed_listing_it() {
+async fn a_lagging_comments_create_evicts_a_feed_built_from_the_store() {
+    lagging_comment_leaves_no_feed_listing_it(ChangeKind::Create).await;
+}
+
+#[tokio::test]
+async fn a_lagging_comments_unknown_delete_evicts_a_feed_built_from_the_store() {
+    lagging_comment_leaves_no_feed_listing_it(ChangeKind::Delete).await;
+}
+
+async fn lagging_comment_leaves_no_feed_listing_it(kind: ChangeKind) {
     let tmp = tempfile::tempdir().unwrap();
     let (store, blobs, _) = boot(tmp.path());
     let a = seed_feed_post(&store, "a", "A", "u-a", 1_000).await;
@@ -322,13 +333,11 @@ async fn a_comment_created_and_deleted_while_the_loop_lags_leaves_no_feed_listin
         .await
         .unwrap();
 
-    let engine = engine(&store, &blobs).with_comment_counts(counts);
-    for (kind, version) in [(ChangeKind::Create, 2), (ChangeKind::Delete, 3)] {
-        engine
-            .apply_change(&comment_change(kind, comment, version))
-            .await
-            .unwrap();
-    }
+    engine(&store, &blobs)
+        .with_comment_counts(counts)
+        .apply_change(&comment_change(kind, comment, 2))
+        .await
+        .unwrap();
     assert!(
         !blobs.exists(&ka).await.unwrap(),
         "the feed listing the deleted comment is gone"
