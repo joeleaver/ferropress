@@ -15,7 +15,10 @@ fn open_with(bytes: &[u8], limits: Limits) -> Result<UploadsArchive, String> {
     let dir = tempfile::tempdir().unwrap();
     let mut file = spool_file(dir.path()).unwrap();
     file.write_all(bytes).unwrap();
-    UploadsArchive::open_within(file, dir.path(), limits)
+    UploadsArchive::open_within(file, dir.path(), limits).map_err(|e| match e {
+        Unusable::Refused(why) => why,
+        Unusable::Disk(e) => panic!("the disk: {e}"),
+    })
 }
 
 fn open(bytes: &[u8]) -> Result<UploadsArchive, String> {
@@ -275,6 +278,26 @@ fn a_zip_that_claims_entries_it_does_not_have_is_refused() {
     assert!(open(&zip).unwrap_err().contains("damaged"));
 }
 
+/// macOS writes no ZIP64 record: past 65,535 files its count starts again at 0.
+#[test]
+fn a_zip_with_more_files_than_its_count_can_say_is_read_whole() {
+    let mut zip = zip_of(&[("2024/a.jpg", b"a"), ("2024/b.jpg", b"b")]);
+    let end = zip.len() - 22;
+    for count in [0u16, 1] {
+        zip[end + 8..end + 10].copy_from_slice(&count.to_le_bytes());
+        zip[end + 10..end + 12].copy_from_slice(&count.to_le_bytes());
+        let archive = open(&zip).unwrap();
+        assert_eq!(archive.files(), 2, "said to hold {count}");
+        assert_eq!(read(&archive, "2024/b.jpg"), Some(Ok(b"b".to_vec())));
+    }
+    // The limit holds whatever the count says.
+    let one = Limits {
+        entries: 1,
+        ..LIMITS
+    };
+    assert!(open_with(&zip, one).unwrap_err().contains("more than 1 "));
+}
+
 #[test]
 fn a_zip64_archive_is_read() {
     // Large-file entries, and a ZIP64 end record in place of the plain one's numbers.
@@ -330,6 +353,41 @@ fn long_tar_names_are_read_in_both_formats() {
         let archive = open(&bytes).unwrap();
         assert_eq!(archive.files(), 1);
         assert_eq!(read(&archive, &long), Some(Ok(b"abc".to_vec())));
+    }
+}
+
+/// The headers that carry a file's long name or its times are not files.
+#[test]
+fn tar_headers_about_a_file_do_not_count_as_files() {
+    let mut pax = Vec::new();
+    for name in ["2024/a.jpg", "2024/b.jpg"] {
+        let mut about = ::tar::Builder::new(Vec::new());
+        about
+            .append_pax_extensions([("mtime", &b"1700000000.5"[..])])
+            .unwrap();
+        pax.extend_from_slice(&about.into_inner().unwrap()[..1024]);
+        tar_entry(&mut pax, name, ::tar::EntryType::Regular, b"abc");
+    }
+    let two = Limits {
+        entries: 2,
+        ..LIMITS
+    };
+    assert_eq!(open_with(&pax, two).unwrap().files(), 2);
+}
+
+#[test]
+fn a_tar_of_sparse_files_is_refused_saying_so() {
+    let mut old = Vec::new();
+    tar_entry(&mut old, "2024/a.jpg", ::tar::EntryType::GNUSparse, b"abc");
+    let mut pax = ::tar::Builder::new(Vec::new());
+    pax.append_pax_extensions([("GNU.sparse.name", &b"2024/a.jpg"[..])])
+        .unwrap();
+    let mut pax = pax.into_inner().unwrap();
+    pax.truncate(1024);
+    tar_entry(&mut pax, "2024/x/a.jpg", ::tar::EntryType::Regular, b"abc");
+    for bytes in [old, pax] {
+        let e = open(&bytes).unwrap_err();
+        assert!(e.contains("--sparse"), "{e}");
     }
 }
 

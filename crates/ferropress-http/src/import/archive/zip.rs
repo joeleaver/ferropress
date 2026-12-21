@@ -74,7 +74,7 @@ fn damaged(why: impl std::fmt::Display) -> String {
     format!("the zip archive is damaged or incomplete: {why}")
 }
 
-/// Where the central directory is, and how many entries it lists.
+/// Where the central directory is, and how many entries it is said to list (at least).
 struct Directory {
     offset: u64,
     entries: u64,
@@ -88,11 +88,17 @@ pub(super) fn index(file: &mut File, entries: &mut Entries) -> Result<(), String
     let mut reader = BufReader::new(file);
     let mut header = [0u8; DIRECTORY_HEADER_BYTES];
     let mut variable = Vec::new();
-    for _ in 0..directory.entries {
-        reader.read_exact(&mut header).map_err(damaged)?;
+    let mut listed = 0u64;
+    // As far as the list goes, not as far as the end record says: a tool without ZIP64
+    // writes the count of more than 65,535 files with its upper bits cut off.
+    loop {
+        // There is always more to read here: the end record at least.
+        reader.read_exact(&mut header[..4]).map_err(damaged)?;
         if u32_at(&header, 0) != DIRECTORY_HEADER {
-            return Err(damaged("its list of files ends early"));
+            break;
         }
+        listed += 1;
+        reader.read_exact(&mut header[4..]).map_err(damaged)?;
         let name_len = usize::from(u16_at(&header, 28));
         let extra_len = usize::from(u16_at(&header, 30));
         let comment_len = usize::from(u16_at(&header, 32));
@@ -105,6 +111,9 @@ pub(super) fn index(file: &mut File, entries: &mut Entries) -> Result<(), String
         let name = entry_name(raw_name, extra);
         let member = member(&header, extra, &name)?;
         entries.add(&name, member)?;
+    }
+    if listed < directory.entries {
+        return Err(damaged("its list of files ends early"));
     }
     Ok(())
 }

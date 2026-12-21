@@ -4,6 +4,7 @@
 use std::io::Write;
 
 use super::import_apply::{SAMPLE, count, site};
+use super::import_cancel::{cancel, watch};
 use super::import_jobs::{finished, start, upload};
 use super::media::tiny_png;
 use super::*;
@@ -184,6 +185,27 @@ async fn a_file_the_archive_lacks_is_fetched_and_reported() {
     assert_eq!(count(&store, MEDIA_TYPE).await, 1);
 }
 
+/// What an import stopped partway still needs is there for the next run.
+#[tokio::test]
+async fn an_archive_outlives_a_cancelled_import() {
+    let dir = tempfile::tempdir().unwrap();
+    let (_, mut state, cookie) = dead_site(dir.path()).await;
+    state.imports = ImportJobs::with_stalled_media();
+    let id = sent(&state, &cookie, &uploads_zip(&BOTH[..1])).await;
+    let (_, up) = upload(&state, &cookie, SAMPLE).await;
+    let body = json!({ "upload_id": up["upload"]["id"], "uploads_archive_id": id });
+    let (status, body) = start(&state, &cookie, body).await;
+    assert_eq!(status, StatusCode::ACCEPTED, "{body}");
+    let job = body["job"]["id"].as_str().unwrap();
+    // It waits for the picture the archive lacks, from a host that never answers.
+    watch(&state, &cookie, job, |j| j["progress"]["step"] == "media").await;
+    let (status, body) = cancel(&state, &cookie, job).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let ended = watch(&state, &cookie, job, |j| j["status"] != "running").await;
+    assert_eq!(ended["status"], "cancelled", "{ended}");
+    assert_eq!(state.imports.archives_held(), 1);
+}
+
 #[tokio::test]
 async fn an_archive_that_cannot_be_used_is_refused_and_dropped() {
     let dir = tempfile::tempdir().unwrap();
@@ -197,8 +219,10 @@ async fn an_archive_that_cannot_be_used_is_refused_and_dropped() {
     assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
     assert!(body["error"].as_str().unwrap().contains("not a zip"));
     assert_eq!(state.imports.archives_held(), 0);
-    let (status, _) = part(&state, &cookie, &id, 0, b"x").await;
-    assert_eq!(status, StatusCode::NOT_FOUND);
+    // Asked again, as when that answer was lost on the way: the reason still.
+    let (status, body) = part(&state, &cookie, &id, 0, &[b'x'; 20]).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    assert!(body["error"].as_str().unwrap().contains("not a zip"));
 
     let id = begin(&state, &cookie, 40 << 20).await;
     let (status, _) = part(&state, &cookie, &id, 0, &vec![0; (16 << 20) + 1]).await;

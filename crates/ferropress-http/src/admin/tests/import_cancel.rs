@@ -36,7 +36,12 @@ async fn job(state: &AppState, cookie: &str, id: &str) -> Value {
 }
 
 /// Read job `id` until `until` holds of it, letting it run in between.
-async fn watch(state: &AppState, cookie: &str, id: &str, until: impl Fn(&Value) -> bool) -> Value {
+pub(super) async fn watch(
+    state: &AppState,
+    cookie: &str,
+    id: &str,
+    until: impl Fn(&Value) -> bool,
+) -> Value {
     for _ in 0..2000 {
         let job = job(state, cookie, id).await;
         if until(&job) {
@@ -47,7 +52,7 @@ async fn watch(state: &AppState, cookie: &str, id: &str, until: impl Fn(&Value) 
     panic!("job {id} never got there: {}", job(state, cookie, id).await);
 }
 
-async fn cancel(state: &AppState, cookie: &str, id: &str) -> (StatusCode, Value) {
+pub(super) async fn cancel(state: &AppState, cookie: &str, id: &str) -> (StatusCode, Value) {
     send(
         state,
         "POST",
