@@ -212,7 +212,11 @@ dropped without a word: an entry they made whose body now holds a coloured word 
 having reported `text_color_lost`. Converter 16 keeps the [read-more break](#read-more),
 which converter 15 and older removed and reported (`more_tag`): an entry they made whose
 body now holds a break counts as having reported it, and one whose only breaks this
-converter removes too (`more_dropped`, the same loss renamed) is not converted again. For a
+converter removes too (`more_dropped`, the same loss renamed) is not converted again.
+Converter 17 (the release after 0.14.0) keeps [enlarge on click](#enlarge-on-click) on images
+and galleries, which converter 16 and older dropped without a word: an entry they made whose
+body now holds a picture or gallery that enlarges counts as having reported
+`enlarge_dropped`. For a
 version-0
 record, which kept no codes, what it reported is worked out from what each version
 changed: a body that now holds a layout or a spacer was flattened
@@ -670,7 +674,8 @@ URL) and handles blocks with no HTML.
   editor nests them), quote and pullquote (citation as a final `— ` line), code
   (language from `language-x` / SyntaxHighlighter classes), preformatted, verse
   (a paragraph with line breaks), separator, image (caption, alignment, link,
-  width), gallery (columns; old and 5.9+ formats), embed, details.
+  width, [enlarge on click](#enlarge-on-click)), gallery (columns, enlarge on click; old
+  and 5.9+ formats), embed, details.
 - An image, embed, table or list met inside a paragraph splits the paragraph
   around it; so does a [read-more break](#read-more) (`<!--more-->`), which is kept.
 - **Which picture an image shows**: the one the `<img>` itself names, as WordPress
@@ -898,6 +903,25 @@ excerpt, which stays the post's own, as in WordPress.
   now stops at the next top-level break, or shows the whole post.)
 - `<!--noteaser-->` (show only what follows the break on the post's page) has no
   counterpart, and is reported (`more_noteaser_dropped`).
+
+### Enlarge on click
+
+WordPress 6.4 and later can open a picture full size in an overlay ("Enlarge on click").
+Ferropress keeps it (converter 17, the release after 0.14.0) as the block's
+[enlarge on click](themes.md#enlarge-on-click):
+
+- **An image block** with `"lightbox":{"enabled":true}` enlarges, unless it links somewhere:
+  WordPress enlarges only a picture with no link, and the importer keeps the link instead,
+  as WordPress shows it. `"enabled":false` and no `lightbox` at all don't enlarge.
+- **A gallery block** set to *Link to: Enlarge on click* (`"linkTo":"lightbox"`) enlarges,
+  and so does one whose every image enlarges. Its images then leave the setting to the
+  gallery, so the gallery's own toggle turns it on or off for all of them. In a gallery where
+  only some images enlarge, those images keep it, and the overlay steps through them.
+- **A site-wide default** is not carried over: WordPress also lets a theme or the site's
+  global styles turn enlarging on for every image that doesn't say otherwise, and an export
+  doesn't hold that setting. An image block that leaves `lightbox` out imports without
+  enlarging; a gallery set to enlarge still says so with its `linkTo`. Turn it on for the rest
+  per image or gallery in the editor, or over MCP.
 
 ### Font sizes
 

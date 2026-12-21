@@ -529,8 +529,8 @@ window is `<a href="…" target="_blank" rel="noopener">`; any other is `<a href
 
 | Block | Markup |
 |---|---|
-| Image | `<figure class="fp-image fp-align-left">` holding the `<img>` (with `width="640"` when the author set one), wrapped in `<a href>` when it links somewhere, then `<figcaption>` when it has a caption. Each part is left out when unset; `fp-align-*` is one of `left`, `right`, `center`, `wide`, `full`, or absent for the theme's default placement. |
-| Gallery | `<figure class="fp-gallery" data-columns="3">` holding its images, each an image figure as above. `data-columns` (1–8) is absent when the author left it to the theme. |
+| Image | `<figure class="fp-image fp-align-left">` holding the `<img>` (with `width="640"` when the author set one), wrapped in `<a href>` when it links somewhere, or in `<a class="fp-enlarge" href="/media/<id>" data-fp-enlarge>` when it [enlarges on click](#enlarge-on-click), then `<figcaption>` when it has a caption. Each part is left out when unset; `fp-align-*` is one of `left`, `right`, `center`, `wide`, `full`, or absent for the theme's default placement. A picture that enlarges is followed by `<script type="module" src="/_fp/enlarge.js">`. |
+| Gallery | `<figure class="fp-gallery" data-columns="3">` holding its images, each an image figure as above. `data-columns` (1–8) is absent when the author left it to the theme. A gallery that [enlarges on click](#enlarge-on-click) is followed by `<script type="module" src="/_fp/enlarge.js">`, once. |
 | Separator | `<hr>` |
 | Read-more break | `<span id="more" class="fp-more"></span>`: nothing to see, only the anchor a listing's "Continue reading" lands on (new in 0.14.0). In a listing's `posts[].body` the id carries the row's prefix (`id="12-more"`), so several rows shown in full don't repeat it. See [Read more](#read-more). |
 | Layout | `<div class="fp-layout" data-stack="narrow">` holding its cells, each a `<div class="fp-cell">` holding the cell's blocks (layouts included). See [Layouts](#layouts) below. |
@@ -818,6 +818,76 @@ stylesheet. A 150-pixel listing thumbnail would be:
 On a high-density screen the browser picks a copy at twice that (here the 320-pixel one), still a
 few tens of kilobytes where the original may be megabytes. Without a `srcset` the browser downloads
 the original, whatever size the image is shown at.
+
+### Enlarge on click
+
+New in the release after 0.14.0. An image or a gallery can **enlarge on click**: clicking the
+picture opens it full size in an overlay, as WordPress's "enlarge on click" and lightbox plugins
+do. The author turns it on per block (the editor's "Enlarge on click", MCP's `enlarge`); an import
+carries WordPress's setting over ([Importing](import.md#enlarge-on-click)). Core renders it
+inside `body`, so a theme needs no change for it to work; it only styles it.
+
+The picture is baked as a plain link to its own full-size file, so a visitor without JavaScript
+(or a feed reader) simply opens the picture:
+
+```html
+<figure class="fp-image">
+  <a class="fp-enlarge" href="/media/<id>" data-fp-enlarge><img src="/media/<id>" … alt="A harbour at dawn"></a>
+  <figcaption>The harbour at dawn</figcaption>
+</figure>
+<script type="module" src="/_fp/enlarge.js"></script>
+```
+
+A picture with no alt text adds `aria-label="Enlarge image"` to its link, so the link always has
+a name. In a gallery that enlarges, every picture without a link of its own gets the link; one the
+author linked somewhere keeps that link and stays out of the overlay. The script tag follows the
+gallery, once.
+
+**`/_fp/enlarge.js`** is core's small script for it, loaded only by a page that shows such a
+picture. It marks each link `aria-haspopup="dialog"`, and a plain click (not one that asks for a new
+tab) opens the overlay at the end of `<body>`:
+
+```html
+<dialog class="fp-lightbox" aria-modal="true" aria-label="A harbour at dawn" aria-describedby="fp-lightbox-caption" open>
+  <button type="button" class="fp-lightbox__close" aria-label="Close">×</button>
+  <p class="fp-lightbox__count" aria-live="polite">Image 2 of 5</p>
+  <figure class="fp-lightbox__figure">
+    <img class="fp-lightbox__img" src="/media/<id>" srcset="…" sizes="100vw" alt="A harbour at dawn">
+    <figcaption class="fp-lightbox__caption" id="fp-lightbox-caption">The harbour at dawn</figcaption>
+  </figure>
+  <button type="button" class="fp-lightbox__prev" aria-label="Previous image">‹</button>
+  <button type="button" class="fp-lightbox__next" aria-label="Next image">›</button>
+</dialog>
+```
+
+- It shows the full-size file, letting the browser pick from the picture's own `srcset` at the
+  screen's width, and a copy of the picture's caption (links in it work).
+- In a gallery, previous and next (and the arrow keys) step through the gallery's enlarging
+  pictures, wrapping round at the ends, and `fp-lightbox__count` says which one is shown; screen
+  readers hear it as it changes. A lone picture has no count and no previous or next (they are
+  `hidden`).
+- It closes on Escape, the close button, or a click outside the picture (on the overlay itself or
+  the figure around the picture), and gives the focus back to the link that opened it. While it
+  is open it is a modal dialog: the page behind is inert and Tab wraps between its own controls.
+  Focus starts on the close button. The dialog is named by the picture's alt text (or "Enlarged
+  image") and described by its caption.
+- While it is open, `<html>` has the class `fp-lightbox-open` (core's look sets `overflow:
+  hidden` on it, so the page doesn't scroll behind).
+- A browser without `<dialog>` keeps the plain link.
+
+**Styling.** The script brings a plain look of its own (a dark overlay, round buttons, the picture
+fitted to the screen, a short fade only when the visitor hasn't asked for reduced motion), every
+rule of it inside `:where()`, so it weighs nothing: any rule of yours for `.fp-enlarge`,
+`.fp-lightbox`, `.fp-lightbox__figure`, `.fp-lightbox__img`, `.fp-lightbox__caption`,
+`.fp-lightbox__count`, `.fp-lightbox__close`, `.fp-lightbox__prev` or `.fp-lightbox__next` wins.
+Write the overlay's rules unscoped (not under your body wrapper): the dialog is a child of
+`<body>`. If you add movement, keep it inside `@media (prefers-reduced-motion: no-preference)`.
+The example theme draws it in its own paper and ink. Core sends no `Content-Security-Policy`; if
+your proxy adds one, the script needs `'self'` in `script-src`, and its look an allowed `<style>`
+(`style-src 'unsafe-inline'`, or your own rules for every class above).
+
+The contract checker has no step for it: the overlay is built by the script, and the markup
+arrives in `body` as long as the theme writes `body` at all.
 
 ### Layouts
 
