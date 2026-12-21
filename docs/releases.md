@@ -438,14 +438,19 @@ so this upgrade, like every one, can't be rolled back.
   - A page template that opts into `recent_posts` fails unless it shows the title and URL of at
     least one of them. Templates that don't opt in aren't checked.
 
-**Changed in 0.16.0:** the store schema doesn't change, but this upgrade, like every one, can't
-be rolled back.
+**Changed in 0.16.0:** the store schema doesn't change. Going back to an older version still isn't
+supported, so back up first ([Upgrading is roll-forward only](#upgrading-is-roll-forward-only)).
+
+- **Upgrade every instance sharing a store together.** While a 0.15.0 instance still answers beside
+  a 0.16.0 one, comments can show without dates, comments on a static front page fail, and a shared
+  page cache is rendered back and forth.
 
 - **Imports work when the old site is gone.** The admin's Import screen and MCP
   (`add_import_archive`, then `import_wordpress` with `uploads_archive_id`) take a zip, tar.gz or
   tar of the old site's `wp-content/uploads`, up to 4 GiB, sent in parts. It is held on the disk
-  that keeps the site's images until the import finishes, so leave room for it
-  ([`docs/import.md`](import.md#an-uploads-archive), *An uploads archive*).
+  that keeps the site's images until an import finishes, or for an hour after its last use, and a
+  tar.gz needs room for its unpacked size as well. With several instances behind a balancer, send
+  every part, and the import, to the same one ([`docs/import.md`](import.md#an-uploads-archive), *An uploads archive*).
 - **Imports bring documents along.** PDF, text and CSV attachments become site files at their old
   addresses, when the person importing may manage site files, and links to any file the site
   serves become local. HTML, scripts, SVG and XML are reported, never added. Re-running an import
@@ -458,7 +463,9 @@ be rolled back.
 - **Search results are listing rows.** An excerpt is cut to the theme's `[listing] excerpt_chars`
   instead of always 155 characters, and each result has `author`, `author_url`, `terms`,
   `featured_image`, `comments_open` and `comment_count`. MCP and `/api/search` keep 155
-  ([Search](themes.md#search)).
+  ([Search](themes.md#search)). The built-in theme now shows a result's byline and categories.
+  A results page reads those from the store, a few more calls each on a remote one, and the search
+  index in memory can grow by about 10 MB per ten thousand entries.
 - **The Search widget has a placeholder.** Its field now shows "Search", in existing widgets too.
   The widget's Placeholder setting changes it; empty removes it.
 - **WordPress date links redirect.** On an imported site, `/?m=2016`, `/?m=201601` and
@@ -466,8 +473,9 @@ be rolled back.
   one is a 404. Both showed the front page before ([`docs/import.md`](import.md), *ID links*).
 - **WordPress feed addresses redirect.** On an imported site, `/?feed=rss2`, `/?feed=atom`,
   `/?feed=comments-rss2` and the like go to the matching feed, and with a post's, page's,
-  category's or author's ID to that one's, with no re-import. They answered with an HTML page
-  before, so subscribers got nothing ([`docs/import.md`](import.md), *Feed links*).
+  category's or author's ID to that one's. They answered with an HTML page before, so subscribers
+  got nothing. No re-import is needed, except that a category's feed needs an import run by 0.13.0
+  or later, and an author's one by 0.15.0 or later: until then those are a 404 ([`docs/import.md`](import.md), *Feed links*).
 - **A static front page has one address.** The page picked as the homepage answered both at `/`
   and at its own address; the second now redirects to `/`, as in WordPress, and menus, widgets,
   feeds and links in content name it at `/`. Nothing is recorded: pick another homepage and the

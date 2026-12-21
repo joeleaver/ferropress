@@ -621,7 +621,7 @@ counterpart.
 ### An uploads archive
 
 An export names its images by their addresses on the old site. When that site is gone, the
-admin and MCP take an archive of its `wp-content/uploads` folder beside the export (the
+admin and MCP take an archive of its `wp-content/uploads` folder beside the export (since
 0.16.0), as the command line takes the folder itself with `--uploads-dir`: a
 **zip**, a **tar.gz** or a plain tar. The folder may be the archive's top (year folders, or
 the files of a site that keeps none), `uploads/`, `wp-content/uploads/`, or a

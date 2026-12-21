@@ -74,7 +74,7 @@ maps are small enough to copy).
 search.query        the words as typed (trimmed, cut to 200 characters)
 search.total        how many entries match
 search.listed       how many of them the pages list (at most 100)
-search.results[]    title, url, excerpt, dateline, kind ("post" or "page"), and since the
+search.results[]    title, url, excerpt, dateline, kind ("post" or "page"), and since
                     0.16.0 a listing row's author, author_url, terms,
                     featured_image (and its srcset, width, height), comments_open and
                     comment_count
