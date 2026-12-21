@@ -455,6 +455,10 @@ impl ServeEngine {
             index.set_post_author(&self.store, change).await?;
             self.evict_moved_permalink(previous_href, change).await?;
         }
+        // The keyword index, in place, off the same snapshot (no page holds search results).
+        if let Some(search) = &self.search_index {
+            search.apply_change(change);
+        }
         // A deleted entry takes its comments, and its comments feed, with it.
         if let Some(counts) = &self.comment_counts {
             counts.forget_entry(change);

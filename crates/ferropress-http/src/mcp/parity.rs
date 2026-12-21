@@ -7,7 +7,8 @@
 //! * every route [`crate::admin::api_routes`] registers has exactly one entry here, so
 //!   a new admin route fails the build until someone decides its MCP side;
 //! * every tool an entry names exists, and every tool the server serves is named by
-//!   some entry.
+//!   some entry, of [`ADMIN_PARITY`] or of [`VISITOR_PARITY`] (what a visitor can do on the
+//!   public site that has no admin route, such as searching it).
 
 /// How MCP covers one admin route.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -422,6 +423,13 @@ pub const ADMIN_PARITY: &[Entry] = &[
         "/admin/theme-preview/{id}",
         Tools(&["preview_theme"]),
     ),
+];
+
+/// What a visitor can do on the public site with no admin route behind it, and how MCP
+/// does the same. (The admin's own routes cover the rest: a comment's moderation, say.)
+pub const VISITOR_PARITY: &[Entry] = &[
+    e("GET", "/?s=", Tools(&["search_content"])),
+    e("GET", "/api/search", Tools(&["search_content"])),
 ];
 
 /// The admin areas MCP doesn't cover yet: each [`Coverage::NotYet`] unit's name without

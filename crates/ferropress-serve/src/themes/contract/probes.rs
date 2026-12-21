@@ -10,7 +10,8 @@ pub(crate) fn base_ctx() -> Value {
     json!({
         "page_title": "Sample", "page_description": null, "canonical": null,
         "site": {"title": "Sample Site", "tagline": "", "url": "https://example.com", "logo": null, "noindex": false},
-        "preview_status": null, "nav": {}, "widgets": {}, "features": {"search": true},
+        "preview_status": null, "nav": {}, "widgets": {},
+        "features": {"search": true, "semantic_search": false},
     })
 }
 

@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% block main %}
+<section class="search-page">
+  <h1>{{ title }}</h1>
+  <form class="search-box search-box--page" role="search" action="/" method="get">
+    <input type="search" name="s" value="{{ search.query }}" aria-label="Search">
+    <button type="submit">Search</button>
+  </form>
+  {% if search.query == "" %}
+  <p class="meta">Type a word or two to search the site.</p>
+  {% elif search.total == 0 %}
+  <p class="meta">Nothing matches &ldquo;{{ search.query }}&rdquo;. Try fewer or different words.</p>
+  {% else %}
+  <p class="meta">{{ search.total }} {% if search.total == 1 %}match{% else %}matches{% endif %}{% if search.listed < search.total %}; the best {{ search.listed }} are listed{% endif %}.</p>
+  <ol class="posts search-results">
+    {% for result in search.results %}
+    <li>
+      <h2><a href="{{ result.url }}">{{ result.title or "Untitled" }}</a></h2>
+      {% if result.dateline %}<p class="meta">{{ result.dateline }}</p>{% endif %}
+      {% if result.excerpt %}<p>{{ result.excerpt }}</p>{% endif %}
+    </li>
+    {% endfor %}
+  </ol>
+  {% if search.pager %}
+  <nav class="pager" aria-label="Search results pages">
+    {% if search.pager.newer %}<a href="{{ search.pager.newer }}">&larr; Better matches</a>{% else %}<span></span>{% endif %}
+    <span>Page {{ search.pager.page }} of {{ search.pager.total_pages }}</span>
+    {% if search.pager.older %}<a href="{{ search.pager.older }}">More matches &rarr;</a>{% else %}<span></span>{% endif %}
+  </nav>
+  {% endif %}
+  {% endif %}
+</section>
+{% endblock %}

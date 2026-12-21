@@ -323,6 +323,7 @@ mod redirect_mcp;
 mod redirects;
 mod render_budget;
 mod scheduled_publish;
+mod search;
 mod seo;
 mod serve_loop;
 mod site_file_claims;

@@ -47,7 +47,8 @@ fn post_delete(version: u64, slug: &str) -> Change {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_failed_taxonomy_reload_rebuilds_all_derived_state() {
     let dir = tempfile::tempdir().expect("tempdir");
-    let (gap, store, blobs, _settings, taxonomies, _title, tags) = boot_with_gap(dir.path()).await;
+    let (gap, store, blobs, _settings, taxonomies, _title, tags, _search) =
+        boot_with_gap(dir.path()).await;
     let term = seed_term(&store, tags, "rust").await;
     // The term's taxonomy link is eventless, so touch the term once it is linked: the
     // reload that touch triggers sees the term in its taxonomy.

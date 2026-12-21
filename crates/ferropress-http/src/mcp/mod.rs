@@ -52,6 +52,7 @@ mod posts;
 mod preview;
 mod redirects;
 mod reply;
+mod search;
 mod site;
 mod site_files;
 mod terms;
@@ -240,7 +241,7 @@ fn unauthorized(error: Option<&str>) -> Response {
 }
 
 /// The MCP server: the site's state and the tools, which are split by area
-/// ([`posts`], [`pages`], [`media`], [`menus`], [`site`], [`terms`], [`comments`],
+/// ([`posts`], [`pages`], [`media`], [`menus`], [`site`], [`search`], [`terms`], [`comments`],
 /// [`redirects`], [`import`], [`users`], [`appearance`], [`plugins`], [`preview`], [`widgets`],
 /// [`themes`]) and
 /// combined here.
@@ -259,6 +260,7 @@ impl FerropressMcp {
                 + Self::media_router()
                 + Self::menus_router()
                 + Self::site_router()
+                + Self::search_router()
                 + Self::terms_router()
                 + Self::comments_router()
                 + Self::redirects_router()

@@ -1,9 +1,10 @@
-//! The semantic-search island: a query box that calls `GET /api/search` and
-//! lists matching published posts (title links to the post; excerpt below).
+//! The search island: a query box that calls `GET /api/search` and lists the
+//! matching published posts and pages (title links to the entry; excerpt below).
+//! The server answers by meaning where its store can, by keyword otherwise.
 //!
 //! Search runs on Enter in the box or on the button. The page mounts this island
-//! only when the server has a search backend (the theme's `features.search`, the
-//! Search widget); a search that still fails shows a graceful "unavailable" state.
+//! where the theme's `features.search` says search is offered; a search that
+//! still fails shows a graceful "unavailable" state.
 
 use rinch::prelude::*;
 use wasm_bindgen_futures::spawn_local;
@@ -118,8 +119,9 @@ pub fn search_island() -> NodeHandle {
 
             ul { class: "fp-results",
                 for hit in results.get() {
+                    // Keyed by its URL: a post and a page can share an id, never a URL.
                     ResultItem {
-                        key: hit.id,
+                        key: hit.url.clone(),
                         url: hit.url,
                         title: hit.title,
                         excerpt: hit.excerpt,

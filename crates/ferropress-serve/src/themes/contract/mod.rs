@@ -28,6 +28,8 @@
 //! - every text colour the theme declares (`[[colors]]`) has one naming `.fp-color-<name>`;
 //! - a theme's `form.html`, when shipped, shows every form result's message, and on an
 //!   invalid result the form again, unescaped;
+//! - every search box sends `s` to the results page (`/`, by GET), and a shipped `search.html`
+//!   shows the words searched for and each result's title and link.
 //! - a page template that opts in to `recent_posts` shows at least one of them, and renders
 //!   with none.
 //!
@@ -64,6 +66,7 @@ mod form_result;
 mod layout;
 pub(crate) mod probes;
 mod recent_posts;
+mod search;
 mod term_chips;
 mod term_chips_scan;
 #[cfg(test)]
@@ -113,6 +116,10 @@ pub enum Check {
     /// A shipped `form.html` renders every form result's status, shows its message, and on
     /// `invalid` writes the form again unescaped.
     FormResult,
+    /// Every form with a field named `s`, on every page shape with `features.search` true,
+    /// sends it to `/` by GET; a shipped `search.html` renders with results, with none and
+    /// with no words, and shows the words and each result's title and link.
+    Search,
     /// Every page template that opts in to `recent_posts` shows at least one listed post's
     /// title and url, and renders with none. A theme whose templates opt in nowhere passes.
     RecentPosts,
@@ -120,7 +127,7 @@ pub enum Check {
 
 impl Check {
     /// Every check, in the order [`check`] runs them.
-    pub const ALL: [Check; 14] = [
+    pub const ALL: [Check; 15] = [
         Check::AssetUrlsResolve,
         Check::WidgetAreasRender,
         Check::PagerHooks,
@@ -134,6 +141,7 @@ impl Check {
         Check::FontSizes,
         Check::Colors,
         Check::FormResult,
+        Check::Search,
         Check::RecentPosts,
     ];
 
@@ -153,6 +161,7 @@ impl Check {
             Check::FontSizes => "font-sizes",
             Check::Colors => "colors",
             Check::FormResult => "form-result",
+            Check::Search => "search",
             Check::RecentPosts => "recent-posts",
         }
     }
@@ -463,6 +472,7 @@ fn run(theme: &ThemeUnderCheck, check: Check) -> Vec<Finding> {
         Check::FontSizes => font_sizes::font_sizes(theme),
         Check::Colors => colors::colors(theme),
         Check::FormResult => form_result::form_result(theme),
+        Check::Search => search::search(theme),
         Check::RecentPosts => recent_posts::recent_posts(theme),
     }
 }

@@ -63,6 +63,9 @@ ferropress-import = { workspace = true }
 sha2 = { workspace = true }
 # WordPress slugs are stored percent-encoded; the importer decodes them.
 percent-encoding = { workspace = true }
+# The search results page (`/?s=words&paged=2`) reads its parameters as a form sends
+# them (`+` for a space).
+url = { workspace = true }
 # The importer downloads attachments from the old site: the workspace's outbound client,
 # every connection through a resolver that refuses non-public addresses (`import::fetch`).
 ureq = { workspace = true }
@@ -104,3 +107,6 @@ tokio-stream = { workspace = true }
 roxmltree = { workspace = true }
 # The render-budget test reads the log line a refused page render leaves.
 tracing-subscriber = { workspace = true }
+# The search tests read a results page's links from the parsed page: the theme escapes `/`
+# in an `href`, so a substring test would not see what a browser follows.
+scraper = { workspace = true }

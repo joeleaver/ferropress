@@ -349,6 +349,30 @@ textarea.fp-field__input { display: block; width: 100%; padding: .55rem .65rem;
   border: 1px solid var(--rule); border-radius: var(--radius); background: var(--paper-sink); color: var(--steel); }
 .fp-newsletter__status, .fp-newsletter__privacy { font-family: var(--ff-mono); font-size: .68rem;
   color: var(--steel-2); margin: .5rem 0 0; }
+/* Search — the results page's box and list, and the Search widget's box: plain GET forms
+   to /?s=. */
+.search-form, .fp-widget-search { display: flex; gap: .45rem; margin: 0 0 1.6rem; }
+.fp-widget-search { margin: 0; }
+.search-form input, .fp-widget-search__input { flex: 1; min-width: 0; font: inherit; font-family: var(--ff-ui);
+  font-size: 1rem; padding: .5rem .65rem; border: 1px solid var(--rule); border-radius: var(--radius);
+  background: var(--paper-raise); color: var(--ink); }
+.fp-widget-search__input { font-size: .9rem; padding: .4rem .55rem; }
+.search-form input:focus-visible, .fp-widget-search__input:focus-visible,
+.search-form button:focus-visible, .fp-widget-search__button:focus-visible {
+  outline: 2px solid var(--minium); outline-offset: 1px; }
+.search-form button, .fp-widget-search__button { font-family: var(--ff-mono); font-size: .72rem;
+  letter-spacing: .12em; text-transform: uppercase; padding: .5rem 1rem; border: 0;
+  border-radius: var(--radius); background: var(--minium-deep); color: #fff; cursor: pointer; }
+.fp-widget-search__button { padding: .4rem .7rem; font-size: .66rem; }
+.search-form button:hover, .fp-widget-search__button:hover { background: var(--minium); }
+.search-results { list-style: none; margin: 0; padding: 0; font-family: var(--ff-ui); }
+.search-results li { padding: 1rem 0; border-bottom: 1px solid var(--rule); }
+.search-results a { font-family: var(--ff-display); font-size: 1.25rem; font-weight: 600;
+  color: var(--ink); text-decoration: none; }
+.search-results a:hover { color: var(--minium-deep); }
+.search-results__date { display: block; font-family: var(--ff-mono); font-size: .68rem;
+  letter-spacing: .08em; text-transform: uppercase; color: var(--steel-2); margin-top: .2rem; }
+.search-results p { margin: .4rem 0 0; font-size: .95rem; color: var(--ink-2); }
 .colophon-widgets { display: grid; grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr));
   gap: 2rem; padding: 1.8rem 0 .6rem; }
 /* Colophon */

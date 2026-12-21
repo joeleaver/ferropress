@@ -93,7 +93,10 @@ pub(super) fn doc_probe(
         is_home: false,
         preview_status: Some("Draft"),
         nav,
-        features: Features { search: true },
+        features: Features {
+            search: true,
+            semantic_search: true,
+        },
         widgets,
         title: NOT_FOUND_TITLE,
         path: "/missing",

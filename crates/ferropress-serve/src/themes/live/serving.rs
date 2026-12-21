@@ -12,8 +12,9 @@ use super::failures::FailureLog;
 use crate::analytics::with_analytics;
 use crate::cache::RenderTicket;
 use crate::content::{
-    Chrome, FormResult, ResolveError, Resolved, form_result_fallback, not_found_fallback,
-    render_theme_form_result, render_theme_not_found, serve_path,
+    Chrome, FormResult, ResolveError, Resolved, SearchPage, form_result_fallback,
+    not_found_fallback, render_theme_form_result, render_theme_not_found, render_theme_search,
+    search_fallback, serve_path,
 };
 
 /// The fallback engine a [`Serving`] holds: the live revision's parent (section 4.4).
@@ -163,6 +164,34 @@ impl Serving {
                 }
                 tracing::error!(%path, error = %error, "theme form.html failed to render; serving the core fallback");
                 form_result_fallback(chrome.settings, result)
+            }
+        }
+    }
+
+    /// A page of keyword-search results (`/?s=…`): the live theme's `search.html`, the
+    /// fallback's if the live one has a template fault, and core's own results page when the
+    /// theme ships none or neither renders; with the site's analytics snippet in its head, as
+    /// every public page has ([`crate::analytics`]).
+    pub async fn render_search(&self, chrome: &Chrome<'_>, page: SearchPage<'_>) -> String {
+        let html = self.themed_search(chrome, page).await;
+        with_analytics(html, chrome.settings.analytics.as_ref())
+    }
+
+    /// [`render_search`](Self::render_search) before the analytics snippet is added.
+    async fn themed_search(&self, chrome: &Chrome<'_>, page: SearchPage<'_>) -> String {
+        const PATH: &str = "/?s=";
+        match render_theme_search(&self.live, chrome, page).await {
+            None => search_fallback(chrome.settings, page),
+            Some(Ok(html)) => html,
+            Some(Err(error)) => {
+                if let Some(fallback) = self.fallback_for(&error, PATH)
+                    && let Some(Ok(html)) =
+                        render_theme_search(&fallback.engine, chrome, page).await
+                {
+                    return html;
+                }
+                tracing::error!(error = %error, "theme search.html failed to render; serving the core fallback");
+                search_fallback(chrome.settings, page)
             }
         }
     }

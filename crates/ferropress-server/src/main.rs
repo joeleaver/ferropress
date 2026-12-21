@@ -49,10 +49,10 @@ use ferropress_serve::themes::live::LiveThemes;
 use ferropress_serve::themes::stored::StoredThemes;
 use ferropress_serve::{
     AuthorsHandle, Clock, CommentCountsHandle, ContentIndexHandle, HookBridge, ImportedLinksHandle,
-    MediaAliasHandle, MenuHandle, RedirectHandle, ScheduledPublisher, ServeEngine, SettingsHandle,
-    SiteFileHandle, TaxonomyHandle, ThemeHandle, ThemeRegistry, WidgetHandle, backfill_page_paths,
-    load_author_directory, load_content_index, load_menus, load_site_settings, load_taxonomies,
-    load_widget_board,
+    MediaAliasHandle, MenuHandle, RedirectHandle, ScheduledPublisher, SearchIndexHandle,
+    ServeEngine, SettingsHandle, SiteFileHandle, TaxonomyHandle, ThemeHandle, ThemeRegistry,
+    WidgetHandle, backfill_page_paths, load_author_directory, load_content_index, load_menus,
+    load_site_settings, load_taxonomies, load_widget_board,
 };
 
 /// The `SecretStore` key holding the admin session signing secret. When unset, the
@@ -197,6 +197,11 @@ async fn run_server(cfg: ServerConfig) -> Result<()> {
             .await
             .context("loading content index")?,
     );
+    // The keyword search index, shared the same way: the read path answers `/?s=`,
+    // `/api/search` and MCP's `search_content` from it. Empty until `start_regen` (below)
+    // loads it after subscribing (the whole site's words: read once, not twice); the regen
+    // loop then keeps it current on a `Post`/`Page` change.
+    let search_index = SearchIndexHandle::default();
 
     // Seed the live taxonomy set from the store ONCE at boot. The SAME handle is shared with
     // the HTTP read path (`AppState`, which resolves term archives/chips/nav targets) and the
@@ -307,6 +312,7 @@ async fn run_server(cfg: ServerConfig) -> Result<()> {
         .with_theme(theme.clone())
         .with_menus(menus.clone())
         .with_content_index(content_index.clone())
+        .with_search_index(search_index.clone())
         .with_comment_counts(comment_counts.clone())
         .with_taxonomies(taxonomies.clone())
         .with_widgets(widgets.clone());
@@ -325,6 +331,7 @@ async fn run_server(cfg: ServerConfig) -> Result<()> {
         .with_imported_links(imported_links.clone())
         .with_menus(menus.clone())
         .with_content_index(content_index.clone())
+        .with_search_index(search_index.clone())
         .with_comment_counts(comment_counts.clone())
         .with_taxonomies(taxonomies.clone())
         .with_widgets(widgets.clone())

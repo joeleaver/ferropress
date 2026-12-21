@@ -14,7 +14,8 @@ use ferropress_serve::themes::stored::LocalThemesHandle;
 use ferropress_serve::{
     AuthorsHandle, ChromeSnapshot, Clock, CommentCountsHandle, ContentIndexHandle, Features,
     ImportedLinksHandle, MediaAliasHandle, MenuHandle, PrerenderCache, RedirectHandle,
-    ScheduledPublisher, SettingsHandle, SiteFileHandle, TaxonomyHandle, ThemeHandle, WidgetHandle,
+    ScheduledPublisher, SearchIndexHandle, SettingsHandle, SiteFileHandle, TaxonomyHandle,
+    ThemeHandle, WidgetHandle,
 };
 
 use crate::admin::AdminConfig;
@@ -102,6 +103,12 @@ pub struct AppState {
     /// targeting it with no menu edit. Defaults to an empty index (targets resolve to nothing)
     /// until seeded via [`with_content_index`](Self::with_content_index).
     pub content_index: ContentIndexHandle,
+    /// The live keyword search index the results page (`/?s=`), `/api/search` on a store
+    /// without semantic search and MCP's `search_content` answer from. The SAME handle is given
+    /// to the `ServeEngine` regen loop, which keeps it current on a `Post`/`Page` change.
+    /// Empty (every search finds nothing) until seeded via
+    /// [`with_search_index`](Self::with_search_index).
+    pub search_index: SearchIndexHandle,
     /// The live approved-comment counts templates read as `comment_count`. The SAME handle is
     /// given to the `ServeEngine` regen loop, which seeds it in `start_regen` and keeps it
     /// current on every `Comment` change, so moderation shows with no page rebuilt. Defaults
@@ -254,6 +261,7 @@ impl AppState {
             imported_links: ImportedLinksHandle::default(),
             menus: MenuHandle::default(),
             content_index: ContentIndexHandle::default(),
+            search_index: SearchIndexHandle::default(),
             comment_counts: CommentCountsHandle::default(),
             taxonomies: TaxonomyHandle::default(),
             widgets: WidgetHandle::default(),
@@ -350,6 +358,13 @@ impl AppState {
         self
     }
 
+    /// Share the live [`SearchIndexHandle`] searches are answered from: the same handle the
+    /// `ServeEngine` regen loop keeps current, like [`with_content_index`](Self::with_content_index).
+    pub fn with_search_index(mut self, search_index: SearchIndexHandle) -> Self {
+        self.search_index = search_index;
+        self
+    }
+
     /// Share the live [`CommentCountsHandle`] the public read path composes `comment_count`
     /// from: the same handle the `ServeEngine` regen loop seeds and keeps current.
     pub fn with_comment_counts(mut self, counts: CommentCountsHandle) -> Self {
@@ -384,8 +399,10 @@ impl AppState {
             comment_counts: self.comment_counts.current(),
             taxonomies: self.taxonomies.current(),
             widgets: self.widgets.current(),
+            // Keyword search answers on every store; the store may also rank by meaning.
             features: Features {
-                search: self.store.semantic_search(),
+                search: true,
+                semantic_search: self.store.semantic_search(),
             },
         }
     }

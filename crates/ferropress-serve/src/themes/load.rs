@@ -23,13 +23,13 @@ use super::listing::ListingOptions;
 use super::page_template_load::{declared_page_templates, page_template_sources};
 use super::samples::{
     archive_and_is_home_pairing_is_valid, form_result_sample_context, not_found_sample_context,
-    page_template_sample_context, recent_posts_sample, smoke_shapes,
+    page_template_sample_context, recent_posts_sample, search_sample_context, smoke_shapes,
 };
 use super::settings::{ThemeSettings, undeclared_references};
 use super::{ThemeManifest, ThemeSources, default_locations, register_engine_within};
 use crate::templates::{
     BASE_TEMPLATE, FORM_RESULT_TEMPLATE, HOME_TEMPLATE, NOT_FOUND_TEMPLATE, PAGE_WIDE_TEMPLATE,
-    SINGLE_TEMPLATE,
+    SEARCH_TEMPLATE, SINGLE_TEMPLATE,
 };
 
 /// The stage of loading a theme tree that failed.
@@ -271,6 +271,7 @@ pub(crate) fn load_theme_detailed_within(
         colors,
         not_found: texts.remove(NOT_FOUND_TEMPLATE),
         form_result: texts.remove(FORM_RESULT_TEMPLATE),
+        search: texts.remove(SEARCH_TEMPLATE),
         locations,
         widget_areas,
         assets: Arc::new(assets),
@@ -366,6 +367,15 @@ pub(crate) fn load_theme_detailed_within(
         smoke_outputs.push((
             "form result".to_owned(),
             FORM_RESULT_TEMPLATE.to_owned(),
+            html.len(),
+        ));
+    }
+    // The optional `search.html` likewise, with results and a pager.
+    if engine.has_template(SEARCH_TEMPLATE) {
+        let html = smoke_render(&engine, SEARCH_TEMPLATE, &search_sample_context())?;
+        smoke_outputs.push((
+            "search results".to_owned(),
+            SEARCH_TEMPLATE.to_owned(),
             html.len(),
         ));
     }

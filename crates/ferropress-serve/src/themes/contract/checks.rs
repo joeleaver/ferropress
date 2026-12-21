@@ -8,9 +8,10 @@ use super::probes;
 use super::{Check, Finding, ThemeUnderCheck};
 use crate::page_templates::file_of;
 use crate::templates::{
-    FORM_RESULT_TEMPLATE, HOME_TEMPLATE, NOT_FOUND_TEMPLATE, PAGE_WIDE_TEMPLATE, SINGLE_TEMPLATE,
+    FORM_RESULT_TEMPLATE, HOME_TEMPLATE, NOT_FOUND_TEMPLATE, PAGE_WIDE_TEMPLATE, SEARCH_TEMPLATE,
+    SINGLE_TEMPLATE,
 };
-use crate::themes::not_found_sample_context;
+use crate::themes::{not_found_sample_context, search_sample_context};
 
 /// The three endless-scroll hook attributes, as a real (boolean) markup attribute writes them.
 /// The trailing `>` tells the attribute apart from a script's own `[data-fp-rows]`-style
@@ -247,68 +248,84 @@ pub(super) fn canonical_shapes_render(theme: &ThemeUnderCheck) -> Vec<Finding> {
     f.into_vec()
 }
 
-/// [`Check::SearchOmittedWithoutBackend`]: with `features.search` false, no page shape mounts
-/// the search island (`#fp-search` or any `data-fp-island="search"`), since that box could only
-/// ever answer "unavailable". Nothing is asserted about search when it IS available.
-pub(super) fn search_omitted_without_backend(theme: &ThemeUnderCheck) -> Vec<Finding> {
-    let no_search = |mut ctx: Value| {
-        ctx["features"] = json!({"search": false});
-        ctx
+/// One page shape a theme renders: its template, a stable subject naming the shape, and the
+/// probe context.
+pub(super) struct Shape {
+    pub(super) template: String,
+    pub(super) subject: String,
+    pub(super) ctx: Value,
+}
+
+/// Every page shape that carries the shared chrome, each probe's `features` set to
+/// `features`: a post, the Full width page and each declared page template, the front page
+/// and an archive, and the not-found, form result and search results pages a theme ships.
+pub(super) fn chrome_shapes(theme: &ThemeUnderCheck, features: &Value) -> Vec<Shape> {
+    let shape = |template: &str, subject: &str, mut ctx: Value| {
+        ctx["features"] = features.clone();
+        Shape {
+            template: template.to_owned(),
+            subject: subject.to_owned(),
+            ctx,
+        }
     };
-    let mut shapes: Vec<(String, String, Value)> = vec![
-        (
-            SINGLE_TEMPLATE.to_owned(),
-            "single".to_owned(),
-            no_search(probes::single()),
-        ),
-        (
-            PAGE_WIDE_TEMPLATE.to_owned(),
-            "page-wide".to_owned(),
-            no_search(probes::single()),
-        ),
+    let mut shapes = vec![
+        shape(SINGLE_TEMPLATE, "single", probes::single()),
+        shape(PAGE_WIDE_TEMPLATE, "page-wide", probes::single()),
     ];
     for (name, _) in &theme.page_templates {
-        shapes.push((
-            file_of(name),
-            format!("{name} page template"),
-            no_search(super::recent_posts::page_probe(theme, name)),
+        shapes.push(shape(
+            &file_of(name),
+            &format!("{name} page template"),
+            super::recent_posts::page_probe(theme, name),
         ));
     }
-    shapes.push((
-        HOME_TEMPLATE.to_owned(),
-        "front page".to_owned(),
-        no_search(probes::home_bare(Vec::new(), 0)),
+    shapes.push(shape(
+        HOME_TEMPLATE,
+        "front page",
+        probes::home_bare(Vec::new(), 0),
     ));
-    shapes.push((
-        HOME_TEMPLATE.to_owned(),
-        "archive".to_owned(),
-        no_search(probes::archive(
-            "Sample Term",
-            Some("A sample."),
-            Vec::new(),
-            0,
-            Value::Null,
-        )),
+    shapes.push(shape(
+        HOME_TEMPLATE,
+        "archive",
+        probes::archive("Sample Term", Some("A sample."), Vec::new(), 0, Value::Null),
     ));
     if theme.engine.has_template(NOT_FOUND_TEMPLATE) {
-        shapes.push((
-            NOT_FOUND_TEMPLATE.to_owned(),
-            "not found".to_owned(),
-            no_search(not_found_sample_context()),
+        shapes.push(shape(
+            NOT_FOUND_TEMPLATE,
+            "not found",
+            not_found_sample_context(),
         ));
     }
     if theme.engine.has_template(FORM_RESULT_TEMPLATE) {
-        shapes.push((
-            FORM_RESULT_TEMPLATE.to_owned(),
-            "form result".to_owned(),
-            no_search(super::form_result::probe(
-                crate::content::FormResultStatus::Invalid,
-            )),
+        shapes.push(shape(
+            FORM_RESULT_TEMPLATE,
+            "form result",
+            super::form_result::probe(crate::content::FormResultStatus::Invalid),
         ));
     }
+    if theme.engine.has_template(SEARCH_TEMPLATE) {
+        shapes.push(shape(
+            SEARCH_TEMPLATE,
+            "search results",
+            search_sample_context(),
+        ));
+    }
+    shapes
+}
 
+/// [`Check::SearchOmittedWithoutBackend`]: with `features.search` false, no page shape mounts
+/// the search island (`#fp-search` or any `data-fp-island="search"`), since that box could only
+/// ever answer "unavailable". What a theme must do when search IS offered is
+/// [`Check::Search`]'s.
+pub(super) fn search_omitted_without_backend(theme: &ThemeUnderCheck) -> Vec<Finding> {
+    let features = json!({"search": false, "semantic_search": false});
     let mut f = Findings::new(theme, Check::SearchOmittedWithoutBackend);
-    for (template, subject, ctx) in shapes {
+    for Shape {
+        template,
+        subject,
+        ctx,
+    } in chrome_shapes(theme, &features)
+    {
         let (template, subject) = (template.as_str(), subject.as_str());
         let Some(html) = f.render(template, subject, &ctx) else {
             continue;

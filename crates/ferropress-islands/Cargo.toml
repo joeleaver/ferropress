@@ -1,4 +1,4 @@
-# ferropress-islands — public-site rinch WASM islands (live comments + semantic
+# ferropress-islands — public-site rinch WASM islands (live comments + keyword or semantic
 # search) that hydrate into the otherwise-static prerendered HTML.
 #
 # This crate is EXCLUDED from the root workspace (see the root Cargo.toml): it is

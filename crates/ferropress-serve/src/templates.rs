@@ -34,6 +34,10 @@ pub const NOT_FOUND_TEMPLATE: &str = "404.html";
 /// theme: one that ships no `form.html` gets core's fallback page (see
 /// [`crate::render_form_result`]).
 pub const FORM_RESULT_TEMPLATE: &str = "form.html";
+/// Template name for the keyword-search results page (`/?s=…`,
+/// `docs/design/keyword-search.md`). OPTIONAL for a disk theme: one that ships no
+/// `search.html` gets core's fallback page (see [`crate::render_search`]).
+pub const SEARCH_TEMPLATE: &str = "search.html";
 
 /// The shared chrome: `<head>` (title/description/robots/canonical + the `meta.*` Open Graph /
 /// Twitter card tags), the letterpress
@@ -417,6 +421,49 @@ pub const FORM_RESULT_SRC: &str = r##"{% extends "base.html" %}
         <p class="fp-form-result fp-form-result--{{ form_result.status }}">{{ form_result.message }}</p>
         {% if form_result.form_html %}{{ form_result.form_html | safe }}{% endif %}
         <p><a href="{{ form_result.back_url }}">&larr; Back</a></p>
+      </div>
+    </article>
+{% endblock %}
+"##;
+
+/// The keyword-search results page ([`SEARCH_TEMPLATE`]): the shared chrome around the query's
+/// heading, a search box holding it, the results with their dates and excerpts, and the pager.
+/// Its context is the shared chrome fields plus `title` and `search` (`site.noindex` is always
+/// set).
+pub const SEARCH_SRC: &str = r##"{% extends "base.html" %}
+{% block main %}
+    <article>
+      <header class="article__head">
+        <span class="slugline"><b>Search</b><span class="dot"></span>{% if search.query %}{{ search.total }} {% if search.total == 1 %}result{% else %}results{% endif %}{% if search.listed < search.total %} &middot; best {{ search.listed }} listed{% endif %}{% else %}The whole site{% endif %}</span>
+        <h1 class="article__title">{{ title }}</h1>
+      </header>
+      <div class="proof-body">
+        <form class="search-form" role="search" action="/" method="get">
+          <input type="search" name="s" value="{{ search.query }}" aria-label="Search the site">
+          <button type="submit">Search</button>
+        </form>
+        {% if search.results %}
+        <ol class="search-results">
+          {% for result in search.results %}
+          <li>
+            <a href="{{ result.url }}">{{ result.title | trim or "(no title)" }}</a>
+            {% if result.dateline %}<span class="search-results__date">{{ result.dateline }}</span>{% endif %}
+            {% if result.excerpt %}<p>{{ result.excerpt }}</p>{% endif %}
+          </li>
+          {% endfor %}
+        </ol>
+        {% elif search.query %}
+        <p>Nothing matched <q>{{ search.query }}</q>. Try different or fewer words.</p>
+        {% else %}
+        <p>Type a word or two to search the site.</p>
+        {% endif %}
+        {% if search.pager %}
+        <nav class="leaf" aria-label="Pages of results">
+          {% if search.pager.newer %}<a href="{{ search.pager.newer }}">&larr; Better matches</a>{% else %}<span class="spent">Best matches</span>{% endif %}
+          <span class="spent">Page {{ search.pager.page }} of {{ search.pager.total_pages }}</span>
+          {% if search.pager.older %}<a href="{{ search.pager.older }}">More matches &rarr;</a>{% else %}<span class="spent">Last of the matches</span>{% endif %}
+        </nav>
+        {% endif %}
       </div>
     </article>
 {% endblock %}

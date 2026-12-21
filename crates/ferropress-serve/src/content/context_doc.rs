@@ -2,8 +2,8 @@
 //! render contexts: every variable the templates receive is documented, every documented
 //! variable exists, and each is listed for exactly the templates that receive it.
 //!
-//! The contexts are the real structs ([`SingleCtx`], [`HomeCtx`], the not-found and form result
-//! contexts),
+//! The contexts are the real structs ([`SingleCtx`], [`HomeCtx`], the not-found, form result and
+//! search results contexts),
 //! fully populated and serialized, so a field added, renamed or removed in Rust fails this
 //! test until the docs follow.
 
@@ -119,7 +119,10 @@ fn single(
         is_home: false,
         preview_status: Some("Draft"),
         nav: nav(),
-        features: Features { search: true },
+        features: Features {
+            search: true,
+            semantic_search: true,
+        },
         widgets,
         title: "T",
         dateline: Some("January 1, 2026".to_owned()),
@@ -191,7 +194,10 @@ fn home(widgets: &BTreeMap<String, Vec<WidgetCtx>>, archive: ArchiveCtx) -> serd
         is_home: false,
         preview_status: None,
         nav: nav(),
-        features: Features { search: true },
+        features: Features {
+            search: true,
+            semantic_search: true,
+        },
         widgets,
         archive: Some(archive),
         // Never set beside `archive` in a real render (an archive is not the posts page's
@@ -318,6 +324,10 @@ fn the_context_reference_matches_the_real_contexts() {
         (
             "form",
             vec![form_result::doc_probe(site(), nav(), &widgets)],
+        ),
+        (
+            "search",
+            vec![search_page::doc_probe(site(), nav(), &widgets)],
         ),
     ] {
         let mut real: BTreeMap<String, BTreeSet<&'static str>> = BTreeMap::new();

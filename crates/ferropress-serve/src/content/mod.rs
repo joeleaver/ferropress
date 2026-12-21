@@ -75,6 +75,7 @@ mod lookup;
 mod media_sizes;
 mod not_found;
 mod recent;
+mod search_page;
 mod serve;
 mod summary;
 
@@ -113,6 +114,11 @@ pub use self::lookup::resolve_published_entity;
 pub use self::not_found::escape_html;
 pub use self::not_found::{NOT_FOUND_TITLE, render_not_found, status_page};
 pub(crate) use self::not_found::{not_found_fallback, render_theme_not_found};
+pub use self::search_page::{
+    SEARCH_PAGE_PARAM, SEARCH_PARAM, SearchPage, render_search, search_href, search_page_count,
+    search_per_page, search_title,
+};
+pub(crate) use self::search_page::{render_theme_search, search_fallback};
 pub use self::serve::serve_path;
 
 /// What core shows in place of a blank entry title where the title is a link's only text (a

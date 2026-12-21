@@ -28,7 +28,10 @@
   </a>
   {% if site.tagline %}<p class="tagline">{{ site.tagline }}</p>{% endif %}
   <nav aria-label="Primary">{% if nav.primary %}{{ menu(nav.primary) }}{% else %}<a href="/"{% if is_home %} aria-current="page"{% endif %}>Home</a>{% endif %}</nav>
-  {% if features.search %}<div id="fp-search"></div>{% endif %}
+  {% if features.search %}<form class="search-box" role="search" action="/" method="get">
+    <input type="search" name="s" value="{{ search.query if search else '' }}" placeholder="Search" aria-label="Search">
+    <button type="submit">Search</button>
+  </form>{% endif %}
 </header>
 <div class="layout">
   <main id="main">{% block main %}{% endblock %}</main>

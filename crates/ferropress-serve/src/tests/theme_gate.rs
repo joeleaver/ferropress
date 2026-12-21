@@ -234,7 +234,7 @@ async fn the_example_theme_passes_clean() {
 
 /// Step 7 renders the site's own pages: the front page and its page 2, the newest five posts,
 /// the newest three pages plus the newest page of each other template in use (the Wide one), the largest category archive (by its
-/// rollup), the tag archive, a 404 and a form's result page. A draft that breaks only on real content fails there,
+/// rollup), the tag archive, a 404, a form's result page and a page of search results. A draft that breaks only on real content fails there,
 /// naming the page.
 #[tokio::test]
 async fn the_sample_renders_use_real_site_content() {
@@ -263,6 +263,7 @@ async fn the_sample_renders_use_real_site_content() {
             "/tag/rust",
             "/_fp/theme-gate/no-such-page",
             "/_fp/theme-gate/form-result",
+            "/_fp/theme-gate/search-results",
         ],
         "{:#?}",
         report.sampled_pages

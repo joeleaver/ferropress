@@ -2,7 +2,8 @@
 //! on any render error, naming the page (`docs/design/theme-editing.md` section 4.2). The
 //! sample is the front page and its page 2, the newest five posts, the newest three pages and
 //! the newest page of each other page template in use that the draft renders, the largest
-//! archive of a hierarchical taxonomy (categories) and of a flat one (tags), and a 404.
+//! archive of a hierarchical taxonomy (categories) and of a flat one (tags), a 404, and the
+//! form result and search results pages when the theme ships their templates.
 //!
 //! The step also warns about pages whose page template the draft does not offer (it dropped a
 //! `[page_templates]` entry, say, or the theme never had it): they render with the default
@@ -34,8 +35,11 @@ use crate::content::{
 };
 use crate::content_index::href_from_fields;
 use crate::page_templates::{name_of_value, template_name_for};
+use crate::search::{EntryKey, EntryKind, EntryShown, Hit, Query, Ranked};
 use crate::taxonomies::TaxonomySet;
-use crate::templates::{FORM_RESULT_TEMPLATE, NOT_FOUND_TEMPLATE, SINGLE_TEMPLATE};
+use crate::templates::{
+    FORM_RESULT_TEMPLATE, NOT_FOUND_TEMPLATE, SEARCH_TEMPLATE, SINGLE_TEMPLATE,
+};
 use crate::themes::host_retry::{is_host_failure, retry_async};
 use crate::themes::load::engine_location;
 
@@ -43,6 +47,8 @@ use crate::themes::load::engine_location;
 pub(crate) const NOT_FOUND_SAMPLE_PATH: &str = "/_fp/theme-gate/no-such-page";
 /// The URL the form result sample is reported at (no real page lives under `/_fp/`).
 pub(crate) const FORM_RESULT_SAMPLE_PATH: &str = "/_fp/theme-gate/form-result";
+/// The URL the search results sample is reported at (no real page lives under `/_fp/`).
+pub(crate) const SEARCH_SAMPLE_PATH: &str = "/_fp/theme-gate/search-results";
 
 /// How many of the newest posts and pages the sample takes.
 const NEWEST_POSTS: usize = 5;
@@ -173,10 +179,11 @@ pub(crate) async fn render_sample(
         }
     }
     // The optional pages core renders through the theme when it ships their template: a
-    // miss (404.html) and a form's result page (form.html, in an invalid result's shape, the
-    // fullest). Without the template core's own page answers, and the theme has nothing to
-    // render.
+    // miss (404.html), a form's result page (form.html, in an invalid result's shape, the
+    // fullest) and a page of search results (search.html). Without the template core's own
+    // page answers, and the theme has nothing to render.
     let sample_result = form_result_sample();
+    let (search_query, search_ranked) = search_sample();
     let optional = [
         (
             NOT_FOUND_TEMPLATE,
@@ -190,6 +197,13 @@ pub(crate) async fn render_sample(
             SampledPage {
                 label: "a form's result page".to_owned(),
                 url: FORM_RESULT_SAMPLE_PATH.to_owned(),
+            },
+        ),
+        (
+            SEARCH_TEMPLATE,
+            SampledPage {
+                label: "a page of search results".to_owned(),
+                url: SEARCH_SAMPLE_PATH.to_owned(),
             },
         ),
     ];
@@ -206,8 +220,15 @@ pub(crate) async fn render_sample(
             || async {
                 if template == NOT_FOUND_TEMPLATE {
                     content::render_theme_not_found(engine, &chrome, NOT_FOUND_SAMPLE_PATH).await
-                } else {
+                } else if template == FORM_RESULT_TEMPLATE {
                     content::render_theme_form_result(engine, &chrome, &sample_result).await
+                } else {
+                    let page = content::SearchPage {
+                        query: &search_query,
+                        ranked: &search_ranked,
+                        page: 1,
+                    };
+                    content::render_theme_search(engine, &chrome, page).await
                 }
             },
             |rendered| matches!(rendered, Some(Err(e)) if is_host_failure(e)),
@@ -243,6 +264,37 @@ fn form_result_sample() -> content::FormResult {
         back_url: "/".to_owned(),
         form_title: "Sample Form".to_owned(),
     }
+}
+
+/// The search the results sample renders: the contract's two sample results, one with a date
+/// and an excerpt and one with neither.
+fn search_sample() -> (Query, Ranked) {
+    let [(first_title, first_path), (second_title, second_path)] =
+        crate::themes::SEARCH_SAMPLE_RESULTS;
+    let hit = |id, kind, title: &str, path: &str, summary: &str, published_at| Hit {
+        key: EntryKey { kind, id },
+        shown: EntryShown {
+            title: title.to_owned(),
+            path: path.to_owned(),
+            summary: summary.to_owned(),
+            published_at,
+        },
+    };
+    let ranked = Ranked {
+        total: 2,
+        hits: vec![
+            hit(
+                1,
+                EntryKind::Post,
+                first_title,
+                first_path,
+                "A sample result's excerpt.",
+                Some(1_709_640_000_000),
+            ),
+            hit(2, EntryKind::Page, second_title, second_path, "", None),
+        ],
+    };
+    (Query::parse(crate::themes::SEARCH_SAMPLE_QUERY), ranked)
 }
 
 /// The front page's second page.

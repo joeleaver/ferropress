@@ -6,7 +6,7 @@ use axum::body::Body;
 use axum::http::{Request, StatusCode};
 use tower::ServiceExt;
 
-use super::{ADMIN_PARITY, Coverage};
+use super::{ADMIN_PARITY, Coverage, VISITOR_PARITY};
 use crate::mcp::tests::boot;
 use crate::router;
 
@@ -181,6 +181,7 @@ fn table_tools_and_served_tools_agree() {
     let served: BTreeSet<String> = crate::mcp::tool_names(state).into_iter().collect();
     let named: BTreeSet<String> = ADMIN_PARITY
         .iter()
+        .chain(VISITOR_PARITY)
         .filter_map(|e| match e.mcp {
             Coverage::Tools(tools) => Some(tools.iter().map(|t| (*t).to_owned())),
             _ => None,
@@ -206,6 +207,59 @@ fn every_not_yet_names_its_unit_and_every_never_says_why() {
             Coverage::Tools(tools) => assert!(!tools.is_empty(), "{entry:?}"),
             Coverage::NotYet(unit) => assert!(unit.starts_with("mcp-"), "{entry:?}"),
             Coverage::Never(why) => assert!(why.len() > 20, "{entry:?}"),
+        }
+    }
+}
+
+/// Each [`VISITOR_PARITY`] entry is a real public route: a request with sample words
+/// answers 200 with the search answer's own `no-store` and `noindex` (the front page, which a
+/// lost `/?s=` route would fall through to, sends neither), through the router a visitor
+/// reaches. A new entry needs its sample here.
+#[tokio::test]
+async fn every_visitor_entry_is_really_served() {
+    let dir = tempfile::tempdir().unwrap();
+    let (_store, state) = boot(dir.path());
+    let sample = |path: &str| match path {
+        "/?s=" => "/?s=garden",
+        "/api/search" => "/api/search?q=garden",
+        other => panic!("give {other} a sample request in this test"),
+    };
+    for entry in VISITOR_PARITY {
+        let resp = router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .method(entry.method)
+                    .uri(sample(entry.path))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), StatusCode::OK, "{entry:?}");
+        let header = |name: &str| {
+            resp.headers()
+                .get(name)
+                .and_then(|v| v.to_str().ok())
+                .map(str::to_owned)
+        };
+        match entry.path {
+            "/?s=" => {
+                assert_eq!(
+                    header("cache-control").as_deref(),
+                    Some("no-store"),
+                    "{entry:?}"
+                );
+                assert_eq!(
+                    header("x-robots-tag").as_deref(),
+                    Some("noindex"),
+                    "{entry:?}"
+                );
+            }
+            "/api/search" => assert!(
+                header("content-type").is_some_and(|t| t.starts_with("application/json")),
+                "{entry:?}"
+            ),
+            other => panic!("say what {other} answers with in this test"),
         }
     }
 }
