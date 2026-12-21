@@ -41,6 +41,7 @@ fn image(
         align: align.map(str::to_owned),
         href: href.map(str::to_owned),
         width,
+        enlarge: false,
     }
 }
 
@@ -113,7 +114,10 @@ fn values_the_renderer_cant_trust_are_left_out() {
 #[test]
 fn a_gallery_is_a_figure_of_figures_with_its_columns() {
     let out = html(vec![block(
-        BlockKind::Gallery { columns: Some(3) },
+        BlockKind::Gallery {
+            columns: Some(3),
+            enlarge: false,
+        },
         vec![
             block(image(vec![run("one", &[], None)], None, None, None), vec![]),
             // Not an image: left out of the grid rather than breaking it.
@@ -143,7 +147,10 @@ fn a_gallery_without_columns_or_images() {
     let one = || block(image(vec![], None, None, None), vec![]);
     assert!(
         html(vec![block(
-            BlockKind::Gallery { columns: None },
+            BlockKind::Gallery {
+                columns: None,
+                enlarge: false
+            },
             vec![one()]
         )])
         .starts_with("<figure class=\"fp-gallery\"><figure")
@@ -151,13 +158,22 @@ fn a_gallery_without_columns_or_images() {
     // Out of range: no attribute rather than a grid the theme has no rule for.
     assert!(
         html(vec![block(
-            BlockKind::Gallery { columns: Some(40) },
+            BlockKind::Gallery {
+                columns: Some(40),
+                enlarge: false
+            },
             vec![one()]
         )])
         .starts_with("<figure class=\"fp-gallery\"><figure")
     );
     assert_eq!(
-        html(vec![block(BlockKind::Gallery { columns: Some(2) }, vec![])]),
+        html(vec![block(
+            BlockKind::Gallery {
+                columns: Some(2),
+                enlarge: false
+            },
+            vec![]
+        )]),
         ""
     );
 }

@@ -70,6 +70,17 @@ impl GBlock {
         self.attrs.get(key).and_then(Value::as_str)
     }
 
+    /// Whether the block turns WordPress's "enlarge on click" on for itself
+    /// (`"lightbox":{"enabled":true}`, WordPress 6.4+). Left out, WordPress uses the theme's
+    /// or the site's global setting, which an export doesn't carry.
+    pub fn lightbox_enabled(&self) -> bool {
+        self.attrs
+            .get("lightbox")
+            .and_then(|l| l.get("enabled"))
+            .and_then(Value::as_bool)
+            == Some(true)
+    }
+
     /// A numeric attribute, also from a numeric string.
     pub fn attr_u64(&self, key: &str) -> Option<u64> {
         match self.attrs.get(key)? {

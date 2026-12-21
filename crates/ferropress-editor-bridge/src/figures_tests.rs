@@ -48,6 +48,7 @@ fn figure() -> BlockKind {
         align: Some("wide".to_owned()),
         href: Some("https://example.com/full.jpg".to_owned()),
         width: Some(640),
+        enlarge: false,
     }
 }
 
@@ -58,7 +59,10 @@ fn gallery() -> Block {
         *href = Some("/about/".to_owned());
     }
     blk(
-        BlockKind::Gallery { columns: Some(3) },
+        BlockKind::Gallery {
+            columns: Some(3),
+            enlarge: false,
+        },
         vec![
             blk(BlockKind::image(MEDIA, "one"), vec![]),
             blk(second, vec![]),
@@ -324,6 +328,7 @@ fn an_inline_image_keeps_its_width_and_a_rule_is_a_separator() {
             align: None,
             href: None,
             width: Some(240),
+            enlarge: false,
         }
     );
     assert_eq!(tree.blocks[1].kind, BlockKind::Separator {});

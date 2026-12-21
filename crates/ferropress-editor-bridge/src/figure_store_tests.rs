@@ -28,7 +28,10 @@ fn image(media: &str) -> Block {
 fn gallery(images: Vec<Block>) -> Block {
     Block {
         uid: uuid::Uuid::new_v4().to_string(),
-        kind: BlockKind::Gallery { columns: None },
+        kind: BlockKind::Gallery {
+            columns: None,
+            enlarge: false,
+        },
         children: images,
         style: None,
     }

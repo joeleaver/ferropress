@@ -84,6 +84,7 @@ fn plaintext_flattens_prose_and_recurses_children() {
                 align: None,
                 href: None,
                 width: None,
+                enlarge: false,
             },
             vec![],
         ),
@@ -181,6 +182,7 @@ fn image(media: &str) -> BlockKind {
         align: None,
         href: None,
         width: None,
+        enlarge: false,
     }
 }
 
@@ -202,7 +204,10 @@ fn plaintext_reads_gallery_captions_and_line_breaks_and_skips_separators() {
         ),
         block(BlockKind::Separator {}, vec![]),
         block(
-            BlockKind::Gallery { columns: Some(3) },
+            BlockKind::Gallery {
+                columns: Some(3),
+                enlarge: false,
+            },
             vec![block(captioned, vec![]), block(image("m2"), vec![])],
         ),
     ]);
@@ -260,7 +265,13 @@ fn a_tree_stored_in_the_import_shape_parses_and_round_trips() {
     assert_eq!(href.as_deref(), Some("https://example.com/full.jpg"));
     assert_eq!(*width, Some(300));
     assert_eq!(tree.blocks[1].kind, BlockKind::Separator {});
-    assert_eq!(tree.blocks[2].kind, BlockKind::Gallery { columns: Some(3) });
+    assert_eq!(
+        tree.blocks[2].kind,
+        BlockKind::Gallery {
+            columns: Some(3),
+            enlarge: false
+        }
+    );
     tree.validate().unwrap();
     assert_eq!(tree.to_json_value().unwrap(), stored);
 }
@@ -289,7 +300,10 @@ fn type_name_is_the_wire_tag() {
             font_size: None,
         },
         image("m"),
-        BlockKind::Gallery { columns: None },
+        BlockKind::Gallery {
+            columns: None,
+            enlarge: false,
+        },
         BlockKind::Separator {},
         BlockKind::layout(),
         BlockKind::cell(),
@@ -377,20 +391,29 @@ fn validate_refuses_bad_image_values_and_names_the_block() {
 #[test]
 fn validate_holds_a_gallery_to_images_and_its_column_range() {
     validate_one(
-        BlockKind::Gallery { columns: Some(8) },
+        BlockKind::Gallery {
+            columns: Some(8),
+            enlarge: false,
+        },
         vec![block(image("a"), vec![]), block(image("b"), vec![])],
     )
     .unwrap();
     for c in [0, 9] {
         let err = validate_one(
-            BlockKind::Gallery { columns: Some(c) },
+            BlockKind::Gallery {
+                columns: Some(c),
+                enlarge: false,
+            },
             vec![block(image("a"), vec![])],
         )
         .unwrap_err();
         assert!(err.contains("columns"), "{err}");
     }
     let err = validate_one(
-        BlockKind::Gallery { columns: None },
+        BlockKind::Gallery {
+            columns: None,
+            enlarge: false,
+        },
         vec![
             block(image("a"), vec![]),
             block(
@@ -453,7 +476,14 @@ fn validate_refuses_an_image_with_children() {
 
 #[test]
 fn validate_refuses_an_empty_gallery() {
-    let err = validate_one(BlockKind::Gallery { columns: None }, vec![]).unwrap_err();
+    let err = validate_one(
+        BlockKind::Gallery {
+            columns: None,
+            enlarge: false,
+        },
+        vec![],
+    )
+    .unwrap_err();
     assert!(
         err.contains("blocks[0] (gallery)") && err.contains("at least one image"),
         "{err}"
@@ -473,7 +503,10 @@ fn with_uid(uid: &str, kind: BlockKind, children: Vec<Block>) -> Block {
 fn validate_refuses_two_images_of_a_gallery_sharing_a_uid() {
     let tree = BlockTree::from_blocks(vec![with_uid(
         "g",
-        BlockKind::Gallery { columns: None },
+        BlockKind::Gallery {
+            columns: None,
+            enlarge: false,
+        },
         vec![
             with_uid("same", image("a"), vec![]),
             with_uid("same", image("b"), vec![]),

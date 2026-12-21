@@ -3,7 +3,7 @@
 
 use super::*;
 use crate::content::lightbox::{LIGHTBOX_ITEM_DROPPED, LIGHTBOX_LAYOUT_DROPPED};
-use crate::content::version::{LIGHTBOX_LOST, Summary, earlier_codes};
+use crate::content::version::{ENLARGE_DROPPED, LIGHTBOX_LOST, Summary, earlier_codes};
 
 const UPLOADS: &str = "https://www.example.org/wp-content/uploads";
 /// The plugin's own demo picture, which an old block saved as each thumbnail.
@@ -38,7 +38,7 @@ fn pictures(gallery: &Block) -> Vec<(String, String, String, Option<String>)> {
 }
 
 #[test]
-fn a_gallery_shows_its_pictures_three_to_a_row_with_captions_and_links() {
+fn a_gallery_shows_its_pictures_three_to_a_row_with_captions_enlarging_on_click() {
     let fx = Fixture::new();
     let body = lightbox(serde_json::json!({
         "cId": "abc", "lightboxType": "gallery",
@@ -53,7 +53,10 @@ fn a_gallery_shows_its_pictures_three_to_a_row_with_captions_and_links() {
     let gallery = &out.tree.blocks[0];
     assert!(matches!(
         gallery.kind,
-        BlockKind::Gallery { columns: Some(3) }
+        BlockKind::Gallery {
+            columns: Some(3),
+            enlarge: true
+        }
     ));
     let pics = pictures(gallery);
     assert_eq!(pics.len(), 2);
@@ -62,13 +65,16 @@ fn a_gallery_shows_its_pictures_three_to_a_row_with_captions_and_links() {
     assert_eq!(pics[0].2, "On the night train", "the caption, read as HTML");
     assert_eq!(pics[1].0, "aaaa0021");
     assert_eq!(pics[1].2, "");
-    // Each links to its full-size picture, now in the media library.
-    for (media, _, _, href) in &pics {
-        assert_eq!(
-            href.as_deref(),
-            Some(ferropress_core::media_url(media).as_str())
-        );
+    // The gallery enlarges on click in their place: no image links or enlarges itself.
+    for (_, _, _, href) in &pics {
+        assert_eq!(href.as_deref(), None);
     }
+    assert!(
+        gallery
+            .children
+            .iter()
+            .all(|b| matches!(b.kind, BlockKind::Image { enlarge: false, .. }))
+    );
     // The thumbnail is never read: nothing to fetch from the plugin's host.
     assert!(out.external_images.is_empty(), "{:?}", out.external_images);
     let json = serde_json::to_string(&out.tree).unwrap();
@@ -93,7 +99,7 @@ fn the_desktop_column_count_is_kept() {
         }));
         let out = fx.convert_str(&body, 1);
         assert!(
-            matches!(out.tree.blocks[0].kind, BlockKind::Gallery { columns: Some(c) } if c == want),
+            matches!(out.tree.blocks[0].kind, BlockKind::Gallery { columns: Some(c), .. } if c == want),
             "{columns}: {:?}",
             out.tree.blocks[0].kind
         );
@@ -258,7 +264,10 @@ fn a_converter_before_17_left_the_gallery_out() {
     let now = Summary::of(&fx.convert_str(&body, 1));
     assert!(now.holds_lightbox);
     assert!(earlier_codes(16, &now, None).contains(LIGHTBOX_LOST));
-    assert_eq!(earlier_codes(17, &now, None), now.codes);
+    // Converter 17 linked its pictures to their files: 18 makes the gallery enlarge.
+    let at_17 = earlier_codes(17, &now, None);
+    assert!(!at_17.contains(LIGHTBOX_LOST) && at_17.contains(ENLARGE_DROPPED));
+    assert_eq!(earlier_codes(18, &now, None), now.codes);
     // Another kind of lightbox is left out as before: nothing to convert again for.
     let button = lightbox(serde_json::json!({"lightboxType": "button"}));
     let other = Summary::of(&fx.convert_str(&button, 1));

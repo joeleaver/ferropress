@@ -506,6 +506,7 @@ impl Converter<'_, '_> {
             width: code.attr("width").and_then(|w| w.parse().ok()),
             caption,
             link,
+            enlarge: false,
         };
         self.image(img, hint).into_blocks()
     }
@@ -602,6 +603,7 @@ impl Converter<'_, '_> {
                 align: None,
                 href,
                 width: None,
+                enlarge: false,
             }));
         }
         // WordPress: 3 columns by default; 0 means one row of them all.

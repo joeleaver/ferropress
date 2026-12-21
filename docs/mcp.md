@@ -133,14 +133,19 @@ Markdown as `![alt text](/media/<uuid>)`, alone in its paragraph.
 
 What Markdown has no words for goes through `block_tree` (a read's `markdown_omits` names it):
 
-- **An image's caption, alignment, link and width.** An `image` block is
+- **An image's caption, alignment, link, width and enlarge on click.** An `image` block is
   `{"type": "image", "media": "<uuid>", "alt": "…", "caption": [runs], "align": "left" | "right" |
-  "center" | "wide" | "full", "href": "https://…", "width": 640}`; every field after `alt` may be
-  left out. The caption is inline runs, like a paragraph's, so it can hold bold, links and line
-  breaks. The width is in pixels, 1 to 10000. An image has no `children`.
-- **A gallery**: `{"type": "gallery", "columns": 3}` whose `children` are one or more image blocks
-  and nothing else. `columns` (1 to 8) may be left out for the theme's own choice. In Markdown a gallery reads
-  as its images one after another.
+  "center" | "wide" | "full", "href": "https://…", "width": 640, "enlarge": true}`; every field
+  after `alt` may be left out. The caption is inline runs, like a paragraph's, so it can hold bold,
+  links and line breaks. The width is in pixels, 1 to 10000. `"enlarge": true` opens the picture
+  full size in an overlay when it is clicked (the editor's *Enlarge on click*,
+  [docs/themes.md](themes.md#enlarge-on-click)); such an image links to its own full-size file,
+  so it takes no `href` (both is refused). An image has no `children`.
+- **A gallery**: `{"type": "gallery", "columns": 3, "enlarge": true}` whose `children` are one or
+  more image blocks and nothing else. `columns` (1 to 8) may be left out for the theme's own
+  choice. `"enlarge": true` enlarges every picture in it that has no link of its own, with
+  previous and next between them; a gallery that enlarges leaves `enlarge` off its images. In
+  Markdown a gallery reads as its images one after another.
 - **Layouts and spacers**: see [Layouts](#layouts) below. In Markdown a layout reads as its
   cells' blocks one after another, and a spacer as nothing.
 - **A button**: `{"type": "button", "label": "Book a call", "href": "/contact", "align": "center",

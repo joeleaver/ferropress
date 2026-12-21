@@ -64,3 +64,8 @@
 .figcard__add:hover { border-color: var(--minium); color: var(--minium); }
 .figcard__missing { display: grid; place-items: center; min-height: 6rem; border-radius: var(--radius);
   background: var(--paper-sink); color: var(--steel); font-size: .85rem; }
+/* Enlarge on click: a checkbox in the bar, beside the style. */
+.figcard__check { display: inline-flex; align-items: center; gap: .35rem; font: 500 .76rem/1 var(--ff-ui); color: var(--ink-2); cursor: pointer; }
+.figcard__check input { accent-color: var(--minium); margin: 0; }
+.figcard__check input:focus-visible { outline: 2px solid var(--minium-wash); outline-offset: 2px; }
+.figcard__fields input:disabled { color: var(--steel); background: transparent; }

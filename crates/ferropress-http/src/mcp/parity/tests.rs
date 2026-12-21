@@ -242,22 +242,24 @@ async fn every_visitor_entry_is_really_served() {
                 .and_then(|v| v.to_str().ok())
                 .map(str::to_owned)
         };
-        if entry.path == "/?s=" {
-            assert_eq!(
-                header("cache-control").as_deref(),
-                Some("no-store"),
-                "{entry:?}"
-            );
-            assert_eq!(
-                header("x-robots-tag").as_deref(),
-                Some("noindex"),
-                "{entry:?}"
-            );
-        } else {
-            assert!(
+        match entry.path {
+            "/?s=" => {
+                assert_eq!(
+                    header("cache-control").as_deref(),
+                    Some("no-store"),
+                    "{entry:?}"
+                );
+                assert_eq!(
+                    header("x-robots-tag").as_deref(),
+                    Some("noindex"),
+                    "{entry:?}"
+                );
+            }
+            "/api/search" => assert!(
                 header("content-type").is_some_and(|t| t.starts_with("application/json")),
                 "{entry:?}"
-            );
+            ),
+            other => panic!("say what {other} answers with in this test"),
         }
     }
 }

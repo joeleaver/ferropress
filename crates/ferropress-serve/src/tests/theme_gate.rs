@@ -18,7 +18,7 @@ fn example_dir() -> std::path::PathBuf {
 }
 
 /// The example theme as a tree.
-fn example_tree() -> BTreeMap<String, Vec<u8>> {
+pub(super) fn example_tree() -> BTreeMap<String, Vec<u8>> {
     ThemeFiles::read_dir(&example_dir())
         .expect("the example theme reads")
         .into_map()
@@ -58,7 +58,7 @@ fn files(tree: BTreeMap<String, Vec<u8>>) -> ThemeFiles {
 }
 
 /// `tree` with `file`'s text passed through `edit`.
-fn edited(
+pub(super) fn edited(
     mut tree: BTreeMap<String, Vec<u8>>,
     file: &str,
     edit: impl FnOnce(String) -> String,
@@ -100,13 +100,13 @@ async fn seed_root_term_beside(
 /// A seeded site: twelve published posts (so the front page has a page 2), a draft, three
 /// pages (one Wide, the oldest, so the sample must reach for it), a category with a child, and
 /// a tag.
-struct Site {
+pub(super) struct Site {
     _dir: tempfile::TempDir,
     counting: Arc<CountingStore>,
     gate: GateSite,
 }
 
-async fn seeded_site() -> Site {
+pub(super) async fn seeded_site() -> Site {
     let dir = tempfile::tempdir().unwrap();
     let (store, _blobs, _theme) = boot(dir.path());
     let mut posts = Vec::new();
@@ -182,7 +182,7 @@ async fn seeded_site() -> Site {
     }
 }
 
-async fn run(
+pub(super) async fn run(
     site: &Site,
     theme_id: &str,
     live: BTreeMap<String, Vec<u8>>,
@@ -200,7 +200,7 @@ async fn run(
 }
 
 /// Every step passed with no issue at all.
-fn assert_clean(report: &GateReport) {
+pub(super) fn assert_clean(report: &GateReport) {
     let issues: Vec<_> = report.issues().collect();
     assert!(
         issues.is_empty(),
