@@ -130,24 +130,23 @@ impl ServeEngine {
     }
 
     /// Evict the comments feed of the entry a `Comment` change is on, keeping the comment
-    /// counts current on the way. The counts handle remembers every comment's entry, a deleted
-    /// one's too; a delete it does not know is of a comment no entry's feed lists (on nothing,
-    /// or cascaded from an entry whose delete already evicted its feed). Without the handle
-    /// (tests), a create or update reads the entry from the store, and a delete, whose links
-    /// are gone, evicts every entry's feed.
+    /// counts current on the way. The counts handle remembers the entry of every comment it
+    /// has seen, a deleted one's too; without it (tests), a create or update reads the entry
+    /// from the store. When the entry cannot be known, every entry's feed is evicted: a feed
+    /// may have been built from the store before the loop reached this change, so a comment
+    /// created and deleted while the loop lags (a delete the handle never saw, or a create
+    /// whose comment is already gone) may still be listed in some feed.
     pub(super) async fn apply_comment_to_entry_feed(&self, change: &Change) -> CoreResult<()> {
         let entry = match (&self.comment_counts, change.kind) {
             (Some(counts), _) => counts.apply_comment_change(&self.store, change).await?,
-            (None, ChangeKind::Delete) => {
-                return self.evict_entry_comments_feeds(change.version).await;
-            }
+            (None, ChangeKind::Delete) => None,
             (None, ChangeKind::Create | ChangeKind::Update) => {
                 crate::comment_counts::read_entry(&self.store, change.object_id).await?
             }
         };
         match entry {
             Some(entry) => self.evict_entry_comments_feed(entry, change.version).await,
-            None => Ok(()),
+            None => self.evict_entry_comments_feeds(change.version).await,
         }
     }
 

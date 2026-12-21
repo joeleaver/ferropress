@@ -307,6 +307,44 @@ async fn an_unremembered_comment_delete_evicts_every_entry_feed() {
 }
 
 #[tokio::test]
+async fn a_comment_created_and_deleted_while_the_loop_lags_leaves_no_feed_listing_it() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (store, blobs, _) = boot(tmp.path());
+    let a = seed_feed_post(&store, "a", "A", "u-a", 1_000).await;
+    let b = seed_feed_post(&store, "b", "B", "u-b", 2_000).await;
+    // The handle was loaded before the comment existed, so it never learns its entry.
+    let counts = crate::CommentCountsHandle::new(crate::load_comment_counts(&store).await.unwrap());
+    let comment = seed_comment(&store, "post", a, "Ada", "approved", 5_000).await;
+    // A request builds `a`'s feed from the store before the loop reaches the create.
+    let (ka, _) = warm(&store, &blobs, a, b).await;
+    store
+        .delete(&TypeName::from(COMMENT_TYPE), comment)
+        .await
+        .unwrap();
+
+    let engine = engine(&store, &blobs).with_comment_counts(counts);
+    for (kind, version) in [(ChangeKind::Create, 2), (ChangeKind::Delete, 3)] {
+        engine
+            .apply_change(&comment_change(kind, comment, version))
+            .await
+            .unwrap();
+    }
+    assert!(
+        !blobs.exists(&ka).await.unwrap(),
+        "the feed listing the deleted comment is gone"
+    );
+    let rss = serve(
+        &store,
+        &PrerenderCache::new(Arc::clone(&blobs)),
+        &SiteSettings::defaults(),
+        "a",
+        FeedFormat::Rss,
+    )
+    .await;
+    assert!(!rss.contains("By: Ada"), "rebuilt without it: {rss}");
+}
+
+#[tokio::test]
 async fn an_entry_delete_evicts_its_own_feed_only() {
     let tmp = tempfile::tempdir().unwrap();
     let (store, blobs, _) = boot(tmp.path());
