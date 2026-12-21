@@ -41,9 +41,9 @@ fn showcase_theme(dir: &Path) -> ThemeEngine {
         (
             "page-showcase.html",
             "{% extends \"base.html\" %}{% block main %}<main>{{ body | safe }}</main><ol>\
-             {% for post in recent_posts %}<li href=\"{{ post.url }}\" more=\"{{ post.has_more }}\">\
-             {{ post.title }}|<lead>{{ post.lead | safe }}</lead><body>{{ post.body | safe }}</body>\
-             </li>{% endfor %}</ol>{% endblock %}",
+             {% for post in recent_posts %}<li href=\"{{ post.url }}\" more=\"{{ post.has_more }}\" \
+             date=\"{{ post.dateline }}\" excerpt=\"{{ post.excerpt }}\">{{ post.title }}|<lead>{{ post.lead | safe }}</lead><body>{{ post.body | safe }}</body>\
+             </li>{% endfor %}</ol><home>{{ is_home }}</home>{% endblock %}",
         ),
     ];
     for (name, source) in files {
@@ -84,7 +84,7 @@ async fn seed_dated_post(
 }
 
 /// A published page at `path` rendered with `template`.
-async fn seed_templated_page(store: &Arc<dyn RhypeStore>, path: &str, template: &str) {
+async fn seed_templated_page(store: &Arc<dyn RhypeStore>, path: &str, template: &str) -> ObjectId {
     let id = seed_page_with_block_tree(
         store,
         path,
@@ -103,6 +103,7 @@ async fn seed_templated_page(store: &Arc<dyn RhypeStore>, path: &str, template: 
         .update(&TypeName::from(PAGE_TYPE), id, patch)
         .await
         .expect("setting the page's template");
+    id
 }
 
 /// The titles of the rows a `showcase` page lists, in order.
@@ -253,4 +254,48 @@ async fn a_post_with_a_break_is_listed_with_its_lead() {
         html.contains("After."),
         "the whole body is there too: {html}"
     );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_static_front_page_with_the_template_lists_them_and_keeps_them_true() {
+    let themes = tempfile::tempdir().unwrap();
+    let mut site = LiveSite::new().with_theme(showcase_theme(themes.path()));
+    seed_dated_post(&site.store, "first", "First", 1_000, "First body.").await;
+    let second = seed_dated_post(&site.store, "second", "Second", 2_000, "Second body.").await;
+    let front = seed_templated_page(&site.store, "front", "showcase").await;
+    seed_setting(&site.store, "reading.show_on_front", "\"page\"").await;
+    seed_setting(&site.store, "reading.page_on_front", &front.0.to_string()).await;
+    site.start().await;
+
+    // The site root is the page, rendered with its template as the one context where
+    // `is_home` is true, listing the newest posts with a listing row's fields.
+    let html = site.html("/").await;
+    assert_eq!(listed(&html), ["Second", "First"], "{html}");
+    assert!(html.contains("<home>true</home>"), "{html}");
+    assert!(
+        html.contains("<main><p>The page's own words.</p></main><ol>"),
+        "{html}"
+    );
+    assert!(
+        html.contains("excerpt=\"Second body.\"") && !html.contains("date=\"\""),
+        "every row has its excerpt and dateline: {html}"
+    );
+
+    // Publishing, retitling and unpublishing posts reaches the cached front page.
+    seed_dated_post(&site.store, "third", "Third", 3_000, "Third body.").await;
+    listing(&site, "/", &["Third", "Second"]).await;
+    site.update(
+        POST_TYPE,
+        second,
+        vec![("title", Value::String("Second, again".into()))],
+    )
+    .await;
+    listing(&site, "/", &["Third", "Second, again"]).await;
+    site.update(
+        POST_TYPE,
+        second,
+        vec![("status", Value::String(Status::Draft.as_str().to_owned()))],
+    )
+    .await;
+    listing(&site, "/", &["Third", "First"]).await;
 }
