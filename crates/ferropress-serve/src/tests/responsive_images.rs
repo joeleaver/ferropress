@@ -42,6 +42,7 @@ fn image_body(media: &str) -> serde_json::Value {
             align: None,
             href: None,
             width: None,
+            enlarge: false,
         },
         children: Vec::new(),
         style: None,

@@ -502,7 +502,10 @@ fn a_plain_image_with_a_width_and_a_figure_and_gallery_are_named_as_omitted() {
         block(figure, Vec::new()),
         block(sized, Vec::new()),
         block(
-            BlockKind::Gallery { columns: Some(2) },
+            BlockKind::Gallery {
+                columns: Some(2),
+                enlarge: false,
+            },
             vec![
                 block(BlockKind::image(MEDIA, "one"), Vec::new()),
                 block(BlockKind::image(MEDIA, "two"), Vec::new()),

@@ -71,6 +71,7 @@ showcase = { label = "Showcase", recent_posts = 4 }   # see "Recent posts on a p
 
 [listing]                            # optional, see "Listing excerpts"
 excerpt_chars = 270
+terms = false                        # optional, see "Terms on listing rows"
 
 [block_styles.card]                  # optional, see "Block styles"
 label = "Card"
@@ -92,7 +93,7 @@ max = 10
 | `[widget_areas]` | The widget areas the theme renders, as `key = "Label"`. Keys use ASCII letters, digits, `-` and `_`, and may not start with `_`. Templates read an area as `widgets.<key>` (or `widgets["below-post"]` for a key with a `-`). Every page gets `widgets`, so an area may be drawn in any template core renders: `base.html` (every page), `single.html`, `page-wide.html`, a declared page template's `page-<name>.html`, `home.html` (the front page and archives), `404.html` or `form.html`. The [contract check](#checking-a-theme-against-the-contract) passes an area that at least one of them shows; one drawn in none of them (only in a partial no page includes, say) fails. Absent means none. |
 | `[page_templates]` | The theme's own page templates, as `name = "Label"`, or as a table `name = { label = "Label", recent_posts = 4 }` for one that also lists the site's newest posts, each rendered from `page-<name>.html`. See [Page templates](#page-templates) and [Recent posts on a page](#recent-posts-on-a-page). |
 | `[settings.<key>]` | An option the site owner can set in the admin, read by templates as `theme_settings.<key>`. See [Theme options](#theme-options). |
-| `[listing]` | How listings present their rows. `excerpt_chars` is the length of a row's derived excerpt. See [Listing excerpts](#listing-excerpts). |
+| `[listing]` | How listings present their rows. `excerpt_chars` is the length of a row's derived excerpt. See [Listing excerpts](#listing-excerpts). `terms = false` says rows show no terms. See [Terms on listing rows](#terms-on-listing-rows). |
 | `[block_styles.<name>]` | A named look an author can give a block, drawn by the theme's CSS. See [Block styles](#block-styles). |
 | `[[font_sizes]]` | A named text size an author can give a paragraph or heading, drawn by the theme's CSS. See [Font sizes](#font-sizes). |
 | `[[colors]]` | A named text colour an author can give words, drawn by the theme's CSS. See [Text colours](#text-colours). |
@@ -114,6 +115,36 @@ mistake in `theme.toml`.
 Switching to a theme with a different length rebuilds nothing: listings are cached with the
 start of each post's text, and the excerpt is cut to the active theme's length when the page is
 served.
+
+### Terms on listing rows
+
+Every listing row carries its post's terms (`posts[].terms`), and by default a theme shows
+them: the [contract check](#checking-a-theme-against-the-contract) requires a row to show at
+least one chip's name and link. Some themes show no categories or tags on their listings at
+all, as many WordPress themes' archives and blog pages do. A theme like that says so:
+
+```toml
+[listing]
+terms = false
+```
+
+It changes nothing that is served: rows still carry their terms, and the single page is checked
+as before. It changes what the check holds the rows to, in two ways:
+
+- `home.html`, and every template it pulls in by name with `{% include %}`, `{% import %}` or
+  `{% from … import %}`, must not mention `terms` in template code at all: not as
+  `post.terms`, not as `post["terms"]`, not in a branch that is off by default. HTML text,
+  comments and `{% raw %}` blocks don't count. A template it imports from is checked whole, so
+  keep single-page macros that read `terms` out of it. `{% extends %}` is not followed:
+  `base.html` may read the single page's `terms`.
+- The listing must render exactly the same with terms on its rows as without them. The check
+  renders the first and second page of the front page, and a term, a date and an author
+  archive, each with twelve rows of several kinds (with a read-more break, with an excerpt,
+  with a featured image) and one to three chips a row.
+
+A theme that declares `terms = false` but still reads a row's terms fails `term-chips`, and
+the failure says to show none or drop the declaration. `terms` must be `true` or `false`;
+absent means `true`.
 
 ## Theme options
 
@@ -632,8 +663,8 @@ window is `<a href="…" target="_blank" rel="noopener">`; any other is `<a href
 
 | Block | Markup |
 |---|---|
-| Image | `<figure class="fp-image fp-align-left">` holding the `<img>` (with `width="640"` when the author set one), wrapped in `<a href>` when it links somewhere, then `<figcaption>` when it has a caption. Each part is left out when unset; `fp-align-*` is one of `left`, `right`, `center`, `wide`, `full`, or absent for the theme's default placement. |
-| Gallery | `<figure class="fp-gallery" data-columns="3">` holding its images, each an image figure as above. `data-columns` (1–8) is absent when the author left it to the theme. |
+| Image | `<figure class="fp-image fp-align-left">` holding the `<img>` (with `width="640"` when the author set one), wrapped in `<a href>` when it links somewhere, or in `<a class="fp-enlarge" href="/media/<id>" data-fp-enlarge>` when it [enlarges on click](#enlarge-on-click), then `<figcaption>` when it has a caption. Each part is left out when unset; `fp-align-*` is one of `left`, `right`, `center`, `wide`, `full`, or absent for the theme's default placement. A picture that enlarges is followed by `<script type="module" src="/_fp/enlarge.js">`. |
+| Gallery | `<figure class="fp-gallery" data-columns="3">` holding its images, each an image figure as above. `data-columns` (1–8) is absent when the author left it to the theme. A gallery that [enlarges on click](#enlarge-on-click) is followed by `<script type="module" src="/_fp/enlarge.js">`, once. |
 | Separator | `<hr>` |
 | Read-more break | `<span id="more" class="fp-more"></span>`: nothing to see, only the anchor a listing's "Continue reading" lands on (new in 0.14.0). In a listing's `posts[].body` the id carries the row's prefix (`id="12-more"`), so several rows shown in full don't repeat it. See [Read more](#read-more). |
 | Layout | `<div class="fp-layout" data-stack="narrow">` holding its cells, each a `<div class="fp-cell">` holding the cell's blocks (layouts included). See [Layouts](#layouts) below. |
@@ -921,6 +952,78 @@ stylesheet. A 150-pixel listing thumbnail would be:
 On a high-density screen the browser picks a copy at twice that (here the 320-pixel one), still a
 few tens of kilobytes where the original may be megabytes. Without a `srcset` the browser downloads
 the original, whatever size the image is shown at.
+
+### Enlarge on click
+
+New in the release after 0.14.0. An image or a gallery can **enlarge on click**: clicking the
+picture opens it full size in an overlay, as WordPress's "enlarge on click" and lightbox plugins
+do. The author turns it on per block (the editor's "Enlarge on click", MCP's `enlarge`); an import
+carries WordPress's setting over ([Importing](import.md#enlarge-on-click)). Core renders it
+inside `body`, so a theme needs no change for it to work; it only styles it.
+
+The picture is baked as a plain link to its own full-size file, so a visitor without JavaScript
+(or a feed reader) simply opens the picture:
+
+```html
+<figure class="fp-image">
+  <a class="fp-enlarge" href="/media/<id>" data-fp-enlarge><img src="/media/<id>" … alt="A harbour at dawn"></a>
+  <figcaption>The harbour at dawn</figcaption>
+</figure>
+<script type="module" src="/_fp/enlarge.js"></script>
+```
+
+A picture with no alt text adds `aria-label="Enlarge image"` to its link, so the link always has
+a name. In a gallery that enlarges, every picture without a link of its own gets the link; one the
+author linked somewhere keeps that link and stays out of the overlay. The script tag follows the
+gallery, once.
+
+**`/_fp/enlarge.js`** is core's small script for it, loaded only by a page that shows such a
+picture. It marks each link `aria-haspopup="dialog"`, and a plain click (not one that asks for a new
+tab) opens the overlay at the end of `<body>`:
+
+```html
+<dialog class="fp-lightbox" aria-modal="true" aria-label="A harbour at dawn" aria-describedby="fp-lightbox-caption" open>
+  <button type="button" class="fp-lightbox__close" aria-label="Close">×</button>
+  <p class="fp-lightbox__count" aria-live="polite">Image 2 of 5<span class="fp-lightbox__alt">: A harbour at dawn</span></p>
+  <figure class="fp-lightbox__figure">
+    <img class="fp-lightbox__img" src="/media/<id>" srcset="…" sizes="100vw" alt="A harbour at dawn">
+    <figcaption class="fp-lightbox__caption" id="fp-lightbox-caption">The harbour at dawn</figcaption>
+  </figure>
+  <button type="button" class="fp-lightbox__prev" aria-label="Previous image">‹</button>
+  <button type="button" class="fp-lightbox__next" aria-label="Next image">›</button>
+</dialog>
+```
+
+- It shows the full-size file, letting the browser pick from the picture's own `srcset` at the
+  screen's width, and a copy of the picture's caption (links in it work; its ids are left off).
+- In a gallery, previous and next (and the arrow keys) step through the gallery's enlarging
+  pictures, wrapping round at the ends, and `fp-lightbox__count` says which one is shown; screen
+  readers hear it as it changes, with the picture's alt text (in `fp-lightbox__alt`, which core's
+  look hides from sight). A lone picture has no count (it is `hidden` and empty) and no previous or
+  next (they are taken out of the overlay).
+- It closes on Escape, the close button, or a click outside the picture (on the overlay itself or
+  the figure around the picture), and gives the focus back to the link that opened it. While it
+  is open it is a modal dialog: the page behind is inert and Tab wraps between its own controls.
+  Focus starts on the close button. The dialog is named by the picture's alt text (or "Enlarged
+  image") and described by its caption.
+- While it is open, `<html>` has the class `fp-lightbox-open` (core's look sets `overflow:
+  hidden` on it, so the page doesn't scroll behind).
+- A browser without `<dialog>` keeps the plain link.
+
+**Styling.** The script brings a plain look of its own (a dark overlay, round buttons, the picture
+fitted to the screen, a short fade only when the visitor hasn't asked for reduced motion), every
+rule of it inside `:where()`, so it weighs nothing: any rule of yours for `.fp-enlarge`,
+`.fp-lightbox`, `.fp-lightbox__figure`, `.fp-lightbox__img`, `.fp-lightbox__caption`,
+`.fp-lightbox__count`, `.fp-lightbox__close`, `.fp-lightbox__prev` or `.fp-lightbox__next` wins.
+If you style `.fp-lightbox__alt`, keep it out of sight but read (it is only for screen readers).
+Write the overlay's rules unscoped (not under your body wrapper): the dialog is a child of
+`<body>`. If you add movement, keep it inside `@media (prefers-reduced-motion: no-preference)`.
+The example theme draws it in its own paper and ink. Core sends no `Content-Security-Policy`; if
+your proxy adds one, the script needs `'self'` in `script-src`, and its look an allowed `<style>`
+(`style-src 'unsafe-inline'`, or your own rules for every class above).
+
+The contract checker has no step for it: the overlay is built by the script, and the markup
+arrives in `body` as long as the theme writes `body` at all.
 
 ### Layouts
 
@@ -1549,7 +1652,10 @@ The values it injects have the same shape as the real context, so a theme may br
 filter on any documented field. For term chips it hands both a category-like chip
 (`hierarchical: true`) and a tag-like one (`hierarchical: false`), and passes when at least
 one of them shows its name and link: a theme that shows only categories
-(`terms | selectattr("hierarchical")`) passes, one that shows no chips at all fails.
+(`terms | selectattr("hierarchical")`) passes, one that shows no chips at all fails. A theme
+whose listing rows show no terms declares `[listing] terms = false`, and its rows must then
+show nothing that depends on their terms (see [Terms on listing rows](#terms-on-listing-rows));
+its single page must still show a chip.
 Archives are probed as every kind: a term, a date and an author archive must each show
 `archive.name` (a theme may phrase the others differently, such as "Posts from March 2024"
 or "Posts by Ada Lovelace"). Since the release after 0.14.0 that includes author archives: a

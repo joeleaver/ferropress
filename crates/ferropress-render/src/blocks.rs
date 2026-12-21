@@ -98,32 +98,27 @@ pub(crate) fn render_block(block: &Block, ctx: Ctx<'_>) -> Html {
             format!("<{tag}>{items}</{tag}>")
         }
 
-        BlockKind::Image {
-            media,
-            alt,
-            caption,
-            align,
-            href,
-            width,
-        } => render_image(
-            media,
-            alt,
-            (!caption.is_empty()).then(|| text(caption)),
-            align.as_deref(),
-            href.as_deref(),
-            *width,
-            &style_class(block),
-        ),
+        BlockKind::Image { .. } => {
+            let (figure, enlarges) = image_block(block, ctx, false);
+            if enlarges {
+                format!("{figure}{}", enlarge_script())
+            } else {
+                figure
+            }
+        }
 
-        BlockKind::Gallery { columns } => {
+        BlockKind::Gallery { columns, enlarge } => {
             // Only images belong in a gallery (`BlockTree::validate` refuses anything
             // else on save); a stored tree that still holds something else renders
             // without it rather than breaking the grid. An empty gallery renders
             // nothing at all.
             let mut items = String::new();
+            let mut any_enlarges = false;
             for child in &block.children {
                 if matches!(child.kind, BlockKind::Image { .. }) {
-                    items.push_str(render_block(child, ctx).as_str());
+                    let (figure, enlarges) = image_block(child, ctx, *enlarge);
+                    items.push_str(&figure);
+                    any_enlarges |= enlarges;
                 }
             }
             if items.is_empty() {
@@ -134,7 +129,14 @@ pub(crate) fn render_block(block: &Block, ctx: Ctx<'_>) -> Html {
                     .map(|c| format!(" data-columns=\"{c}\""))
                     .unwrap_or_default();
                 let style = style_class(block);
-                format!("<figure class=\"fp-gallery{style}\"{columns}>{items}</figure>")
+                // The script follows the whole grid, once, so the overlay finds every
+                // picture of it.
+                let script = if any_enlarges {
+                    enlarge_script()
+                } else {
+                    String::new()
+                };
+                format!("<figure class=\"fp-gallery{style}\"{columns}>{items}</figure>{script}")
             }
         }
 
@@ -339,18 +341,86 @@ fn window_attrs(new_window: bool) -> &'static str {
     }
 }
 
+/// An image block's figure ([`render_image`]), and whether its picture enlarges on
+/// click: it asks to (`enlarge`), or the gallery it is in does (`gallery_enlarges`), and it
+/// has no link of its own. A picture in an enlarging gallery that links somewhere keeps its
+/// link and doesn't enlarge. `block` is an image block.
+fn image_block(block: &Block, ctx: Ctx<'_>, gallery_enlarges: bool) -> (String, bool) {
+    let BlockKind::Image {
+        media,
+        alt,
+        caption,
+        align,
+        href,
+        width,
+        enlarge,
+    } = &block.kind
+    else {
+        return (String::new(), false);
+    };
+    let typography = ctx.embeds.typography;
+    let caption = (!caption.is_empty()).then(|| typography.html(&render_runs(caption)));
+    let link = match href.as_deref().filter(|h| is_renderable_href(h)) {
+        Some(href) => Link::To(href),
+        // Only a real media token has a full-size file to open; a hand-stored tree with
+        // anything else renders the plain picture.
+        None if (*enlarge || gallery_enlarges) && ferropress_core::is_media_token(media) => {
+            Link::Enlarge
+        }
+        None => Link::None,
+    };
+    let enlarges = link == Link::Enlarge;
+    let figure = render_image(
+        media,
+        alt,
+        caption,
+        align.as_deref(),
+        link,
+        *width,
+        &style_class(block),
+    );
+    (figure, enlarges)
+}
+
+/// What an image's picture links to.
+#[derive(Clone, Copy, PartialEq)]
+enum Link<'a> {
+    None,
+    /// The block's own link, already checked with [`is_renderable_href`].
+    To(&'a str),
+    /// Its own full-size file, opened in the enlarge overlay (the plain link without
+    /// JavaScript).
+    Enlarge,
+}
+
+/// The enlarge overlay's script, which a page loads after each picture that enlarges: a
+/// module script runs once per page however many tags name it, and a page without such a
+/// picture never loads it.
+fn enlarge_script() -> String {
+    format!(
+        "<script type=\"module\" src=\"{}\"></script>",
+        ferropress_core::ENLARGE_SCRIPT_PATH
+    )
+}
+
 /// An image block as a `<figure class="fp-image …">`: the `<img>` (wrapped in an
 /// `<a>` when it links somewhere), then its `<figcaption>` (`caption`, already
 /// rendered, or `None` for none). Every optional part is
 /// left out when absent, and a value the renderer can't trust — an alignment it
 /// doesn't know, an unsafe link, a width out of range (all refused on save by
 /// `BlockTree::validate`, so only a hand-stored tree has one) — is left out too.
+///
+/// A picture that enlarges links to its own full-size file (`/media/<token>`) as
+/// `<a class="fp-enlarge" href="/media/<token>" data-fp-enlarge>`: without JavaScript that
+/// is a plain link to the picture, and the enlarge script opens it in its overlay instead.
+/// A picture with no alt text gets `aria-label="Enlarge image"` there, so the link is never
+/// nameless.
 fn render_image(
     media: &str,
     alt: &str,
     caption: Option<String>,
     align: Option<&str>,
-    href: Option<&str>,
+    link: Link<'_>,
     width: Option<u32>,
     style: &str,
 ) -> String {
@@ -366,16 +436,32 @@ fn render_image(
     // through verbatim. `data-media-id` MUST stay the first attribute so the
     // rewrite needle still matches.
     let attr = ferropress_core::MEDIA_ID_ATTR;
-    let media = html_escape::encode_double_quoted_attribute(media);
+    let nameless = alt.trim().is_empty();
+    let escaped_media = html_escape::encode_double_quoted_attribute(media);
     let alt = html_escape::encode_double_quoted_attribute(alt);
     let width = width
         .filter(|w| ferropress_core::IMAGE_WIDTH_RANGE.contains(w))
         .map(|w| format!(" width=\"{w}\""))
         .unwrap_or_default();
-    let mut img = format!("<img {attr}=\"{media}\" alt=\"{alt}\" loading=\"lazy\"{width}>");
-    if let Some(href) = href.filter(|h| is_renderable_href(h)) {
-        let href = html_escape::encode_double_quoted_attribute(href);
-        img = format!("<a href=\"{href}\">{img}</a>");
+    let mut img = format!("<img {attr}=\"{escaped_media}\" alt=\"{alt}\" loading=\"lazy\"{width}>");
+    match link {
+        Link::To(href) => {
+            let href = html_escape::encode_double_quoted_attribute(href);
+            img = format!("<a href=\"{href}\">{img}</a>");
+        }
+        Link::Enlarge => {
+            // `media` is a media token here (checked by the caller), so it needs no
+            // escaping in the URL.
+            let full = ferropress_core::media_url(media);
+            let label = if nameless {
+                " aria-label=\"Enlarge image\""
+            } else {
+                ""
+            };
+            img =
+                format!("<a class=\"fp-enlarge\" href=\"{full}\" data-fp-enlarge{label}>{img}</a>");
+        }
+        Link::None => {}
     }
     // The class names come from the fixed list, never the stored string.
     let class =

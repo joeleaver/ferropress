@@ -329,6 +329,7 @@ fn image_extras(block: &Block) -> Vec<&'static str> {
         align,
         href,
         width,
+        enlarge,
         ..
     } = &block.kind
     else {
@@ -349,6 +350,9 @@ fn image_extras(block: &Block) -> Vec<&'static str> {
     }
     if width.is_some() {
         out.push("width");
+    }
+    if *enlarge {
+        out.push("enlarge on click");
     }
     out
 }

@@ -61,6 +61,10 @@ pub const TEXT_ALIGNMENTS: [&str; 4] = ["left", "center", "right", "justify"];
 /// The widths, in CSS pixels, [`BlockKind::Image`]'s `width` may take.
 pub const IMAGE_WIDTH_RANGE: RangeInclusive<u32> = 1..=10_000;
 
+/// Where the enlarge-on-click script is served: the overlay that opens a picture whose
+/// image or gallery has `enlarge` set. A page loads it only when it shows such a picture.
+pub const ENLARGE_SCRIPT_PATH: &str = "/_fp/enlarge.js";
+
 /// The column counts [`BlockKind::Gallery`]'s `columns` may take.
 pub const GALLERY_COLUMNS_RANGE: RangeInclusive<u8> = 1..=8;
 
@@ -347,6 +351,12 @@ pub enum BlockKind {
         /// [`IMAGE_WIDTH_RANGE`]. `None`: its natural width, capped by the column.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         width: Option<u32>,
+        /// Whether clicking the picture enlarges it: opens it full size in an overlay
+        /// (WordPress's "enlarge on click"). The picture then links to its own full-size
+        /// file, which is what a visitor without JavaScript gets. An image that enlarges
+        /// links nowhere else, so it has no `href` (`BlockTree::validate` refuses both).
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        enlarge: bool,
     },
     /// A grid of pictures: its children are [`Image`](BlockKind::Image) blocks
     /// (each with its own alt, caption and link), and nothing else.
@@ -355,6 +365,11 @@ pub enum BlockKind {
         /// the theme's default.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         columns: Option<u8>,
+        /// Whether its pictures enlarge on click (as an image's `enlarge`), and the overlay
+        /// steps through them with next and previous. A picture with a link of its own
+        /// keeps its link and is left out of the overlay.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        enlarge: bool,
     },
     /// A thematic break between sections (`<hr>`). Holds nothing.
     Separator {},
@@ -543,6 +558,8 @@ pub struct InlineRun {
 mod button_tests;
 #[cfg(test)]
 mod color_tests;
+#[cfg(test)]
+mod enlarge_tests;
 #[cfg(test)]
 mod font_size_tests;
 #[cfg(test)]

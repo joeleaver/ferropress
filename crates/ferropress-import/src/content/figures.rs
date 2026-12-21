@@ -32,6 +32,9 @@ pub(crate) struct ImageHint {
     pub(crate) caption: Text,
     /// The link the picture opens, already rewritten.
     pub(crate) link: Option<String>,
+    /// Whether it enlarges on click (WordPress's `lightbox`). As in WordPress, a picture
+    /// that links somewhere keeps its link and doesn't enlarge.
+    pub(crate) enlarge: bool,
 }
 
 /// An image, or what stands in for one Ferropress could not hold.
@@ -205,6 +208,7 @@ impl Converter<'_, '_> {
             align: hint
                 .align
                 .filter(|a| IMAGE_ALIGNMENTS.contains(&a.as_str())),
+            enlarge: hint.enlarge && href.is_none(),
             href,
             width: width.filter(|w| IMAGE_WIDTH_RANGE.contains(w)),
         }))

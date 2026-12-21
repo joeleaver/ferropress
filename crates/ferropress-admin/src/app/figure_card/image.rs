@@ -1,6 +1,7 @@
 //! The image card: the picture as it will sit (alignment and width), its caption
-//! under it, and a bar with the alignment, Replace and Remove, and the alt text,
-//! link and width fields.
+//! under it, and a bar with the alignment, enlarge on click, Replace and Remove, and
+//! the alt text, link and width fields. The link field is off while the picture
+//! enlarges: it then opens itself, full size.
 
 use std::rc::Rc;
 
@@ -42,7 +43,10 @@ pub(super) fn image_card(ctx: NodeViewCtx, picker: Picker, styles: BlockStyles) 
     let read_only = ctx.read_only;
     let selected = ctx.selected;
 
-    let (c1, c2, c3, c4, c5, c6, c7) = (
+    let (c1, c2, c3, c4, c5, c6, c7, c8, c9, c10) = (
+        ctx.clone(),
+        ctx.clone(),
+        ctx.clone(),
         ctx.clone(),
         ctx.clone(),
         ctx.clone(),
@@ -51,7 +55,8 @@ pub(super) fn image_card(ctx: NodeViewCtx, picker: Picker, styles: BlockStyles) 
         ctx.clone(),
         ctx.clone(),
     );
-    let (e1, e2, e3, e4, e5, e6) = (
+    let (e1, e2, e3, e4, e5, e6, e7) = (
+        edit.clone(),
         edit.clone(),
         edit.clone(),
         edit.clone(),
@@ -121,6 +126,16 @@ pub(super) fn image_card(ctx: NodeViewCtx, picker: Picker, styles: BlockStyles) 
                 span { "Align" }
                 div { class: "figcard__group", role: "group", aria-label: "Alignment", {alignments} }
                 {style_menu}
+                label { class: "figcard__check",
+                    title: "Opens the picture full size in an overlay; it then can\u{2019}t link anywhere else",
+                    input {
+                        r#type: "checkbox",
+                        checked: {move || view(&c8).enlarge},
+                        disabled: {move || read_only.get()},
+                        oninput: move |v: String| e7(ImageEdit::Enlarge(v == "true")),
+                    }
+                    "Enlarge on click"
+                }
                 span { class: "figcard__spacer" }
                 button { class: "figcard__link", r#type: "button", disabled: {move || read_only.get() || !picker.can_upload()}, onclick: replace, "Replace" }
                 button { class: "figcard__link figcard__link--danger", r#type: "button", disabled: {move || read_only.get()}, onclick: remove, "Remove" }
@@ -137,8 +152,8 @@ pub(super) fn image_card(ctx: NodeViewCtx, picker: Picker, styles: BlockStyles) 
                 label { "Link"
                     input {
                         value: {move || view(&c5).href},
-                        placeholder: "https://\u{2026}",
-                        disabled: {move || read_only.get()},
+                        placeholder: {move || if view(&c9).enlarge { "Opens full size" } else { "https://\u{2026}" }},
+                        disabled: {move || read_only.get() || view(&c10).enlarge},
                         onchange: move |v: String| e4(ImageEdit::Href(v)),
                     }
                 }

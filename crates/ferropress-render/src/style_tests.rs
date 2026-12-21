@@ -27,6 +27,7 @@ fn image(style: Option<&str>) -> Block {
             align: None,
             href: None,
             width: None,
+            enlarge: false,
         },
         style,
         vec![],
@@ -87,7 +88,10 @@ fn each_kind_that_takes_a_style_wears_it_as_a_class() {
     );
 
     let gallery = styled(
-        BlockKind::Gallery { columns: None },
+        BlockKind::Gallery {
+            columns: None,
+            enlarge: false,
+        },
         Some("tiles"),
         vec![image(None)],
     );

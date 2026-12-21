@@ -22,7 +22,13 @@ pub fn image_from_media_url(url: &str, alt: &str) -> Option<Block> {
 
 /// A new `Gallery` block holding `images`, `columns` unset (the theme's choice).
 pub fn gallery_of(images: Vec<Block>) -> Block {
-    new_block(BlockKind::Gallery { columns: None }, images)
+    new_block(
+        BlockKind::Gallery {
+            columns: None,
+            enlarge: false,
+        },
+        images,
+    )
 }
 
 /// The caption as the card's textarea shows it: its runs' text, line breaks as

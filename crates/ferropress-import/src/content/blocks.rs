@@ -283,6 +283,9 @@ impl Converter<'_, '_> {
                 }),
             width: block_width(b.attrs.get("width")),
             caption,
+            // WordPress enlarges only a picture that links nowhere; `image` keeps a link
+            // over it the same way.
+            enlarge: b.lightbox_enabled(),
             link,
         };
         // The picture wears the image's style (here, and in a gallery); it comes

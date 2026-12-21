@@ -14,7 +14,7 @@
 //! image, a picture that was not imported (`media_unresolved`, `external_image`, as
 //! for any image), the masonry layout, and any other kind of lightbox.
 
-use ferropress_core::{Block, BlockKind, media_url};
+use ferropress_core::{Block, BlockKind};
 use serde_json::Value;
 
 use super::Converter;
@@ -201,11 +201,12 @@ impl Converter<'_, '_> {
             Some(conv.image(img, hint))
         });
         match read {
-            // It links to its full-size picture, as the media library holds it: only a
-            // picture that is kept has a link, so one that isn't is reported once.
+            // It enlarges on click, as the plugin shows it: only a picture that is kept
+            // enlarges, so one that isn't is reported once. Every picture of the gallery
+            // enlarging, `push_gallery` makes the gallery enlarge in their place.
             Ok(Some(ImageOutcome::Image(mut img))) => {
-                if let BlockKind::Image { media, href, .. } = &mut img.kind {
-                    *href = Some(media_url(media));
+                if let BlockKind::Image { enlarge, .. } = &mut img.kind {
+                    *enlarge = true;
                 }
                 ImageOutcome::Image(img)
             }
