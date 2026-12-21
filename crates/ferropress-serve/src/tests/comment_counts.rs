@@ -21,7 +21,7 @@ fn site() -> LiveSite {
 
 /// A comment in `status` on the entry `field` (`post` or `page`) names, linked in the same
 /// write as every comment writer links it.
-async fn seed_comment(
+pub(super) async fn seed_comment(
     store: &Arc<dyn RhypeStore>,
     field: &str,
     on: ObjectId,

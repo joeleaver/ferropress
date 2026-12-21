@@ -73,7 +73,13 @@ pub(crate) fn tree_summary(tree: &BlockTree) -> String {
 /// collapsed, cut (anywhere, not at a word) to at most [`EXCERPT_CHARS_MAX`] + 1 characters.
 /// [`listing_excerpt`] cuts it to the theme's length at compose time.
 pub(crate) fn summary_head(tree: &BlockTree) -> String {
-    let collapsed = collapse(&tree.plaintext());
+    plaintext_head(&tree.plaintext())
+}
+
+/// [`summary_head`] of an entry's stored plain text (its `plaintext` field), for the keyword
+/// index, which reads entries off change snapshots and never parses a block tree.
+pub(crate) fn plaintext_head(text: &str) -> String {
+    let collapsed = collapse(text);
     match collapsed.char_indices().nth(EXCERPT_CHARS_MAX + 1) {
         Some((end, _)) => collapsed[..end].to_owned(),
         None => collapsed,

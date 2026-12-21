@@ -10,6 +10,11 @@
 //! A search reads only the index. At most [`MAX_CONCURRENT`] are ranked at once in one
 //! server, each on a blocking thread; one that can't start within [`QUEUE_WAIT`] is refused
 //! ([`SearchError::Busy`]), so a flood of searches can't take the server's threads from its pages.
+//!
+//! A results page then reads its listed entries' relations from the store
+//! ([`crate::ResultLinks`]). Those reads take turns of their own
+//! ([`SearchIndexHandle::read_turn`]), under the same bounds: the page is never cached, and a
+//! store that reads one entry's links at a time must not be flooded by it.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -20,7 +25,7 @@ use ferropress_core::store::RhypeStore;
 use ferropress_core::value::TypeName;
 use ferropress_core::{PAGE_TYPE, POST_TYPE};
 use parking_lot::RwLock;
-use tokio::sync::Semaphore;
+use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 
 mod index;
 mod rank;
@@ -31,7 +36,8 @@ mod words;
 pub use index::{EntryKey, EntryKind, EntryShown, KeywordIndex};
 pub use rank::{Hit, MAX_QUERY_CHARS, MAX_QUERY_WORDS, MAX_RESULTS, Query, Ranked};
 
-/// The most searches one server ranks at once.
+/// The most searches one server ranks at once, and the most results pages it reads the store
+/// for at once.
 pub const MAX_CONCURRENT: usize = 4;
 /// How long a search waits for its turn before it is refused.
 pub const QUEUE_WAIT: Duration = Duration::from_secs(2);
@@ -39,7 +45,8 @@ pub const QUEUE_WAIT: Duration = Duration::from_secs(2);
 /// Why a search has no answer.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SearchError {
-    /// [`MAX_CONCURRENT`] searches were already running for [`QUEUE_WAIT`]: try again shortly.
+    /// [`MAX_CONCURRENT`] searches were already running (or results pages reading) for
+    /// [`QUEUE_WAIT`]: try again shortly.
     Busy,
     /// The ranking task failed (it panicked); the cause, for the log.
     Failed(String),
@@ -74,6 +81,9 @@ pub async fn load_search_index(store: &Arc<dyn RhypeStore>) -> Result<KeywordInd
 pub struct SearchIndexHandle {
     index: Arc<RwLock<KeywordIndex>>,
     permits: Arc<Semaphore>,
+    /// Turns to read a results page's relations, apart from `permits` so that a slow store
+    /// never holds up a ranking.
+    read_permits: Arc<Semaphore>,
 }
 
 impl Default for SearchIndexHandle {
@@ -89,6 +99,7 @@ impl SearchIndexHandle {
         Self {
             index: Arc::new(RwLock::new(initial)),
             permits: Arc::new(Semaphore::new(MAX_CONCURRENT)),
+            read_permits: Arc::new(Semaphore::new(MAX_CONCURRENT)),
         }
     }
 
@@ -127,11 +138,7 @@ impl SearchIndexHandle {
         if query.words.is_empty() {
             return Ok(Ranked::default());
         }
-        let permit = tokio::time::timeout(QUEUE_WAIT, Arc::clone(&self.permits).acquire_owned())
-            .await
-            .map_err(|_| SearchError::Busy)?
-            // The semaphore is never closed.
-            .map_err(|_| SearchError::Busy)?;
+        let permit = turn(&self.permits).await?;
         let index = Arc::clone(&self.index);
         let query = query.clone();
         tokio::task::spawn_blocking(move || {
@@ -141,4 +148,19 @@ impl SearchIndexHandle {
         .await
         .map_err(|e| SearchError::Failed(e.to_string()))
     }
+
+    /// A turn to read one results page's relations from the store, waiting at most
+    /// [`QUEUE_WAIT`] for one of [`MAX_CONCURRENT`]. Hold it while reading.
+    pub async fn read_turn(&self) -> std::result::Result<OwnedSemaphorePermit, SearchError> {
+        turn(&self.read_permits).await
+    }
+}
+
+/// One of `permits`, waiting at most [`QUEUE_WAIT`] for it.
+async fn turn(permits: &Arc<Semaphore>) -> std::result::Result<OwnedSemaphorePermit, SearchError> {
+    tokio::time::timeout(QUEUE_WAIT, Arc::clone(permits).acquire_owned())
+        .await
+        .map_err(|_| SearchError::Busy)?
+        // The semaphore is never closed.
+        .map_err(|_| SearchError::Busy)
 }
