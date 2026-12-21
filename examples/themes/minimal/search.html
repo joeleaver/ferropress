@@ -16,8 +16,9 @@
     {% for result in search.results %}
     <li>
       <h2><a href="{{ result.url }}">{{ result.title or "Untitled" }}</a></h2>
-      {% if result.dateline %}<p class="meta">{{ result.dateline }}</p>{% endif %}
+      {% if result.dateline or result.author %}<p class="meta">{% if result.dateline %}<time>{{ result.dateline }}</time>{% endif %}{% if result.dateline and result.author %} &middot; {% endif %}{% if result.author %}{% if result.author_url %}<a href="{{ result.author_url }}" rel="author">{{ result.author }}</a>{% else %}{{ result.author }}{% endif %}{% endif %}</p>{% endif %}
       {% if result.excerpt %}<p>{{ result.excerpt }}</p>{% endif %}
+      {% if result.terms %}<ul class="terms">{% for term in result.terms %}<li><a href="{{ term.href }}" class="term">{{ term.name }}</a></li>{% endfor %}</ul>{% endif %}
     </li>
     {% endfor %}
   </ol>

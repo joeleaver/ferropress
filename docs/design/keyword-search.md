@@ -41,8 +41,10 @@ Three choices were open: a stored index (new types in the store), a store query 
 - **In memory** is what the content index, authors, menus, taxonomies and widgets already do:
   load once, then apply each change from the feed. A search costs only memory reads.
 
-**Memory on a large site.** The index keeps no text: per entry its title, address, a summary of
-at most 155 characters and its publish date, and per distinct word a list of (entry, count in
+**Memory on a large site.** The index keeps no text: per entry its title, address, the
+author's excerpt, the start of its text (at most 1,001 characters, the most a theme's
+`[listing] excerpt_chars` can cut; 155 before the release after 0.15.0, so up to about 10 MB
+more on a site of ten thousand entries), its publish date and whether it takes comments, and per distinct word a list of (entry, count in
 title, count in text). Ten thousand posts of a thousand words each, about 300 distinct words
 each, is about 3 million postings at about 12 bytes, so 40 to 60 MB. A site of a few hundred
 posts uses a few megabytes. The words are interned, so a common word is stored once.
@@ -72,9 +74,21 @@ maps are small enough to copy).
 search.query        the words as typed (trimmed, cut to 200 characters)
 search.total        how many entries match
 search.listed       how many of them the pages list (at most 100)
-search.results[]    title, url, excerpt, dateline, kind ("post" or "page")
+search.results[]    title, url, excerpt, dateline, kind ("post" or "page"), and since the
+                    release after 0.15.0 a listing row's author, author_url, terms,
+                    featured_image (and its srcset, width, height), comments_open and
+                    comment_count
 search.pager        page, total_pages, newer, older; absent on a single page
 ```
+
+A result's excerpt is cut to the theme's `[listing] excerpt_chars`, as a listing row's is.
+Its byline, terms and featured image are links, which no change snapshot carries, so the page
+reads them for the results it lists only: one batched read per relation and kind (a post's
+author, terms and featured image, a page's author and featured image) and one for the media,
+at most six reads a page however many results it lists, the batching a listing page uses. Names
+and chips are resolved live from those ids, as on a listing. A store fault shows the results
+without them rather than failing the page. A result carries no rendered body: rendering one per
+result on a page that is never cached would cost a full render each.
 
 The page is `noindex`, has no canonical address, and reads `search.query` back so a theme can
 fill its box with it. An empty `s` shows the page with no results and no query. Core's fallback

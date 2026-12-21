@@ -6,6 +6,12 @@
 //!   that posts, or sends `s` anywhere else, finds nothing.
 //! - A shipped `search.html` renders a page of results, a search with none and a page with no
 //!   words, and shows the words searched for and each result's title and link.
+//! - A results page that reads a result's byline or terms shows them right: a page that
+//!   renders differently once the probe result's `author` is taken away must show the name,
+//!   and once its `author_url` is taken away must link the name there; one that renders
+//!   differently once its `terms` are taken away must link at least one chip's name to its
+//!   `href`. A theme that reads neither (as every theme written before results carried them)
+//!   is held to nothing more.
 //!
 //! How the box or the page looks, and anything about its copy, is the theme's own business.
 
@@ -16,7 +22,10 @@ use url::Url;
 use super::checks::{Findings, Shape, chrome_shapes};
 use super::{Check, Finding, ThemeUnderCheck};
 use crate::templates::SEARCH_TEMPLATE;
-use crate::themes::{SEARCH_SAMPLE_QUERY, SEARCH_SAMPLE_RESULTS, search_sample_context};
+use crate::themes::{
+    SEARCH_SAMPLE_AUTHOR, SEARCH_SAMPLE_QUERY, SEARCH_SAMPLE_RESULTS, SEARCH_SAMPLE_TERMS,
+    search_sample_context,
+};
 
 /// Two pages at different depths of the probe site (`site.url`). A form's `action` must lead to
 /// the site root from both, so a relative `../` that happens to reach `/` from one depth does
@@ -72,6 +81,7 @@ fn results_page(f: &mut Findings<'_>) {
                 );
             }
         }
+        result_fields(f, &html, &page);
     }
     let mut none = search_sample_context();
     none["search"]["total"] = json!(0);
@@ -91,6 +101,52 @@ fn results_page(f: &mut Findings<'_>) {
     empty["search"]["query"] = json!("");
     empty["title"] = json!("Search");
     f.render(SEARCH_TEMPLATE, "no words", &empty);
+}
+
+/// The probe result's byline and terms, checked only when the page reads them: when taking a
+/// field away from the first result changes the render (see the module docs).
+fn result_fields(f: &mut Findings<'_>, html: &str, page: &Shown) {
+    let (author, author_url) = SEARCH_SAMPLE_AUTHOR;
+    let mut without = |subject: &str, field: &str, value: Value| {
+        let mut ctx = search_sample_context();
+        ctx["search"]["results"][0][field] = value;
+        f.render(SEARCH_TEMPLATE, subject, &ctx)
+            .map(|other| other != html)
+    };
+    let reads_author = without("results without an author", "author", Value::Null);
+    let reads_author_url = without("results without an author link", "author_url", Value::Null);
+    let reads_terms = without("results without terms", "terms", json!([]));
+    if reads_author == Some(true) && !page.shows(author) {
+        f.push(
+            SEARCH_TEMPLATE,
+            "results: author",
+            format!("reads a result's `author`, so must show it (the probe's is {author:?})"),
+            Some(html),
+        );
+    }
+    if reads_author_url == Some(true) && !page.links(author_url, author) {
+        f.push(
+            SEARCH_TEMPLATE,
+            "results: author_url",
+            format!(
+                "reads a result's `author_url`, so must link the `author` there (the probe's                  {author:?} at {author_url:?})"
+            ),
+            Some(html),
+        );
+    }
+    if reads_terms == Some(true)
+        && !SEARCH_SAMPLE_TERMS
+            .iter()
+            .any(|&(name, href, _, _)| page.links(href, name))
+    {
+        f.push(
+            SEARCH_TEMPLATE,
+            "results: terms",
+            "reads a result's `terms`, so must show at least one chip's `name`, linked to its              `href`"
+                .to_owned(),
+            Some(html),
+        );
+    }
 }
 
 /// What a rendered page shows a visitor, its entities decoded: its text, the values its
@@ -224,7 +280,7 @@ fn method_problem(method: Option<&str>, what: &str) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::super::tests::{failing, minimal_with};
+    use super::super::tests::{failing, minimal_with, minimal_with_files};
     use super::*;
 
     fn problems(html: &str) -> Vec<usize> {
@@ -287,6 +343,58 @@ mod tests {
                 .any(|f| f.subject == "search results: search form 1"),
             "{findings:#?}"
         );
+    }
+
+    /// The subjects `search.html` fails `search` on, once `from` is replaced with `to` in it.
+    fn results_failures(from: &str, to: &str) -> Vec<String> {
+        failing(&minimal_with("search.html", from, to), Check::Search)
+            .into_iter()
+            .map(|f| f.subject)
+            .collect()
+    }
+
+    /// The example theme's line that shows a result's byline.
+    const BYLINE: &str =
+        r#"<a href="{{ result.author_url }}" rel="author">{{ result.author }}</a>"#;
+    /// The example theme's line that shows a result's terms.
+    const CHIPS: &str = r#"<a href="{{ term.href }}" class="term">{{ term.name }}</a>"#;
+
+    #[test]
+    fn a_results_page_showing_the_byline_and_terms_right_passes() {
+        let theme = minimal_with("search.html", "", "");
+        let report = super::super::check_only(&theme, &[Check::Search]);
+        assert!(report.passed(), "{report}");
+    }
+
+    #[test]
+    fn a_results_page_reading_no_byline_or_terms_is_not_held_to_them() {
+        // A results page written before results carried them, as 0.15.0's example theme's.
+        let theme = minimal_with_files(&[
+            (
+                "search.html",
+                "{% if result.dateline or result.author %}",
+                "{% if false %}",
+            ),
+            ("search.html", "{% if result.terms %}", "{% if false %}"),
+        ]);
+        let report = super::super::check_only(&theme, &[Check::Search]);
+        assert!(report.passed(), "{report}");
+    }
+
+    #[test]
+    fn a_results_page_misshowing_the_byline_or_terms_fails() {
+        // The name is read but never shown.
+        let hidden = r#"<a href="{{ result.author_url }}" rel="author" data-who="{{ result.author }}">x</a>"#;
+        assert_eq!(
+            results_failures(BYLINE, hidden),
+            ["results: author", "results: author_url"]
+        );
+        // The name is shown, linked somewhere else.
+        let elsewhere = r#"<a href="/people" rel="author">{{ result.author }}</a>{{ result.author_url | length }}"#;
+        assert_eq!(results_failures(BYLINE, elsewhere), ["results: author_url"]);
+        // The chips are read, but not linked.
+        let unlinked = r#"<span class="term">{{ term.name }}</span>"#;
+        assert_eq!(results_failures(CHIPS, unlinked), ["results: terms"]);
     }
 
     #[test]

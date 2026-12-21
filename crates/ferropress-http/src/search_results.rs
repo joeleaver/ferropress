@@ -5,7 +5,9 @@
 //! Only a request for the site root whose query carries `s` is answered; every other request
 //! goes on as if this module were not here. The search reads only the in-memory keyword index
 //! ([`ferropress_serve::SearchIndexHandle`]), which holds published posts and pages alone, so
-//! no draft, private or scheduled entry can be found.
+//! no draft, private or scheduled entry can be found. The store is read only for the listed
+//! results' authors, terms and featured images, a fixed few batched reads a page
+//! ([`ResultLinks::read`]).
 //!
 //! The page is rendered per request and never cached (`Cache-Control: no-store`), and asks
 //! search engines not to index it (`X-Robots-Tag` here, `site.noindex` in the theme). A
@@ -17,7 +19,7 @@ use axum::response::{Html, IntoResponse, Response};
 
 use ferropress_serve::search::{Query, SearchError};
 use ferropress_serve::{
-    SEARCH_PAGE_PARAM, SEARCH_PARAM, SearchPage, search_page_count, status_page,
+    ResultLinks, SEARCH_PAGE_PARAM, SEARCH_PARAM, SearchPage, search_page_count, status_page,
 };
 
 use crate::{AppState, error_pages};
@@ -79,6 +81,15 @@ async fn answer(state: &AppState, params: Params, raw_path: &str) -> Response {
     if page > search_page_count(chrome.settings, &ranked) {
         return error_pages::page_not_found(state, raw_path).await;
     }
+    // The listed results' bylines, terms and images. A store that cannot answer costs the
+    // page those, not the results the index already found.
+    let links = match ResultLinks::read(&state.store, chrome.settings, &ranked, page).await {
+        Ok(links) => links,
+        Err(cause) => {
+            tracing::error!(%cause, "reading the search results' authors and terms failed");
+            ResultLinks::none()
+        }
+    };
     let html = state
         .theme
         .serving()
@@ -88,6 +99,7 @@ async fn answer(state: &AppState, params: Params, raw_path: &str) -> Response {
                 query: &query,
                 ranked: &ranked,
                 page,
+                links: &links,
             },
         )
         .await;

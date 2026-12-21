@@ -182,6 +182,7 @@ async fn a_gap_rebuilds_the_table_and_later_changes_apply_in_place() {
         inner,
         writes: Default::default(),
         scans: Default::default(),
+        id_reads: Default::default(),
     });
     let store: Arc<dyn RhypeStore> = counting.clone();
     let media = seed_media(&store, TOKEN).await;

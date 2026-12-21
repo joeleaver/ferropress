@@ -339,6 +339,7 @@ async fn an_empty_period_answers_without_loading_posts() {
         inner,
         writes: AtomicUsize::new(0),
         scans: AtomicUsize::new(0),
+        id_reads: Default::default(),
     });
     let store: Arc<dyn RhypeStore> = counting.clone();
     let settings = SiteSettings::defaults();
