@@ -32,18 +32,25 @@
 //! publishing, unpublishing, trashing, redating, retitling or readdressing a post shows on
 //! its neighbours' pages with no page regenerated.
 //!
+//! And it keeps the author of each published post, so an author archive can tell how many
+//! posts an author has — and 404 an author with none — without scanning the store. A post's
+//! author is a link, which no change carries: the regen loop reads it once per post change
+//! ([`ContentIndexHandle::set_post_author`]), after the save's settling update that follows
+//! its links.
+//!
 //! `Post` and `Page` ids are kept in SEPARATE maps: a [`LinkTarget::Post`] and a
 //! [`LinkTarget::Page`] are distinct even if they share a numeric id, so resolution is
 //! unambiguous regardless of how the store allocates ids.
 
+use std::collections::hash_map::Entry;
 use std::collections::{BTreeSet, HashMap};
 use std::ops::Bound;
 use std::sync::Arc;
 
 use ferropress_core::error::Result;
-use ferropress_core::query::{Change, ChangeKind};
+use ferropress_core::query::{Change, ChangeKind, Edge};
 use ferropress_core::store::RhypeStore;
-use ferropress_core::value::{TypeName, Value, rfc3339_to_millis};
+use ferropress_core::value::{ObjectId, TypeName, Value, rfc3339_to_millis};
 use ferropress_core::{PAGE_TYPE, POST_TYPE, Status};
 use parking_lot::RwLock;
 
@@ -76,6 +83,11 @@ pub struct ContentIndex {
     /// publish instant keys at `i64::MIN`, as the listing sorts it last
     /// (`content::build::sort_newest_first`).
     post_order: BTreeSet<(i64, u64)>,
+    /// Every published post's author (a `User` id), keyed by post id; a published post with
+    /// no author is absent.
+    post_authors: HashMap<u64, u64>,
+    /// How many published posts each author has: [`Self::post_authors`] counted.
+    author_posts: HashMap<u64, usize>,
 }
 
 /// The posts listed just before and just after one post: what its page links as "older" and
@@ -138,6 +150,41 @@ impl ContentIndex {
             .values()
             .filter(|&&at| in_period(at))
             .count()
+    }
+
+    /// How many published posts `user` is the author of — what an author archive's page count
+    /// is decided from, with no store read.
+    pub fn posts_by_author(&self, user: u64) -> usize {
+        self.author_posts.get(&user).copied().unwrap_or(0)
+    }
+
+    /// The published posts `user` is the author of, by id, in ascending order: which posts an
+    /// author archive lists, with no store scan.
+    pub(crate) fn posts_of_author(&self, user: u64) -> Vec<u64> {
+        let mut posts: Vec<u64> = self
+            .post_authors
+            .iter()
+            .filter(|&(_, &author)| author == user)
+            .map(|(&post, _)| post)
+            .collect();
+        posts.sort_unstable();
+        posts
+    }
+
+    /// Record (or forget, with `None`) the author of published post `id`.
+    fn set_post_author(&mut self, id: u64, author: Option<u64>) {
+        if let Some(old) = self.post_authors.remove(&id)
+            && let Entry::Occupied(mut count) = self.author_posts.entry(old)
+        {
+            *count.get_mut() -= 1;
+            if *count.get() == 0 {
+                count.remove();
+            }
+        }
+        if let Some(author) = author {
+            self.post_authors.insert(id, author);
+            *self.author_posts.entry(author).or_default() += 1;
+        }
     }
 
     /// Every published post's publish instant (epoch millis, UTC), in no particular order. A
@@ -263,6 +310,7 @@ pub fn href_from_fields(type_name: &str, get: impl Fn(&str) -> Option<String>) -
 /// live handle current incrementally (see [`ContentIndexHandle::apply_content_change`]).
 pub async fn load_content_index(store: &Arc<dyn RhypeStore>) -> Result<ContentIndex> {
     let mut index = ContentIndex::default();
+    let mut published_posts: Vec<ObjectId> = Vec::new();
     for type_name in [POST_TYPE, PAGE_TYPE] {
         for obj in store.scan(&TypeName::from(type_name)).await? {
             if !is_published_status(obj.get("status")) {
@@ -282,12 +330,44 @@ pub async fn load_content_index(store: &Arc<dyn RhypeStore>) -> Result<ContentIn
             if type_name == POST_TYPE {
                 let published_at = obj.get("published_at").and_then(Value::as_datetime);
                 index.set_post(obj.id.0, entry, published_at);
+                published_posts.push(obj.id);
             } else if let Some(entry) = entry {
                 index.upsert(type_name, obj.id.0, entry);
             }
         }
     }
+    let authors = store
+        .get_links_many(&TypeName::from(POST_TYPE), &published_posts, "author")
+        .await?;
+    for (post, links) in published_posts.iter().zip(authors) {
+        index.set_post_author(post.0, links.first().map(|user| user.0));
+    }
     Ok(index)
+}
+
+/// The author of post `id` as stored now: the first `User` its `author` link names.
+async fn read_post_author(store: &Arc<dyn RhypeStore>, id: u64) -> Result<Option<u64>> {
+    let edge = Edge {
+        type_name: TypeName::from(POST_TYPE),
+        id: ObjectId(id),
+        field: "author".to_owned(),
+    };
+    Ok(store
+        .get_links(&edge)
+        .await?
+        .first()
+        .map(|(user, _)| user.0))
+}
+
+/// Whether a `Post` change leaves the post published (a delete never does).
+fn post_published_after(change: &Change) -> bool {
+    !matches!(change.kind, ChangeKind::Delete)
+        && change
+            .fields
+            .as_ref()
+            .and_then(|f| f.get("status"))
+            .and_then(|v| v.as_str())
+            == Some(Status::Published.as_str())
 }
 
 /// Whether a `status` field value is exactly `"published"` (statuses are stored as
@@ -383,11 +463,16 @@ impl ContentIndexHandle {
             .then(|| desired_post_date(change))
             .flatten();
 
+        // A post that is no longer published has no author here; a published one keeps the
+        // author it had until `set_post_author` reads its link.
+        let drops_author = type_name == POST_TYPE && !post_published_after(change);
+
         let current = self.current();
         // No-op when the index already reflects the desired entry — avoids a needless
         // clone+swap on every unrelated content write.
         if current.get(type_name, id) == desired.as_ref()
             && (type_name != POST_TYPE || current.post_dates.get(&id).copied() == desired_date)
+            && !(drops_author && current.post_authors.contains_key(&id))
         {
             return;
         }
@@ -395,6 +480,9 @@ impl ContentIndexHandle {
         let mut next = (*current).clone();
         if type_name == POST_TYPE {
             next.set_post(id, desired, desired_date);
+            if drops_author {
+                next.set_post_author(id, None);
+            }
         } else {
             match desired {
                 Some(entry) => next.upsert(type_name, id, entry),
@@ -402,6 +490,33 @@ impl ContentIndexHandle {
             }
         }
         self.set(next);
+    }
+}
+
+impl ContentIndexHandle {
+    /// After a `Post` change has been applied ([`Self::apply_content_change`]): read the
+    /// post's author link and record it, when the change left the post published. Returns
+    /// whether the index changed. The one store read the index makes per change: a link is
+    /// on no change's snapshot, and the save's settling update comes after its links, so the
+    /// link read here is the one the save left.
+    pub async fn set_post_author(
+        &self,
+        store: &Arc<dyn RhypeStore>,
+        change: &Change,
+    ) -> Result<bool> {
+        if change.type_name.as_str() != POST_TYPE || !post_published_after(change) {
+            return Ok(false);
+        }
+        let id = change.object_id.0;
+        let author = read_post_author(store, id).await?;
+        let current = self.current();
+        if current.post_authors.get(&id).copied() == author {
+            return Ok(false);
+        }
+        let mut next = (*current).clone();
+        next.set_post_author(id, author);
+        self.set(next);
+        Ok(true)
     }
 }
 

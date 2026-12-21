@@ -84,13 +84,15 @@ pub use clock::{Clock, ManualTime};
 pub use comment_counts::{CommentCounts, CommentCountsHandle, CommentLedger, load_comment_counts};
 pub use content::{
     Chrome, ChromeSnapshot, Features, FormResult, FormResultStatus, NOT_FOUND_TITLE, PostsPage,
-    ResolveError, Resolved, default_theme, default_theme_handle, is_date_archive,
-    render_form_result, render_not_found, render_preview, resolve_path, resolve_published_entity,
-    root_listing_moved_to, serve_path, slug_from_path, status_page, strip_page_suffix,
+    ResolveError, Resolved, author_archive_url, default_theme, default_theme_handle,
+    is_author_archive, is_date_archive, render_form_result, render_not_found, render_preview,
+    resolve_path, resolve_published_entity, root_listing_moved_to, serve_path, slug_from_path,
+    status_page, strip_page_suffix,
 };
 pub use content_index::{ContentEntry, ContentIndex, ContentIndexHandle, load_content_index};
 pub use feed::{
-    FeedFormat, FeedRoute, feed_route, serve_comments_feed, serve_feed, serve_term_feed,
+    AuthorFeedRoute, FeedFormat, FeedRoute, author_feed_route, feed_route, serve_author_feed,
+    serve_comments_feed, serve_feed, serve_term_feed,
 };
 pub use health::RegenHealth;
 pub use hierarchy::{BackfillReport, backfill_page_paths, join_page_path};
@@ -216,6 +218,29 @@ pub(crate) fn date_archive_cache_key(period_path: &str, page: usize) -> BlobKey 
             "{DATE_ARCHIVE_CACHE_PREFIX}/{period_path}/page/{page}.html"
         ))
     }
+}
+
+/// The LISTING subtree every author archive is cached under (`/author/{slug}`, its
+/// `/page/{n}` pages and its feed) — the unit of [`ServeEngine::evict_author_archives`]'s
+/// blunt subtree eviction.
+pub(crate) const AUTHOR_ARCHIVE_CACHE_PREFIX: &str = "prerender/listing/author";
+
+/// The prerender-cache key for one page of the archive of the author whose slug is `slug`;
+/// page ≥2 adds `/page/{n}`. A slug has no `/`, so neither can be mistaken for another
+/// author's, nor for the feed's key ([`author_feed_cache_key`]).
+pub(crate) fn author_archive_cache_key(slug: &str, page: usize) -> BlobKey {
+    if page <= 1 {
+        BlobKey(format!("{AUTHOR_ARCHIVE_CACHE_PREFIX}/{slug}.html"))
+    } else {
+        BlobKey(format!(
+            "{AUTHOR_ARCHIVE_CACHE_PREFIX}/{slug}/page/{page}.html"
+        ))
+    }
+}
+
+/// The prerender-cache key of the feed of the author whose slug is `slug`.
+pub(crate) fn author_feed_cache_key(slug: &str) -> BlobKey {
+    BlobKey(format!("{AUTHOR_ARCHIVE_CACHE_PREFIX}/{slug}/feed.json"))
 }
 
 /// The LISTING subtree every home-pagination page BEYOND page 1 is cached under. Page 1 stays

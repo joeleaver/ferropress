@@ -63,13 +63,19 @@ fn subjects(theme: &ThemeUnderCheck) -> Vec<String> {
 
 /// Every render-comparison subject on `home.html`, plus `static_in` for the scan's finding.
 fn all_shapes_and_scan_in(static_in: &str) -> Vec<String> {
-    let mut all: Vec<_> = ["front page", "front page 2", "term archive", "date archive"]
-        .iter()
-        .map(|s| format!("home.html: {s}"))
-        .chain(std::iter::once(format!(
-            "{static_in}: row terms in template code"
-        )))
-        .collect();
+    let mut all: Vec<_> = [
+        "front page",
+        "front page 2",
+        "term archive",
+        "date archive",
+        "author archive",
+    ]
+    .iter()
+    .map(|s| format!("home.html: {s}"))
+    .chain(std::iter::once(format!(
+        "{static_in}: row terms in template code"
+    )))
+    .collect();
     all.sort();
     all
 }
@@ -131,7 +137,14 @@ fn a_declared_theme_whose_rows_show_broken_chips_or_toggle_on_them_fails() {
 fn a_declared_theme_showing_chips_on_one_branch_fails() {
     let broken = "{% for term in post.terms %}<span>{{ term.name }}</span>{% endfor %}";
     let cases = [
-        ("{% if archive %}", vec!["term archive", "date archive"]),
+        (
+            "{% if archive %}",
+            vec!["author archive", "date archive", "term archive"],
+        ),
+        (
+            r#"{% if archive and archive.kind == "author" %}"#,
+            vec!["author archive"],
+        ),
         (
             r#"{% if archive and archive.kind == "date" %}"#,
             vec!["date archive"],
@@ -139,15 +152,33 @@ fn a_declared_theme_showing_chips_on_one_branch_fails() {
         ("{% if pager and pager.page > 1 %}", vec!["front page 2"]),
         (
             "{% if loop.index > theme_settings.home_full_posts %}",
-            vec!["date archive", "front page", "front page 2", "term archive"],
+            vec![
+                "author archive",
+                "date archive",
+                "front page",
+                "front page 2",
+                "term archive",
+            ],
         ),
         (
             "{% if post.has_more %}",
-            vec!["date archive", "front page", "front page 2", "term archive"],
+            vec![
+                "author archive",
+                "date archive",
+                "front page",
+                "front page 2",
+                "term archive",
+            ],
         ),
         (
             "{% if post.terms | length > 2 %}",
-            vec!["date archive", "front page", "front page 2", "term archive"],
+            vec![
+                "author archive",
+                "date archive",
+                "front page",
+                "front page 2",
+                "term archive",
+            ],
         ),
     ];
     for (gate, rendered) in cases {

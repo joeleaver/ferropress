@@ -19,7 +19,7 @@
 //!   branches no probe takes, such as one behind an option that defaults off;
 //! - by rendering, the listing must render byte for byte the same with chips on its rows as
 //!   with none, over shapes that take the branches a listing usually has: the first and a later
-//!   page of the front page, a term archive and a date archive, each with more rows than a
+//!   page of the front page, a term, a date and an author archive, each with more rows than a
 //!   theme usually shows in full, rows with a read-more break, an excerpt or neither, and one
 //!   to three chips a row. That covers what the scan cannot follow, such as an include whose
 //!   name is computed.
@@ -169,7 +169,7 @@ fn varied_rows(with_chips: bool) -> Vec<Value> {
 type Shape = fn(Vec<Value>) -> Value;
 
 /// The no-terms shapes, `(subject, shape)`.
-const NO_TERMS_SHAPES: [(&str, Shape); 4] = [
+const NO_TERMS_SHAPES: [(&str, Shape); 5] = [
     ("front page", |rows| {
         let mut ctx = probes::home(rows, 2 * NO_TERMS_ROWS);
         ctx["pager"] = probes::first_of_two_pager();
@@ -193,6 +193,12 @@ const NO_TERMS_SHAPES: [(&str, Shape); 4] = [
         let mut ctx = probes::home(rows, NO_TERMS_ROWS);
         ctx["is_home"] = false.into();
         ctx["archive"] = probes::date_archive_heading("March 2024", NO_TERMS_ROWS);
+        ctx
+    }),
+    ("author archive", |rows| {
+        let mut ctx = probes::home(rows, NO_TERMS_ROWS);
+        ctx["is_home"] = false.into();
+        ctx["archive"] = probes::author_archive_heading("A. Writer", NO_TERMS_ROWS);
         ctx
     }),
 ];

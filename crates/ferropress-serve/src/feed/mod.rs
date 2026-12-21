@@ -63,11 +63,13 @@ use crate::site_url::{abs_url, resolve_base};
 use self::doc::{Channel, Entry};
 use self::xml::absolutize_root_relative;
 
+mod author;
 mod comments;
 mod doc;
 mod term;
 mod xml;
 
+pub use self::author::{AuthorFeedRoute, author_feed_route, serve_author_feed};
 pub(crate) use self::comments::comments_feed_cache_key;
 pub use self::comments::serve_comments_feed;
 pub use self::term::serve_term_feed;

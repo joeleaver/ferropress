@@ -47,6 +47,9 @@ pub struct SiteSettings {
     /// `reading.date_archives`: serve `/YYYY`, `/YYYY/MM` and `/YYYY/MM/DD` listings of the
     /// posts published in that period (in the site's timezone).
     pub date_archives: bool,
+    /// `reading.author_archives`: serve `/author/<slug>` listings of each author's published
+    /// posts, with their feeds, and give themes a byline link (`author_url`) to them.
+    pub author_archives: bool,
     pub timezone: String,
     pub date_format: String,
     /// The object id of the `Page` to show as the front page, or `None` for the
@@ -151,6 +154,7 @@ impl SiteSettings {
             posts_per_page: count("reading.posts_per_page", 10),
             feed_items: count("reading.feed_items", 10),
             date_archives: boolean("reading.date_archives", true),
+            author_archives: boolean("reading.author_archives", true),
             timezone: string("site.timezone").unwrap_or_else(|| "UTC".to_owned()),
             date_format,
             front_page_id,
@@ -202,6 +206,7 @@ mod tests {
         assert_eq!(s.posts_per_page, 10);
         assert_eq!(s.feed_items, 10);
         assert!(s.date_archives, "date archives are on by default");
+        assert!(s.author_archives, "author archives are on by default");
         assert!(s.search_engine_visible);
         assert_eq!(s.timezone, "UTC");
         assert_eq!(s.date_format, "F j, Y");

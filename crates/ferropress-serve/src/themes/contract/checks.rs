@@ -171,18 +171,24 @@ pub(super) fn archive_identity(theme: &ThemeUnderCheck) -> Vec<Finding> {
         }
     }
 
-    // A date archive is the same branch with a period instead of a term: its name surfaces too.
-    let mut date_archive = non_archive.clone();
-    date_archive["archive"] = probes::date_archive_heading(PROBE_NAME, 1);
-    if let Some(html) = f.render(HOME_TEMPLATE, "date archive", &date_archive)
-        && !html.contains(PROBE_NAME)
-    {
-        f.push(
-            HOME_TEMPLATE,
-            "date archive name",
-            "the injected archive.name must surface SOMEWHERE on a date archive too".to_owned(),
-            Some(&html),
-        );
+    // A date archive is the same branch with a period instead of a term, and an author
+    // archive with an author: each one's name surfaces too.
+    for (kind, heading) in [
+        ("date", probes::date_archive_heading(PROBE_NAME, 1)),
+        ("author", probes::author_archive_heading(PROBE_NAME, 1)),
+    ] {
+        let mut shape = non_archive.clone();
+        shape["archive"] = heading;
+        if let Some(html) = f.render(HOME_TEMPLATE, &format!("{kind} archive"), &shape)
+            && !html.contains(PROBE_NAME)
+        {
+            f.push(
+                HOME_TEMPLATE,
+                &format!("{kind} archive name"),
+                format!("the injected archive.name must surface SOMEWHERE on a {kind} archive too"),
+                Some(&html),
+            );
+        }
     }
 
     let mut archive_empty = non_archive;

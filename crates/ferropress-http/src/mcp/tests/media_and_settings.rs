@@ -273,3 +273,24 @@ async fn analytics_is_set_and_refused_over_mcp_as_in_the_admin() {
     .await;
     assert_eq!(off["values"]["analytics.provider"], "none");
 }
+
+/// MCP parity for author archives: `update_settings` turns them off as the settings screen
+/// does, and `get_settings` reads the toggle back.
+#[tokio::test]
+async fn author_archives_are_switched_over_mcp_as_in_the_admin() {
+    let dir = tempfile::tempdir().unwrap();
+    let (store, state) = boot(dir.path());
+    let admin = token_for(&store, "root", "administrator").await;
+    let settings = ok(&state, &admin, "get_settings", json!({})).await;
+    assert_eq!(settings["values"]["reading.author_archives"], true);
+    let saved = ok(
+        &state,
+        &admin,
+        "update_settings",
+        json!({ "values": { "reading.author_archives": false } }),
+    )
+    .await;
+    assert_eq!(saved["values"]["reading.author_archives"], false);
+    let reread = ok(&state, &admin, "get_settings", json!({})).await;
+    assert_eq!(reread["values"]["reading.author_archives"], false);
+}

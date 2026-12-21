@@ -1,11 +1,12 @@
 //! WordPress ID links end to end on a live site: an export applied through the importer, then
-//! `/?p=`, `/?page_id=`, `/?attachment_id=` and `/?cat=` as a visitor asks for them, with the
-//! table kept by the real regen loop.
+//! `/?p=`, `/?page_id=`, `/?attachment_id=`, `/?cat=` and `/?author=` (and an author's old
+//! `/author/<nicename>` address) as a visitor asks for them, with the table kept by the real
+//! regen loop.
 
 use std::sync::atomic::Ordering;
 
 use ferropress_core::actor::Credential;
-use ferropress_core::import_records::CATEGORY_ID_KIND;
+use ferropress_core::import_records::{AUTHOR_ID_KIND, CATEGORY_ID_KIND};
 use ferropress_core::media_usage::{HolderKind, MediaRefs, reconcile};
 use ferropress_core::role::Role;
 use ferropress_core::{IMPORT_RECORD_TYPE, MEDIA_TYPE, PAGE_TYPE, TERM_TYPE};
@@ -273,6 +274,65 @@ async fn an_id_that_leads_nowhere_public_is_one_and_the_same_404() {
     for link in ["/?p=abc", "/?p=", "/?p=0", "/?cat=3,4", "/?utm_source=x"] {
         assert_eq!(site.visit(link).await, front, "{link}");
         assert_eq!(cache_control(&site, link).await, None, "{link}");
+    }
+}
+
+#[tokio::test]
+async fn an_imported_authors_id_and_old_address_go_to_their_archive() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (site, who, _) = live(tmp.path()).await;
+    let source = apply(&site, &who, &sample()).await.source;
+    let (ty, ada) = made(&site, &source, AUTHOR_ID_KIND, "1").await;
+    assert_eq!(ty, USER_TYPE);
+    assert_eq!(
+        made(&site, &source, "author", "ada").await,
+        (USER_TYPE.to_owned(), ada)
+    );
+    // The address is made from the display name, never the login.
+    assert_eq!(
+        text(&site, USER_TYPE, ada, "author_slug").await,
+        "ada-example"
+    );
+
+    for (link, to) in [
+        ("/?author=1", "/author/ada-example"),
+        ("/?author=2&utm_source=x", "/author/bo-sample?utm_source=x"),
+        ("/author/ada/", "/author/ada-example"),
+        ("/author/ada/page/2", "/author/ada-example/page/2"),
+        ("/author/bo/feed", "/author/bo-sample/feed"),
+        (
+            "/author/bo/feed/atom/?x=1",
+            "/author/bo-sample/feed/atom?x=1",
+        ),
+    ] {
+        until_answers(&site, link, (MOVED, Some(to))).await;
+    }
+    let (status, _, _) = site.visit("/author/ada-example").await;
+    assert_eq!(status, StatusCode::OK, "the archive itself");
+    for missing in [
+        "/author/ada/page/1",
+        "/author/ada/other",
+        "/author/ada/feed/rss",
+        "/author/carol",
+        "/?author=9",
+    ] {
+        let (status, _, _) = site.visit(missing).await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{missing}");
+    }
+
+    // An author left with no published post has no archive, so nothing to send them to.
+    let (_, packing) = made(&site, &source, "post", "12").await;
+    set(
+        &site,
+        POST_TYPE,
+        packing,
+        "status",
+        Value::String("draft".into()),
+    )
+    .await;
+    for link in ["/?author=2", "/author/bo", "/author/bo-sample"] {
+        site.visit_until(link, "not found", |s, _| s == StatusCode::NOT_FOUND)
+            .await;
     }
 }
 
