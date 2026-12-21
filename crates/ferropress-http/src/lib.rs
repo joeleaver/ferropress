@@ -317,6 +317,13 @@ pub(crate) async fn serve_page(State(state): State<AppState>, req: Request) -> R
         return (status, [(axum::http::header::LOCATION, target.to)]).into_response();
     }
 
+    // The static front page is shown at `/`, and its own address goes there, as in WordPress.
+    // It follows the setting and the page being published, so nothing is recorded; a redirect
+    // recorded at the address, and an archive that has it, come first.
+    if front_page_owns(&state, &path) {
+        return front_page_to_root(&req);
+    }
+
     // A date or author archive ranks below the redirect table (and content), so its
     // `/page/1` → base normalization comes only now: a redirect recorded from
     // `{period}/page/1` wins.
@@ -434,6 +441,31 @@ fn page_one_to_base(req: &Request, base: &str) -> Response {
         [(axum::http::header::LOCATION, location)],
     )
         .into_response()
+}
+
+/// Whether `path` is the own address of the static front page (published, so shown at `/`),
+/// and no term archive has it.
+fn front_page_owns(state: &AppState, path: &str) -> bool {
+    let settings = state.settings.current();
+    let path = ferropress_serve::slug_from_path(path);
+    state
+        .content_index
+        .current()
+        .front_page_href(settings.front_page_id)
+        .is_some_and(|own| ferropress_serve::slug_from_path(own) == path)
+        && !state.taxonomies.term_path_owns(path)
+}
+
+/// The `301` from the static front page's own address to `/`, its query kept. No browser or
+/// CDN may remember it: a 301 is otherwise kept for good, and would still hide the page at
+/// its own address after the owner picks another front page.
+fn front_page_to_root(req: &Request) -> Response {
+    let mut response = page_one_to_base(req, "");
+    response.headers_mut().insert(
+        axum::http::header::CACHE_CONTROL,
+        axum::http::HeaderValue::from_static("no-store"),
+    );
+    response
 }
 
 /// Whether the trimmed key `base` is a live date archive's page-1 path (see

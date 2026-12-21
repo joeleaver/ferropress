@@ -195,6 +195,7 @@ async fn a_feed_entry_shows_its_title_summary_and_body_curled() {
         &NoCustomBlocks,
         &settings(true),
         &AuthorDirectory::default(),
+        &crate::ContentIndex::default(),
         crate::FeedFormat::Rss,
         Some("https://press.example"),
     )
@@ -227,6 +228,7 @@ async fn a_typography_change_evicts_every_cached_page_and_other_settings_do_not(
                 &NoCustomBlocks,
                 &s,
                 &AuthorDirectory::default(),
+                &crate::ContentIndex::default(),
                 crate::FeedFormat::Rss,
                 None,
             )

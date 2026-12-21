@@ -44,6 +44,7 @@
 //! from `BlockKind::Custom` (operator-installed, trusted plugins), the same accepted trust
 //! boundary the on-site page already carries — now also reaching reader contexts.
 
+use std::borrow::Cow;
 use std::sync::Arc;
 
 use ferropress_core::BlockTree;
@@ -58,6 +59,8 @@ use serde::{Deserialize, Serialize};
 use crate::authors::AuthorDirectory;
 use crate::cache::RenderTicket;
 use crate::content;
+use crate::content_index::ContentIndex;
+use crate::front_links::FrontLinks;
 use crate::site_url::{abs_url, resolve_base};
 
 use self::doc::{Channel, Entry};
@@ -256,12 +259,14 @@ pub(crate) fn items_from_posts(
 ///
 /// `request_origin` is the request's `{scheme}://{host}` (from the HTTP handler), used as the
 /// absolute-base fallback when `site.url` is unset. See [`resolve_base`].
+#[allow(clippy::too_many_arguments)]
 pub async fn serve_feed(
     store: &Arc<dyn RhypeStore>,
     cache: &RenderTicket,
     custom: &dyn CustomBlockRenderer,
     settings: &SiteSettings,
     authors: &AuthorDirectory,
+    index: &ContentIndex,
     format: FeedFormat,
     request_origin: Option<&str>,
 ) -> Result<String, CoreError> {
@@ -278,8 +283,8 @@ pub async fn serve_feed(
 
     let base = resolve_base(settings, request_origin);
     Ok(match format {
-        FeedFormat::Rss => compose_rss(settings, authors, &feed, &base),
-        FeedFormat::Atom => compose_atom(settings, authors, &feed, &base),
+        FeedFormat::Rss => compose_rss(settings, authors, index, &feed, &base),
+        FeedFormat::Atom => compose_atom(settings, authors, index, &feed, &base),
     })
 }
 
@@ -469,18 +474,26 @@ fn site_channel(
     }
 }
 
-/// A post feed's entries: each item's permalink, id and byline, composed live, and its title
-/// and summary shown with `typography`.
+/// A post feed's entries: each item's permalink, id and byline, composed live, its title and
+/// summary shown with the site's typography, and its links to the static front page's own
+/// address sent to the site's root ([`FrontLinks`]).
 fn post_entries(
     items: &[CachedFeedItem],
+    settings: &SiteSettings,
     authors: &AuthorDirectory,
+    index: &ContentIndex,
     base: &str,
-    typography: Typography,
 ) -> Vec<Entry> {
+    let typography = content::typography(settings);
+    let front_links = FrontLinks::of(index, settings);
     items
         .iter()
         .map(|item| {
             let (id, id_is_permalink) = item_id(item, base);
+            let body = match &front_links {
+                Some(links) => links.rewrite(&item.content),
+                None => Cow::Borrowed(item.content.as_str()),
+            };
             Entry {
                 title: typography.text(&item.title),
                 link: abs_url(base, &item_path(item)),
@@ -490,7 +503,7 @@ fn post_entries(
                 updated: item.updated_at,
                 author: author_name(item, authors).map(str::to_owned),
                 summary: typography.text(&item.excerpt),
-                content: absolutize_root_relative(&item.content, base),
+                content: absolutize_root_relative(&body, base),
             }
         })
         .collect()
@@ -500,13 +513,14 @@ fn post_entries(
 fn compose_rss(
     settings: &SiteSettings,
     authors: &AuthorDirectory,
+    index: &ContentIndex,
     feed: &CachedFeed,
     base: &str,
 ) -> String {
     let channel = site_channel(settings, feed, base, FeedFormat::Rss);
     doc::rss(
         &channel,
-        &post_entries(&feed.items, authors, base, content::typography(settings)),
+        &post_entries(&feed.items, settings, authors, index, base),
     )
 }
 
@@ -514,13 +528,14 @@ fn compose_rss(
 fn compose_atom(
     settings: &SiteSettings,
     authors: &AuthorDirectory,
+    index: &ContentIndex,
     feed: &CachedFeed,
     base: &str,
 ) -> String {
     let channel = site_channel(settings, feed, base, FeedFormat::Atom);
     doc::atom(
         &channel,
-        &post_entries(&feed.items, authors, base, content::typography(settings)),
+        &post_entries(&feed.items, settings, authors, index, base),
     )
 }
 

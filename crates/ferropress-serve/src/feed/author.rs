@@ -125,7 +125,7 @@ pub async fn serve_author_feed(
         author: name.to_owned(),
         updated: items_updated_millis(&feed.items),
     };
-    let entries = post_entries(&feed.items, authors, &base, content::typography(settings));
+    let entries = post_entries(&feed.items, settings, authors, index, &base);
     Ok(Some(match route.format {
         FeedFormat::Rss => doc::rss(&channel, &entries),
         FeedFormat::Atom => doc::atom(&channel, &entries),

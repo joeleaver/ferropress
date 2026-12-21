@@ -29,6 +29,7 @@
 //! and only block dispatch lives in `ferropress-render` (the one-shared-renderer
 //! invariant). Here we only orchestrate store lookup -> `render` -> theme.
 
+use std::borrow::Cow;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::{Arc, LazyLock};
 
@@ -111,7 +112,7 @@ pub(crate) use self::date_archive::DatePeriod;
 pub use self::date_archive::is_date_archive;
 pub use self::form_result::{FormResult, FormResultStatus, render_form_result};
 pub(crate) use self::form_result::{form_result_fallback, render_theme_form_result};
-pub use self::lookup::resolve_published_entity;
+pub use self::lookup::{published_page_by_id, resolve_published_entity};
 pub use self::not_found::escape_html;
 pub use self::not_found::{NOT_FOUND_TITLE, render_not_found, status_page};
 pub(crate) use self::not_found::{not_found_fallback, render_theme_not_found};

@@ -9,6 +9,13 @@ into placeholder elements the page chrome emits:
 | Comments | `#fp-comments`                                      | lists approved comments, posts a new one; on an entry whose comments are closed (by its own setting or the site's), says so instead of showing the form |
 | Search   | `#fp-search` and every `[data-fp-island="search"]` | searches published posts and pages as you type: by meaning where the store offers semantic search, by keyword everywhere else |
 
+The comments island finds its entry by the page's URL path. At `/` the path names nothing, so
+it reads the page's id from the `<meta name="fp-comments-page">` core puts in a static front
+page's head; without one, `/` has no thread and the island doesn't mount.
+
+The server writes each comment's date the way the site shows its other dates, in the site's
+timezone and date format (Settings › General); the island prints it as it comes.
+
 ## What an island leaves alone
 
 An island is a guest in a page your theme styled. It injects three `<style>`

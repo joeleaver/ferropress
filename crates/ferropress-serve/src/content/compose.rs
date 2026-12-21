@@ -2,6 +2,8 @@
 
 use super::*;
 
+use crate::comment_target::with_comments_page;
+
 /// Render a specific (possibly **unpublished**) object through the real public theme,
 /// **uncached**, for the authenticated new-tab draft preview.
 ///
@@ -142,6 +144,7 @@ pub(super) async fn compose_single(
     }
 
     let description = meta_description(page);
+    let canonical_path = current_path.map(|path| canonical_path(chrome, path, is_home));
     let canonical = page
         .seo
         .as_ref()
@@ -149,9 +152,9 @@ pub(super) async fn compose_single(
         .filter(|c| !c.trim().is_empty())
         .map(str::to_owned)
         .or_else(|| {
-            current_path.map(|path| {
+            canonical_path.as_deref().map(|path| {
                 let base = crate::site_url::site_base(chrome.settings);
-                crate::site_url::abs_url(base, &encode_path(&canonical_path(chrome, path, is_home)))
+                crate::site_url::abs_url(base, &encode_path(path))
             })
         });
     let meta = MetaCtx::new(
@@ -189,6 +192,10 @@ pub(super) async fn compose_single(
         })
         .flatten()
         .map(|href| FeedLinksCtx::under(&href));
+    let body = match chrome.front_links() {
+        Some(links) => links.rewrite(&page.body),
+        None => Cow::Borrowed(page.body.as_str()),
+    };
     let ctx = SingleCtx {
         page_title: page_title(&shown_title, chrome.settings),
         page_description: description,
@@ -197,9 +204,7 @@ pub(super) async fn compose_single(
         site,
         is_home,
         preview_status,
-        nav: chrome
-            .menus
-            .compose(chrome.index, chrome.taxonomies, current_path),
+        nav: chrome.nav(canonical_path.as_deref()),
         features: chrome.features,
         widgets: chrome.widget_areas(),
         title: &shown_title,
@@ -213,7 +218,7 @@ pub(super) async fn compose_single(
         featured_image_width: page.featured.as_ref().and_then(|f| f.width),
         featured_image_height: page.featured.as_ref().and_then(|f| f.height),
         terms: resolve_chips(chrome.taxonomies, &page.term_ids),
-        body: &page.body,
+        body: &body,
         // Closed site-wide closes every entry; open leaves the entry's own setting.
         comments_open,
         comment_count,
@@ -231,19 +236,16 @@ pub(super) async fn compose_single(
 }
 
 /// The root-relative path a single page is canonical at: `/` for the front page — both when
-/// served AT `/` (`is_home`) and when the configured static front page is reached at its own
-/// permalink (the sitemap lists it once, at `/`) — else the request path, normalized the way
-/// the resolver keys it (one leading `/`, no trailing `/`).
+/// served AT `/` (`is_home`) and when the configured static front page is rendered at its own
+/// permalink (a visitor is redirected; a theme preview is not) — else the request path,
+/// normalized the way the resolver keys it (one leading `/`, no trailing `/`).
 pub(super) fn canonical_path(chrome: &Chrome<'_>, request_path: &str, is_home: bool) -> String {
     if is_home {
         return "/".to_owned();
     }
     let path = format!("/{}", slug_from_path(request_path));
-    let front_href = chrome
-        .settings
-        .front_page_id
-        .and_then(|id| chrome.index.href_of(PAGE_TYPE, id));
-    if front_href.as_deref() == Some(path.as_str()) {
+    let front_href = chrome.index.front_page_href(chrome.settings.front_page_id);
+    if front_href == Some(path.as_str()) {
         "/".to_owned()
     } else {
         path
@@ -261,6 +263,11 @@ pub(super) fn post_summaries(
 ) -> Vec<PostSummary> {
     let excerpt_chars = excerpt_chars_of(theme);
     let typography = typography(chrome.settings);
+    let front_links = chrome.front_links();
+    let html = |html: &str| match &front_links {
+        Some(links) => links.rewrite(html).into_owned(),
+        None => html.to_owned(),
+    };
     rows.iter()
         .map(|p| PostSummary {
             title: typography.text(&p.title),
@@ -272,8 +279,8 @@ pub(super) fn post_summaries(
                 &p.summary_head,
                 excerpt_chars,
             )),
-            body: p.body.clone(),
-            lead: p.lead.clone(),
+            body: html(&p.body),
+            lead: html(&p.lead),
             has_more: p.has_more,
             // Shown as the author wrote it, curled like the title.
             more_text: p.more_text.as_deref().map(|t| typography.text(t)),
@@ -337,7 +344,8 @@ pub(super) async fn front_page(
 /// the root or the posts page. The static case (only ever at the root) is framed exactly like
 /// its own permalink (only the `is_home` nav flag differs); a galley page is
 /// [`compose_galley`] — so a settings edit or an author rename is reflected with no
-/// regeneration, exactly as on the single-page path.
+/// regeneration, exactly as on the single-page path. A static front's head also names the page
+/// shown, for its comments ([`crate::comment_target`]).
 pub(super) async fn compose_front(
     theme: &ThemeEngine,
     chrome: &Chrome<'_>,
@@ -349,7 +357,8 @@ pub(super) async fn compose_front(
         // A static front never paginates (page is always 1), so its own path (the site root)
         // is always current.
         CachedFront::Static(page) => {
-            compose_single(theme, chrome, page, true, None, Some("/"), recent).await
+            let html = compose_single(theme, chrome, page, true, None, Some("/"), recent).await?;
+            Ok(with_comments_page(html, page.id))
         }
         CachedFront::Galley { rows, total, page } => {
             compose_galley(theme, chrome, rows, *total, *page, at).await
@@ -470,9 +479,7 @@ pub(super) async fn compose_listing(
         site: SiteCtx::from(chrome.settings),
         is_home: false,
         preview_status: None,
-        nav: chrome
-            .menus
-            .compose(chrome.index, chrome.taxonomies, current_path.as_deref()),
+        nav: chrome.nav(current_path.as_deref()),
         features: chrome.features,
         widgets: chrome.widget_areas(),
         archive: Some(heading),

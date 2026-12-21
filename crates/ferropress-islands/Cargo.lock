@@ -248,6 +248,7 @@ dependencies = [
  "rinch-core",
  "rinch-web",
  "serde",
+ "serde_json",
  "wasm-bindgen",
  "wasm-bindgen-futures",
  "web-sys",

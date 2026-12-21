@@ -46,16 +46,29 @@ async fn serve(
     taxonomies: &TaxonomySet,
     path: &str,
 ) -> String {
+    let (settings, index) = (SiteSettings::defaults(), crate::ContentIndex::default());
+    serve_with(store, blobs, theme, taxonomies, &settings, &index, path).await
+}
+
+async fn serve_with(
+    store: &Arc<dyn RhypeStore>,
+    blobs: &Arc<dyn BlobStore>,
+    theme: &ThemeEngine,
+    taxonomies: &TaxonomySet,
+    settings: &SiteSettings,
+    index: &crate::ContentIndex,
+    path: &str,
+) -> String {
     match serve_path(
         store,
         &PrerenderCache::new(Arc::clone(blobs)).begin_render(),
         theme,
         &NoCustomBlocks,
         &Chrome {
-            settings: &SiteSettings::defaults(),
+            settings,
             authors: &AuthorDirectory::default(),
             menus: &crate::MenuSet::default(),
-            index: &crate::ContentIndex::default(),
+            index,
             comment_counts: &crate::CommentCounts::default(),
             taxonomies,
             widgets: &WidgetBoard::default(),
@@ -130,4 +143,46 @@ async fn a_post_without_a_break_has_no_lead() {
         home.contains("<row more=\"false\" words=\"none\"><lead></lead><body><p>"),
         "{home}"
     );
+}
+
+/// A listed post's link to the static front page's own address goes to `/`, in its lead and
+/// its body, from the very envelope that was cached before the page became the front page.
+#[tokio::test]
+async fn a_listed_posts_links_to_the_static_front_page_go_to_the_root() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (store, blobs, _) = boot(tmp.path());
+    let theme = lead_theme(&tmp.path().join("themes"));
+    let link = |uid: &str| {
+        serde_json::json!({"uid": uid, "kind": {"type": "paragraph", "runs": [
+            {"text": uid, "href": "/welcome"}
+        ]}})
+    };
+    let tree = serde_json::json!({"schema_version": 1, "blocks": [
+        link("before"),
+        {"uid": "m", "kind": {"type": "more", "text": ""}},
+        link("after"),
+    ]});
+    let post = seed_post_with_block_tree(&store, "story", Status::Published, tree).await;
+    let term = super::terms::seed_term(&store, "category", "news", "News").await;
+    super::terms::link_term(&store, post, term).await;
+    let welcome = seed_page(&store, "welcome", Status::Published, "Come in.").await;
+    let path = HashMap::from([("path".to_owned(), Value::String("welcome".to_owned()))]);
+    store
+        .update(&TypeName::from(PAGE_TYPE), welcome, path)
+        .await
+        .unwrap();
+    let taxonomies = crate::load_taxonomies(&store).await.unwrap();
+    let index = crate::load_content_index(&store).await.unwrap();
+
+    for (front_page_id, href) in [(None, "/welcome"), (Some(welcome.0), "/")] {
+        let settings = SiteSettings {
+            front_page_id,
+            ..SiteSettings::defaults()
+        };
+        let path = "/category/news";
+        let html = serve_with(&store, &blobs, &theme, &taxonomies, &settings, &index, path).await;
+        let lead = format!("<lead><p><a href=\"{href}\">before</a></p></lead>");
+        let after = format!("<p><a href=\"{href}\">after</a></p></body>");
+        assert!(html.contains(&lead) && html.contains(&after), "{html}");
+    }
 }

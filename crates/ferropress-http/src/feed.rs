@@ -44,6 +44,7 @@ async fn render(state: AppState, headers: &HeaderMap, format: FeedFormat) -> Res
         state.custom.as_ref(),
         &state.settings.current(),
         &state.authors.current(),
+        &state.content_index.current(),
         format,
         origin.as_deref(),
     )
@@ -97,6 +98,7 @@ pub(crate) async fn serve_route(
                 state.custom.as_ref(),
                 &settings,
                 &authors,
+                &state.content_index.current(),
                 &state.taxonomies.current(),
                 term_id,
                 &term_path,

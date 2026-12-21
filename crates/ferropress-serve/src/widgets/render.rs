@@ -352,7 +352,12 @@ fn term_links_where<'a>(
 
 pub(crate) fn nav_menu(config: &WidgetConfig, sources: &Sources) -> Option<String> {
     let forest = sources.menus.get(&cfg_id(config, "menu")?)?;
-    let items = compose_forest(forest, &sources.index, &sources.taxonomies);
+    let items = compose_forest(
+        forest,
+        &sources.index,
+        &sources.taxonomies,
+        sources.settings.front_page_id,
+    );
     (!items.is_empty()).then(|| {
         format!(
             r#"<nav class="fp-widget-menu" data-fp-widget="nav_menu">{}</nav>"#,
@@ -390,7 +395,8 @@ fn menu_list(items: &[MenuItemCtx]) -> String {
 }
 
 /// Every published page, nested under its nearest published ancestor by path and listed
-/// in path order.
+/// in path order. The static front page keeps its place by its own path (its child pages
+/// still sit under it) and is linked at `/`.
 pub(crate) fn pages(_: &WidgetConfig, sources: &Sources) -> Option<String> {
     let mut by_href: BTreeMap<&str, &ContentEntry> = BTreeMap::new();
     for page in sources.index.pages() {
@@ -406,7 +412,10 @@ pub(crate) fn pages(_: &WidgetConfig, sources: &Sources) -> Option<String> {
             .or_default()
             .push(entry);
     }
-    let list = page_list(&children, None);
+    let front = sources
+        .index
+        .front_page_href(sources.settings.front_page_id);
+    let list = page_list(&children, None, front);
     Some(format!(
         r#"<div class="fp-widget-pages" data-fp-widget="pages">{list}</div>"#
     ))
@@ -430,6 +439,7 @@ fn nearest_parent<'a>(
 fn page_list(
     children: &BTreeMap<Option<&str>, Vec<&ContentEntry>>,
     parent: Option<&str>,
+    front: Option<&str>,
 ) -> String {
     let Some(entries) = children.get(&parent) else {
         return String::new();
@@ -441,11 +451,16 @@ fn page_list(
         } else {
             &entry.title
         };
+        let href = if front == Some(entry.href.as_str()) {
+            "/"
+        } else {
+            &entry.href
+        };
         out.push_str(&format!(
             r#"<li><a href="{}">{}</a>{}</li>"#,
-            site_href(&entry.href),
+            site_href(href),
             escape_html(title),
-            page_list(children, Some(entry.href.as_str()))
+            page_list(children, Some(entry.href.as_str()), front)
         ));
     }
     out.push_str("</ul>");

@@ -511,6 +511,10 @@ address the posts are listed at, and adds that it takes effect only while the ho
 a static page (`reading.show_on_front` = `page`) when the site's homepage shows the latest posts.
 A re-run sets it again, to the same page.
 
+The homepage itself (WordPress's `page_on_front`) is picked in Settings › Reading. Its own
+address then redirects to `/`, as it did on WordPress ([The static front
+page](themes.md#the-static-front-page)).
+
 ### Curly quotes
 
 WordPress shows `"quotes"`, apostrophes and `--` dashes curled (its `wptexturize`), so a

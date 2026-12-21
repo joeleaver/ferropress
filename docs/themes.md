@@ -414,6 +414,7 @@ template, but not one that only blows up on real content they don't render.
 | URL | What it serves |
 | --- | --- |
 | `/`, `/page/2`, … | The front page and its older pages (`home.html`, or `single.html` for a static front page, which has no older pages). |
+| `/<front-page>` | The own address of the page shown as a static front page: it redirects to `/` (see [The static front page](#the-static-front-page)). |
 | `/<posts-page>` and `…/page/2` | With a static front page and a posts page, the list of latest posts and its older pages (`home.html`). |
 | `/<post-slug>`, `/<page>/<child>` | A published post or page. |
 | `/<taxonomy>/<term>[/<child>…]` and `…/page/2` | A term archive (`home.html`), its posts and its descendants' posts. |
@@ -462,6 +463,25 @@ the username or the email. It is kept through a rename, so links to it keep work
 exception: an account made without a display name bylines as its username, so its first
 address is the username's slug form, and its first rename makes the address again from the new
 name. An archive's old address is then a 404.
+
+### The static front page
+
+With **Your homepage displays** set to *A static page*, the **Homepage** is shown at `/`, and
+its own address (`/welcome`) redirects there (301), its query kept, as in WordPress. Its child
+pages (`/welcome/team`) and its comments feed (`/welcome/feed`) keep their addresses. The
+redirect follows the setting: nothing is recorded, and it stops when another homepage is picked
+or this one is unpublished. It is sent with `Cache-Control: no-store`, so no browser or CDN goes
+on redirecting after that. A redirect recorded at the address (**Redirects**) comes first, and
+so does a term archive there. As the query is kept, one that means something at `/` works from
+the page's address too: `/welcome?s=words` arrives at the search results.
+
+Core links the page at `/` everywhere, so a theme has nothing to do: the menus (its item is the
+current one at `/`), the Pages, Navigation Menu and Recent Comments widgets, the sitemap, search
+results, the feeds and the canonical URL. A link to the page's own address in a post's or
+page's content is shown as one to `/` too (what is stored stays as written). Only a menu item's
+custom URL and a link typed into a widget's own text stay as typed, and arrive by the redirect
+(the menu item is still the current one at `/`).
+All of it changes on the next request after the setting does.
 
 ### The posts page
 
@@ -1363,6 +1383,26 @@ some, which is when WordPress advertises it. The built-in theme and the example 
 
 A theme without the line still has the feeds; readers just don't discover them from the page.
 
+## Comments on the front page
+
+A page shown as the static front page has its one comment thread both at `/` and at its own
+address: approved comments are listed, a visitor can post, and closed comments are closed. A
+theme needs nothing for that beyond `id="fp-comments"` in the page's template and a written-out
+`</head>` (or `<body>`) tag, which HTML would let it omit. Core adds the shown page's id to the
+head of the page it serves at `/` (`<meta name="fp-comments-page" content="42">`), just before
+the head closes, and the island lists and posts by that id. A comment therefore goes to the page the visitor was reading, even
+when the front page setting changed while they wrote. At `/` with no static front page there is
+no thread, and an `id="fp-comments"` element there stays empty.
+
+## Comment dates
+
+The comments island shows each comment's date as the page's own dateline is written: in the
+site's timezone and **Date format** (Settings › General). A comment made at 9:51 pm on April 16
+says April 16, whatever the day was in UTC. Changing either setting changes the dates at the
+next page load. The Recent Comments widget shows no dates. The comments feeds give the same
+moment in their formats' own machine-readable form, in UTC (`Tue, 17 Apr 2018 01:51:00 +0000`),
+which a feed reader shows in its reader's timezone.
+
 ## Closed comments
 
 An author can close comments on one post or page, in its editor's Discussion section or
@@ -1457,7 +1497,7 @@ markup. The contract checker verifies them.
 | `data-fp-pager` | `home.html`: the element around the older/newer links | Endless scroll hides it once it works, and shows it again if a fetch fails. |
 | `data-fp-next` | `home.html`: the link to `pager.older` | The page endless scroll fetches next. Only when `pager.older` is set. |
 | `id="fp-search"` | anywhere, only `{% if features.search %}` | The search island mounts here: results as the visitor types, from `/api/search`. Optional; a plain [search form](#search) needs no island. |
-| `id="fp-comments"` | `single.html`, not when `preview_status` is set | The live comments island mounts here. Keep it when `comments_open` is false: the island still lists the approved comments. |
+| `id="fp-comments"` | `single.html`, not when `preview_status` is set | The live comments island mounts here, at `/` too when a static page is the [front page](#comments-on-the-front-page). Keep it when `comments_open` is false: the island still lists the approved comments. |
 
 Write each `data-fp-*` hook as a bare attribute right before the tag's closing `>`
 (`<ol class="rows" data-fp-rows>`), as the example does; the checker looks for it that way.

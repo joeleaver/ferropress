@@ -443,6 +443,11 @@ so this upgrade, like every one, can't be rolled back.
 - **WordPress date links redirect.** On an imported site, `/?m=2016`, `/?m=201601` and
   `/?m=20160104` go to that year's, month's or day's archive, with no re-import. A date without
   one is a 404. Both showed the front page before ([`docs/import.md`](import.md), *ID links*).
+- **A static front page has one address.** The page picked as the homepage answered both at `/`
+  and at its own address; the second now redirects to `/`, as in WordPress, and menus, widgets,
+  feeds and links in content name it at `/`. Nothing is recorded: pick another homepage and the
+  old one is back at its address ([`docs/themes.md`](themes.md#the-static-front-page), *The
+  static front page*).
 
 ## Pointing the server at the archive's directories
 

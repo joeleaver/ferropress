@@ -303,12 +303,15 @@ async fn serve_page_resolves_byline_live_from_the_author_directory() {
 mod analytics;
 mod archives;
 mod author_archives;
+mod comment_dates;
 mod comment_moderation;
 mod date_archives;
 mod entry_comment_feeds;
 mod error_pages;
 mod feeds;
 mod forms;
+mod front_page_address;
+mod front_page_comments;
 mod health_probes;
 pub(crate) mod live_site;
 mod media_aliases;
