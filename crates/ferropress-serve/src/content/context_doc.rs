@@ -135,6 +135,7 @@ fn single(
         body: "<p>b</p>",
         comments_open: false,
         comment_count: 3,
+        comments_feed: Some(FeedLinksCtx::under("/x")),
         older: Some(NeighbourCtx {
             title: "Before".to_owned(),
             url: "/before".to_owned(),
@@ -158,7 +159,7 @@ fn term_archive() -> ArchiveCtx {
         taxonomy: Some("category".to_owned()),
         hierarchical: true,
         period: None,
-        feed: Some(ArchiveFeedCtx::under("/category/fiction")),
+        feed: Some(FeedLinksCtx::under("/category/fiction")),
     }
 }
 

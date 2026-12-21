@@ -216,7 +216,7 @@ pub(super) async fn compose_author_archive(
         taxonomy: None,
         hierarchical: false,
         period: None,
-        feed: Some(ArchiveFeedCtx::under(&base_href)),
+        feed: Some(FeedLinksCtx::under(&base_href)),
     };
     compose_listing(
         theme,

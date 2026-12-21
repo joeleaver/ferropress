@@ -273,6 +273,7 @@ mod comment_counts;
 mod counting_store;
 mod date_archives;
 mod enlarge;
+mod entry_comment_feeds;
 mod external_theme;
 mod external_theme_rows;
 mod external_theme_settings;

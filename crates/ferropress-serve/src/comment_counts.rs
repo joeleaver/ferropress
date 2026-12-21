@@ -42,11 +42,23 @@ use parking_lot::{Mutex, RwLock};
 const SEED_BATCH: usize = 500;
 
 /// The entry a comment is on: a `Post` or a `Page`, kept apart so a post and a page with the
-/// same id never share a count.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-enum Entry {
+/// same id never share a count (nor a comments feed, [`crate::feed`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum Entry {
     Post(u64),
     Page(u64),
+}
+
+impl Entry {
+    /// The entry `type_name` (a [`POST_TYPE`] or [`PAGE_TYPE`]) object `id` is.
+    pub(crate) fn of(type_name: &str, id: u64) -> Option<Self> {
+        match type_name {
+            POST_TYPE => Some(Self::Post(id)),
+            PAGE_TYPE => Some(Self::Page(id)),
+            _ => None,
+        }
+    }
 }
 
 /// The approved-comment count of every post and page that has any. An entry with none is
@@ -180,7 +192,7 @@ fn entry_of(post: &[ObjectId], page: &[ObjectId]) -> Option<Entry> {
 
 /// The entry comment `id` is on, read from the store; `None` when the comment is gone (a
 /// delete committed after the change being applied) or is on nothing.
-async fn read_entry(store: &Arc<dyn RhypeStore>, id: ObjectId) -> Result<Option<Entry>> {
+pub(crate) async fn read_entry(store: &Arc<dyn RhypeStore>, id: ObjectId) -> Result<Option<Entry>> {
     let comment_type = TypeName::from(COMMENT_TYPE);
     let links = |field: &'static str| {
         let comment_type = comment_type.clone();
@@ -230,19 +242,21 @@ impl CommentCountsHandle {
         *held = ledger;
     }
 
-    /// Apply one `Comment` change from the feed. A change that moves no count (a new pending
-    /// comment, an edit of an approved one, spam moved to the trash) publishes nothing.
-    pub async fn apply_comment_change(
+    /// Apply one `Comment` change from the feed, answering the entry the comment is on (for a
+    /// delete, the entry it was on), or `None` when that is not known: a comment on nothing,
+    /// or the delete of one never seen. A change that moves no count (a new pending comment,
+    /// an edit of an approved one, spam moved to the trash) publishes nothing.
+    pub(crate) async fn apply_comment_change(
         &self,
         store: &Arc<dyn RhypeStore>,
         change: &Change,
-    ) -> Result<()> {
+    ) -> Result<Option<Entry>> {
         if change.type_name.as_str() != COMMENT_TYPE {
-            return Ok(());
+            return Ok(None);
         }
         let id = change.object_id.0;
-        let next = match change.kind {
-            ChangeKind::Delete => None,
+        let (entry, next) = match change.kind {
+            ChangeKind::Delete => (self.0.ledger.lock().seen.get(&id).map(|s| s.entry), None),
             ChangeKind::Create | ChangeKind::Update => {
                 let approved = change.fields.as_ref().is_some_and(approved_in);
                 let known = self.0.ledger.lock().seen.get(&id).map(|s| s.entry);
@@ -252,15 +266,15 @@ impl CommentCountsHandle {
                 };
                 // On nothing (deleted since, or never attached): its delete, if any,
                 // finds nothing to undo.
-                let Some(entry) = entry else { return Ok(()) };
-                Some(Seen { entry, approved })
+                let Some(entry) = entry else { return Ok(None) };
+                (Some(entry), Some(Seen { entry, approved }))
             }
         };
         let mut ledger = self.0.ledger.lock();
         if ledger.record(id, next) {
             *self.0.current.write() = Arc::new(ledger.counts.clone());
         }
-        Ok(())
+        Ok(entry)
     }
 
     /// Forget every comment on the post or page a `Post`/`Page` delete removed, and its

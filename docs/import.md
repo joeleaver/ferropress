@@ -270,6 +270,9 @@ folder the old site served from its own hosts, so links from elsewhere keep work
 (Uploads served from another host, as a WordPress.com site's are from
 `<site>.files.wordpress.com`, get no aliases: requests for them never reach the new
 site.) An old permalink's runs of `/` are read as one, as WordPress reads them.
+The old permalink's comments feed, `<old permalink>/feed/` (and `…/feed/atom/`), follows the
+same redirect to the entry's own comments feed, so a reader subscribed to a post's comments
+keeps them; sites imported before the release after 0.14.0 need no re-run for it.
 `/?p=123` links are rewritten wherever they appear in imported content, and answered when
 they come from elsewhere (*ID links* below).
 An author's WordPress archive, `/author/<nicename>` (with `/page/<n>`, `/feed` or

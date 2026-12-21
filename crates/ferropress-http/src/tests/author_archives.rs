@@ -314,9 +314,14 @@ async fn content_and_redirects_win_over_author_archives() {
         "the page wins: {body}"
     );
     assert!(listed_posts(&body).is_empty(), "{body}");
-    // A shadowed archive serves no feed either.
-    let (status, _, _) = site.visit("/author/ada-lovelace/feed").await;
-    assert_eq!(status, StatusCode::NOT_FOUND);
+    // A shadowed archive serves no feed either: the address is the page's own
+    // comments feed (#289), as everything at the page's address is the page's.
+    let (status, _, body) = site.visit("/author/ada-lovelace/feed").await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert!(
+        body.contains("<title>Comments on: A page at that address</title>"),
+        "the page's comments feed, not the author's posts: {body}"
+    );
 
     let (status, location, _) = site.visit("/author/grace-hopper").await;
     assert_eq!(

@@ -284,16 +284,27 @@ async fn check_source_is_free_of_the_site(state: &AppState, from: &str) -> Resul
 async fn check_no_content_at(state: &AppState, from: &str) -> Result<(), AdminError> {
     let decoded = StoredPaths::decoded_from(from);
     let key = decoded.trim_start_matches('/');
-    if occupants_of(state, key).await?.is_empty() {
-        Ok(())
-    } else {
-        Err(AdminError::Conflict(
+    if !occupants_of(state, key).await?.is_empty() {
+        return Err(AdminError::Conflict(
             "a post or page (published or not) uses this path, and it would be hidden; \
              change its slug first"
                 .to_owned(),
         ))
-        .on_field(FROM_FIELD)
+        .on_field(FROM_FIELD);
     }
+    // A post's or page's own comments feed (`<permalink>/feed`) is answered ahead of the
+    // redirect table too.
+    if let Some((base, _)) = ferropress_serve::entry_feed_path(&decoded)
+        && !occupants_of(state, base).await?.is_empty()
+    {
+        return Err(AdminError::Conflict(
+            "this is the comments feed of a post or page (published or not), \
+             and it is shown instead of any redirect"
+                .to_owned(),
+        ))
+        .on_field(FROM_FIELD);
+    }
+    Ok(())
 }
 
 /// Refuse a source another redirect (not `except`) already starts from, and a redirect

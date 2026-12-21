@@ -87,6 +87,10 @@ pub(super) struct SingleCtx<'a> {
     /// How many approved comments the entry has, replies included; composed live from
     /// [`crate::comment_counts`], so it never needs the page rebuilt.
     pub(super) comment_count: u32,
+    /// The entry's own comments feed (`<permalink>/feed`, `…/feed/atom`), to advertise in
+    /// `<head>`: set, as WordPress does, when the entry takes comments or has any; `None`
+    /// otherwise and on the draft preview.
+    pub(super) comments_feed: Option<FeedLinksCtx>,
     /// The post listed after this one (published earlier), composed live from the content
     /// index; `None` on a page, and on the oldest post.
     pub(super) older: Option<NeighbourCtx>,
@@ -244,7 +248,7 @@ pub(crate) struct ArchiveCtx {
     /// A date archive's period; `None` on the others.
     pub(crate) period: Option<PeriodCtx>,
     /// The archive's own feeds (a term or author archive's); `None` when it has none.
-    pub(crate) feed: Option<ArchiveFeedCtx>,
+    pub(crate) feed: Option<FeedLinksCtx>,
 }
 
 /// [`ArchiveCtx::kind`].
@@ -264,20 +268,21 @@ pub(crate) struct PeriodCtx {
     pub(crate) day: Option<u8>,
 }
 
-/// The root-relative hrefs of an archive's own feeds, percent-encoded for sending.
+/// The root-relative hrefs of a page's own feeds (an archive's, or a post's or page's comments
+/// feed), percent-encoded for sending.
 #[derive(Serialize)]
-pub(crate) struct ArchiveFeedCtx {
+pub(crate) struct FeedLinksCtx {
     pub(crate) rss: String,
     pub(crate) atom: String,
 }
 
-impl ArchiveFeedCtx {
-    /// The feeds of the archive at `base_href` (decoded, as [`TaxonomySet::archive_href`]
-    /// builds it): `{base}/feed` (RSS) and `{base}/feed/atom`, each percent-encoded once
+impl FeedLinksCtx {
+    /// The feeds of the archive or entry at `base_href` (decoded, as
+    /// [`TaxonomySet::archive_href`] and the content index build it): `{base}/feed` (RSS) and `{base}/feed/atom`, each percent-encoded once
     /// ([`ferropress_core::encode_path`]).
     pub(crate) fn under(base_href: &str) -> Self {
         let base = base_href.trim_end_matches('/');
-        ArchiveFeedCtx {
+        FeedLinksCtx {
             rss: encode_path(&format!("{base}/feed")),
             atom: encode_path(&format!("{base}/feed/atom")),
         }
@@ -302,7 +307,7 @@ pub(crate) fn sample_term_archive(
         taxonomy: Some(taxonomy.to_owned()),
         hierarchical,
         period: None,
-        feed: Some(ArchiveFeedCtx::under(href)),
+        feed: Some(FeedLinksCtx::under(href)),
     })
     .expect("an archive heading serializes")
 }
@@ -340,7 +345,7 @@ pub(crate) fn sample_author_archive(name: &str, total: usize, href: &str) -> ser
         taxonomy: None,
         hierarchical: false,
         period: None,
-        feed: Some(ArchiveFeedCtx::under(href)),
+        feed: Some(FeedLinksCtx::under(href)),
     })
     .expect("an archive heading serializes")
 }

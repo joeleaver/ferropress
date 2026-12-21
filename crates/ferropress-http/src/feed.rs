@@ -1,4 +1,6 @@
-//! Public syndication feeds — `GET /feed.xml` (RSS 2.0) and `GET /feed.atom` (Atom 1.0).
+//! Public syndication feeds — `GET /feed.xml` (RSS 2.0) and `GET /feed.atom` (Atom 1.0), and
+//! the feeds the page fallback claims: the comments feed, a term archive's, and each post's
+//! and page's own comments feed ([`entry_feed`], [`moved_entry_feed`]).
 //!
 //! Both are explicit routes registered BEFORE the page fallback (see [`crate::router`]), so they
 //! are never subject to the permalink resolver and can't be shadowed by a post/page slug. Like
@@ -14,7 +16,7 @@
 
 use axum::extract::State;
 use axum::http::HeaderMap;
-use axum::response::Response;
+use axum::response::{IntoResponse, Response};
 
 use ferropress_serve::{FeedFormat, FeedRoute};
 
@@ -109,6 +111,90 @@ pub(crate) async fn serve_route(
         Err(e) => {
             tracing::error!(error = %e, "feed render failed");
             crate::error_pages::page_server_error(state)
+        }
+    }
+}
+
+/// A published post's or page's own comments feed, `<permalink>/feed` (RSS) or
+/// `<permalink>/feed/atom` ([`ferropress_serve::serve_entry_comments_feed`]), when `path` is
+/// one. `None` (the request goes on down the fallback) when the path names no published post
+/// or page, when the entry is the posts page (a listing, never shown as a single), and when a
+/// published page sits at the path itself (a child page slugged `feed` keeps its address).
+/// Asked right after the archive feeds, so a stale redirect recorded at a live entry's feed
+/// never hides it.
+pub(crate) async fn entry_feed(
+    state: &AppState,
+    headers: &HeaderMap,
+    path: &str,
+) -> Option<Response> {
+    let (base, format) = ferropress_serve::entry_feed_path(path)?;
+    if state.chrome().chrome().posts_page_at(base).is_some() {
+        return None;
+    }
+    let found = async {
+        let Some((entry_type, entry)) =
+            ferropress_serve::resolve_published_entity(&state.store, base).await?
+        else {
+            return Ok(None);
+        };
+        let at_path = ferropress_serve::slug_from_path(path);
+        if ferropress_serve::resolve_published_entity(&state.store, at_path)
+            .await?
+            .is_some()
+        {
+            return Ok(None);
+        }
+        Ok::<_, ferropress_core::error::CoreError>(Some((entry_type, entry)))
+    };
+    let (entry_type, entry) = match found.await {
+        Ok(found) => found?,
+        Err(e) => {
+            tracing::error!(%path, error = %e, "comments feed lookup failed");
+            return Some(crate::error_pages::page_server_error(state));
+        }
+    };
+    let origin = public_doc::request_origin(headers);
+    // Taken before the live settings below are read (see `serve_page`).
+    let render = state.cache.begin_render();
+    let built = ferropress_serve::serve_entry_comments_feed(
+        &state.store,
+        &render,
+        &state.settings.current(),
+        &state.authors.current(),
+        entry_type,
+        &entry,
+        format,
+        origin.as_deref(),
+    )
+    .await;
+    Some(match built {
+        Ok(xml) => public_doc::respond(headers, format.content_type(), xml),
+        Err(e) => {
+            tracing::error!(%path, error = %e, "comments feed render failed");
+            crate::error_pages::page_server_error(state)
+        }
+    })
+}
+
+/// The comments feed of a post or page that moved: `{old path}/feed` 301s to
+/// `{new path}/feed` when the redirect table sends `{old path}` to a published post or page
+/// ([`ferropress_serve::RedirectMap::lookup_moved_feed`]). `raw` is the request path as sent.
+pub(crate) async fn moved_entry_feed(state: &AppState, raw: &str) -> Option<Response> {
+    let (entry_path, target) = state.redirects.lookup_moved_feed(raw)?;
+    let key = ferropress_serve::slug_from_path(&entry_path);
+    if state.chrome().chrome().posts_page_at(key).is_some() {
+        return None;
+    }
+    match ferropress_serve::resolve_published_entity(&state.store, key).await {
+        Ok(Some(_)) => {
+            let status = axum::http::StatusCode::from_u16(target.status)
+                .unwrap_or(axum::http::StatusCode::MOVED_PERMANENTLY);
+            Some((status, [(axum::http::header::LOCATION, target.to)]).into_response())
+        }
+        Ok(None) => None,
+        Err(e) => {
+            tracing::error!(path = %raw, error = %e, "moved comments feed lookup failed");
+            Some(crate::error_pages::page_server_error(state))
         }
     }
 }

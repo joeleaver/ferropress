@@ -291,6 +291,7 @@ impl ServeEngine {
             if setting_reshapes_feed(change) {
                 self.evict_feed(change.version).await?;
                 self.evict_comments_feed(change.version).await?;
+                self.evict_entry_comments_feeds(change.version).await?;
                 // Every term archive's own feed lives in the term-archive subtree.
                 self.evict_term_archives(change.version).await?;
             }
@@ -412,11 +413,10 @@ impl ServeEngine {
         // The comments feed lists the newest approved comments: any comment change (a new one,
         // a moderation decision, an edit, a delete) can reshape it.
         // No cached page holds a comment count: `comment_count` is composed live from the
-        // counts handle, so a moderation decision rebuilds nothing.
+        // counts handle, so a moderation decision rebuilds nothing. The entry's own comments
+        // feed holds that entry's comments only: just it is evicted.
         if ty == COMMENT_TYPE {
-            if let Some(counts) = &self.comment_counts {
-                counts.apply_comment_change(&self.store, change).await?;
-            }
+            self.apply_comment_to_entry_feed(change).await?;
             self.evict_comments_feed(change.version).await?;
             return Ok(());
         }
@@ -455,9 +455,15 @@ impl ServeEngine {
             index.set_post_author(&self.store, change).await?;
             self.evict_moved_permalink(previous_href, change).await?;
         }
-        // A deleted entry takes its comments with it.
+        // A deleted entry takes its comments, and its comments feed, with it.
         if let Some(counts) = &self.comment_counts {
             counts.forget_entry(change);
+        }
+        if change.kind == ChangeKind::Delete
+            && let Some(entry) = crate::comment_counts::Entry::of(ty, change.object_id.0)
+        {
+            self.evict_entry_comments_feed(entry, change.version)
+                .await?;
         }
 
         // The front page is a LISTING page this content change may also touch — a post

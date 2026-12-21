@@ -178,6 +178,17 @@ pub(super) async fn compose_single(
             url: encode_path(&entry.href),
         })
     };
+    // Read live: a moderation decision changes it with no page rebuilt.
+    let comment_count = chrome.comment_counts.of(page.is_post, page.id);
+    let comments_open = chrome.settings.comments_open && page.comments_open;
+    // Advertised where WordPress advertises it: an entry taking comments or showing some.
+    let comments_feed = (preview_status.is_none() && (comments_open || comment_count > 0))
+        .then(|| {
+            let entry_type = if page.is_post { POST_TYPE } else { PAGE_TYPE };
+            chrome.index.href_of(entry_type, page.id)
+        })
+        .flatten()
+        .map(|href| FeedLinksCtx::under(&href));
     let ctx = SingleCtx {
         page_title: page_title(&shown_title, chrome.settings),
         page_description: description,
@@ -204,9 +215,9 @@ pub(super) async fn compose_single(
         terms: resolve_chips(chrome.taxonomies, &page.term_ids),
         body: &page.body,
         // Closed site-wide closes every entry; open leaves the entry's own setting.
-        comments_open: chrome.settings.comments_open && page.comments_open,
-        // Read live: a moderation decision changes it with no page rebuilt.
-        comment_count: chrome.comment_counts.of(page.is_post, page.id),
+        comments_open,
+        comment_count,
+        comments_feed,
         older: neighbour(neighbours.older),
         newer: neighbour(neighbours.newer),
         recent_posts,
@@ -386,7 +397,7 @@ pub(super) async fn compose_archive(
         taxonomy: taxonomy.map(|t| t.key.clone()),
         hierarchical: taxonomy.is_some_and(|t| t.hierarchical),
         period: None,
-        feed: base_href.as_deref().map(ArchiveFeedCtx::under),
+        feed: base_href.as_deref().map(FeedLinksCtx::under),
     };
     compose_listing(
         theme,

@@ -112,6 +112,44 @@ impl ServeEngine {
             .await
     }
 
+    /// Evict `entry`'s own comments feed at commit `commit`.
+    pub(super) async fn evict_entry_comments_feed(
+        &self,
+        entry: crate::comment_counts::Entry,
+        commit: u64,
+    ) -> CoreResult<()> {
+        self.cache
+            .evict(&feed::entry_comments_feed_cache_key(entry), commit)
+            .await
+    }
+
+    /// Evict every post's and page's own comments feed at commit `commit`.
+    pub(super) async fn evict_entry_comments_feeds(&self, commit: u64) -> CoreResult<()> {
+        let prefix = BlobKey(crate::ENTRY_COMMENTS_FEED_CACHE_PREFIX.to_owned());
+        self.cache.evict_prefix(&prefix, commit).await
+    }
+
+    /// Evict the comments feed of the entry a `Comment` change is on, keeping the comment
+    /// counts current on the way. The counts handle remembers the entry of every comment it
+    /// has seen, a deleted one's too; without it (tests), a create or update reads the entry
+    /// from the store. When the entry cannot be known, every entry's feed is evicted: a feed
+    /// may have been built from the store before the loop reached this change, so a comment
+    /// created and deleted while the loop lags (a delete the handle never saw, or a create
+    /// whose comment is already gone) may still be listed in some feed.
+    pub(super) async fn apply_comment_to_entry_feed(&self, change: &Change) -> CoreResult<()> {
+        let entry = match (&self.comment_counts, change.kind) {
+            (Some(counts), _) => counts.apply_comment_change(&self.store, change).await?,
+            (None, ChangeKind::Delete) => None,
+            (None, ChangeKind::Create | ChangeKind::Update) => {
+                crate::comment_counts::read_entry(&self.store, change.object_id).await?
+            }
+        };
+        match entry {
+            Some(entry) => self.evict_entry_comments_feed(entry, change.version).await,
+            None => self.evict_entry_comments_feeds(change.version).await,
+        }
+    }
+
     /// Evict the sitemap prerender cache entry (`prerender/listing/sitemap.json`) at commit
     /// `commit` — a tombstone no older build can replace. Called for every `Post`, `Page`,
     /// `Taxonomy` and `Term` change: any of them can add, drop, move or re-date a sitemap URL
