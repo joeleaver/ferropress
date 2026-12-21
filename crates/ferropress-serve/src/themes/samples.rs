@@ -271,6 +271,63 @@ pub(crate) fn form_result_sample_context(status: &str) -> serde_json::Value {
     ctx
 }
 
+/// The query every probe search results page carries.
+pub(crate) const SEARCH_SAMPLE_QUERY: &str = "Sample query";
+
+/// The `(title, url)` of every probe search result, in order.
+pub(crate) const SEARCH_SAMPLE_RESULTS: [(&str, &str); 2] = [
+    ("Sample search result", "/sample-search-result"),
+    ("Second sample result", "/second-sample-result"),
+];
+
+/// The probe context for `search.html`: the shared chrome fields of [`sample_context`] with
+/// the fields `render_search` sets (`title`, `search`, `noindex`): two results, the second
+/// with no date or excerpt, on page 2 of 3. Shared with the external-theme contract check so
+/// both validate the same shape.
+pub(crate) fn search_sample_context() -> serde_json::Value {
+    let mut ctx = not_found_sample_context();
+    if let Some(obj) = ctx.as_object_mut() {
+        obj.remove("path");
+        let title = format!("Search results for \u{201c}{SEARCH_SAMPLE_QUERY}\u{201d}");
+        obj.insert(
+            "page_title".to_owned(),
+            serde_json::json!(format!("{title} — Sample Site")),
+        );
+        obj.insert("title".to_owned(), serde_json::json!(title));
+        let [(first_title, first_url), (second_title, second_url)] = SEARCH_SAMPLE_RESULTS;
+        obj.insert(
+            "search".to_owned(),
+            serde_json::json!({
+                "query": SEARCH_SAMPLE_QUERY,
+                "total": 12,
+                "results": [
+                    {
+                        "title": first_title,
+                        "url": first_url,
+                        "excerpt": "A sample result's excerpt.",
+                        "dateline": "March 5, 2024",
+                        "kind": "post",
+                    },
+                    {
+                        "title": second_title,
+                        "url": second_url,
+                        "excerpt": "",
+                        "dateline": null,
+                        "kind": "page",
+                    },
+                ],
+                "pager": {
+                    "older": "/?s=Sample+query&paged=3",
+                    "newer": "/?s=Sample+query",
+                    "page": 2,
+                    "total_pages": 3,
+                },
+            }),
+        );
+    }
+    ctx
+}
+
 /// The message every probe result page carries.
 pub(crate) const FORM_RESULT_SAMPLE_MESSAGE: &str = "Sample result message.";
 
@@ -330,7 +387,7 @@ pub(crate) fn sample_context(is_home: bool, posts: serde_json::Value) -> serde_j
         "is_home": is_home,
         "preview_status": null,
         "nav": menus,
-        "features": {"search": true},
+        "features": {"search": true, "semantic_search": false},
         "title": "Sample Post",
         "dateline": "January 1, 2026",
         "kicker": "Notes",

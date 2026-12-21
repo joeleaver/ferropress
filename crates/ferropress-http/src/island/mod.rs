@@ -51,6 +51,12 @@ pub enum ApiError {
     /// embedding model has not loaded). The cause is logged; the client gets a
     /// generic body.
     Unavailable(String),
+    /// 503 with `Retry-After` — the server is answering as many searches as it will at once
+    /// ([`ferropress_serve::search::SearchError::Busy`]); try again shortly.
+    Busy,
+    /// 500 — a fault that is not the store's (a search that panicked). The cause is logged;
+    /// the client gets a generic body.
+    Fault(String),
     /// 500 — an internal/backend fault. The [`CoreError`] is logged; the client
     /// gets a generic body.
     Internal(CoreError),
@@ -71,9 +77,26 @@ impl From<CoreError> for ApiError {
     }
 }
 
+/// The 503 for [`ApiError::Busy`], with how long to wait before trying again.
+fn busy() -> Response {
+    let mut response = (
+        StatusCode::SERVICE_UNAVAILABLE,
+        Json(ErrorBody {
+            error: "busy; try again shortly".to_owned(),
+        }),
+    )
+        .into_response();
+    response.headers_mut().insert(
+        axum::http::header::RETRY_AFTER,
+        axum::http::HeaderValue::from(ferropress_serve::search::QUEUE_WAIT.as_secs()),
+    );
+    response
+}
+
 impl IntoResponse for ApiError {
     fn into_response(self) -> Response {
         let (status, message) = match self {
+            ApiError::Busy => return busy(),
             ApiError::BadRequest(msg) => (StatusCode::BAD_REQUEST, msg),
             ApiError::NotFound => (StatusCode::NOT_FOUND, "not found".to_owned()),
             ApiError::Forbidden(msg) => (StatusCode::FORBIDDEN, msg),
@@ -83,6 +106,13 @@ impl IntoResponse for ApiError {
                 (
                     StatusCode::SERVICE_UNAVAILABLE,
                     "temporarily unavailable".to_owned(),
+                )
+            }
+            ApiError::Fault(cause) => {
+                tracing::error!(%cause, "island API internal error");
+                (
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    "internal error".to_owned(),
                 )
             }
             ApiError::Internal(err) => {

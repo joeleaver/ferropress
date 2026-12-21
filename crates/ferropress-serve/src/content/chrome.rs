@@ -8,12 +8,16 @@ use crate::widgets::{WidgetBoard, WidgetCtx};
 /// adapter runs), not a setting: it is never cached into a page body.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
 pub struct Features {
-    /// The search island has a backend (the store answers semantic search,
-    /// [`RhypeStore::semantic_search`]). When `false` a theme must not mount `#fp-search`
-    /// (or any `data-fp-island="search"`): the box could only ever say "unavailable".
+    /// The site has search: the keyword results page at `/?s=…`, and the search island,
+    /// which `/api/search` answers on every store (`docs/design/keyword-search.md`). True on
+    /// every server; when `false` (a context built without a server, in tests) a theme must
+    /// not mount `#fp-search` (or any `data-fp-island="search"`).
+    pub search: bool,
+    /// The search island's answers are semantic: the store answers vector search
+    /// ([`RhypeStore::semantic_search`]). When `false` they are keyword matches.
     ///
     /// [`RhypeStore::semantic_search`]: ferropress_core::store::RhypeStore::semantic_search
-    pub search: bool,
+    pub semantic_search: bool,
 }
 
 /// Everything a page's chrome is composed from at request time, borrowed from the live

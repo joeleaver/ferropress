@@ -14,7 +14,7 @@ use ferropress_serve::themes::stored::LocalThemesHandle;
 use ferropress_serve::{
     AuthorsHandle, ChromeSnapshot, Clock, ContentIndexHandle, Features, ImportedLinksHandle,
     MediaAliasHandle, MenuHandle, PrerenderCache, RedirectHandle, ScheduledPublisher,
-    SettingsHandle, SiteFileHandle, TaxonomyHandle, ThemeHandle, WidgetHandle,
+    SearchIndexHandle, SettingsHandle, SiteFileHandle, TaxonomyHandle, ThemeHandle, WidgetHandle,
 };
 
 use crate::admin::AdminConfig;
@@ -102,6 +102,12 @@ pub struct AppState {
     /// targeting it with no menu edit. Defaults to an empty index (targets resolve to nothing)
     /// until seeded via [`with_content_index`](Self::with_content_index).
     pub content_index: ContentIndexHandle,
+    /// The live keyword search index the results page (`/?s=`), `/api/search` on a store
+    /// without semantic search and MCP's `search_content` answer from. The SAME handle is given
+    /// to the `ServeEngine` regen loop, which keeps it current on a `Post`/`Page` change.
+    /// Empty (every search finds nothing) until seeded via
+    /// [`with_search_index`](Self::with_search_index).
+    pub search_index: SearchIndexHandle,
     /// The live taxonomy set the read path resolves term archives, post chips, and nav
     /// `Term` targets from. The SAME handle is given to the `ServeEngine` regen loop, which
     /// full-reloads it on a `Taxonomy`/`Term` change — so a re-parent, rename, or new term is
@@ -248,6 +254,7 @@ impl AppState {
             imported_links: ImportedLinksHandle::default(),
             menus: MenuHandle::default(),
             content_index: ContentIndexHandle::default(),
+            search_index: SearchIndexHandle::default(),
             taxonomies: TaxonomyHandle::default(),
             widgets: WidgetHandle::default(),
             islands_dir: None,
@@ -343,6 +350,13 @@ impl AppState {
         self
     }
 
+    /// Share the live [`SearchIndexHandle`] searches are answered from: the same handle the
+    /// `ServeEngine` regen loop keeps current, like [`with_content_index`](Self::with_content_index).
+    pub fn with_search_index(mut self, search_index: SearchIndexHandle) -> Self {
+        self.search_index = search_index;
+        self
+    }
+
     /// Share the live [`TaxonomyHandle`] the public read path resolves term archives, chips,
     /// and nav targets from. The composition root creates ONE handle (seeded from the store)
     /// and gives the same handle to both this state and the `ServeEngine` regen loop, so a
@@ -369,8 +383,10 @@ impl AppState {
             index: self.content_index.current(),
             taxonomies: self.taxonomies.current(),
             widgets: self.widgets.current(),
+            // Keyword search answers on every store; the store may also rank by meaning.
             features: Features {
-                search: self.store.semantic_search(),
+                search: true,
+                semantic_search: self.store.semantic_search(),
             },
         }
     }

@@ -6,7 +6,7 @@ use axum::body::Body;
 use axum::http::{Request, StatusCode};
 use tower::ServiceExt;
 
-use super::{ADMIN_PARITY, Coverage};
+use super::{ADMIN_PARITY, Coverage, VISITOR_PARITY};
 use crate::mcp::tests::boot;
 use crate::router;
 
@@ -181,6 +181,7 @@ fn table_tools_and_served_tools_agree() {
     let served: BTreeSet<String> = crate::mcp::tool_names(state).into_iter().collect();
     let named: BTreeSet<String> = ADMIN_PARITY
         .iter()
+        .chain(VISITOR_PARITY)
         .filter_map(|e| match e.mcp {
             Coverage::Tools(tools) => Some(tools.iter().map(|t| (*t).to_owned())),
             _ => None,

@@ -242,13 +242,13 @@ fn a_single_page_that_filters_out_every_chip_fails() {
 fn a_search_mount_without_a_backend_fails() {
     let theme = minimal_with(
         "base.html",
-        r#"{% if features.search %}<div id="fp-search"></div>{% endif %}"#,
-        r#"<div id='fp-search'></div>"#,
+        r#"<header class="site-head">"#,
+        r#"<header class="site-head"><div id='fp-search'></div>"#,
     );
     let findings = failing(&theme, Check::SearchOmittedWithoutBackend);
-    // base.html frames every page shape: single, page-wide, front page, archive, the 404 and
-    // the form result page.
-    assert_eq!(findings.len(), 6, "{findings:?}");
+    // base.html frames every page shape: single, page-wide, front page, archive, the 404, the
+    // form result page and the search results page.
+    assert_eq!(findings.len(), 7, "{findings:?}");
 }
 
 #[test]

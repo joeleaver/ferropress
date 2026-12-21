@@ -25,7 +25,9 @@
 //! - every font size the theme declares (`[[font_sizes]]`) has one naming `.fp-size-<name>`;
 //! - every text colour the theme declares (`[[colors]]`) has one naming `.fp-color-<name>`;
 //! - a theme's `form.html`, when shipped, shows every form result's message, and on an
-//!   invalid result the form again, unescaped.
+//!   invalid result the form again, unescaped;
+//! - every search box sends `s` to the results page (`/`, by GET), and a shipped `search.html`
+//!   shows the words searched for and each result's title and link.
 //!
 //! Three callers share them: the external-theme tests (`cargo test -p ferropress-serve --lib
 //! external_theme`, which `xtask theme-contract-check` runs against a theme author's own
@@ -59,6 +61,7 @@ mod font_sizes;
 mod form_result;
 mod layout;
 pub(crate) mod probes;
+mod search;
 #[cfg(test)]
 mod tests;
 mod widget_areas;
@@ -103,11 +106,15 @@ pub enum Check {
     /// A shipped `form.html` renders every form result's status, shows its message, and on
     /// `invalid` writes the form again unescaped.
     FormResult,
+    /// Every form with a field named `s`, on every page shape with `features.search` true,
+    /// sends it to `/` by GET; a shipped `search.html` renders with results, with none and
+    /// with no words, and shows the words and each result's title and link.
+    Search,
 }
 
 impl Check {
     /// Every check, in the order [`check`] runs them.
-    pub const ALL: [Check; 13] = [
+    pub const ALL: [Check; 14] = [
         Check::AssetUrlsResolve,
         Check::WidgetAreasRender,
         Check::PagerHooks,
@@ -121,6 +128,7 @@ impl Check {
         Check::FontSizes,
         Check::Colors,
         Check::FormResult,
+        Check::Search,
     ];
 
     /// The check's stable name, as it is serialized (`"pager-hooks"`, …).
@@ -139,6 +147,7 @@ impl Check {
             Check::FontSizes => "font-sizes",
             Check::Colors => "colors",
             Check::FormResult => "form-result",
+            Check::Search => "search",
         }
     }
 }
@@ -441,5 +450,6 @@ fn run(theme: &ThemeUnderCheck, check: Check) -> Vec<Finding> {
         Check::FontSizes => font_sizes::font_sizes(theme),
         Check::Colors => colors::colors(theme),
         Check::FormResult => form_result::form_result(theme),
+        Check::Search => search::search(theme),
     }
 }

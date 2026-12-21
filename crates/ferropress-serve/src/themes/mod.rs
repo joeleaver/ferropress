@@ -58,16 +58,17 @@ use crate::font_sizes::{self, FontSizeOption};
 use crate::page_templates::{self, PageTemplateOption};
 use crate::templates::{
     BASE_SRC, BASE_TEMPLATE, FORM_RESULT_SRC, FORM_RESULT_TEMPLATE, HOME_SRC, HOME_TEMPLATE,
-    NOT_FOUND_SRC, NOT_FOUND_TEMPLATE, PAGE_WIDE_SRC, PAGE_WIDE_TEMPLATE, SINGLE_SRC,
-    SINGLE_TEMPLATE,
+    NOT_FOUND_SRC, NOT_FOUND_TEMPLATE, PAGE_WIDE_SRC, PAGE_WIDE_TEMPLATE, SEARCH_SRC,
+    SEARCH_TEMPLATE, SINGLE_SRC, SINGLE_TEMPLATE,
 };
 
 use self::load::load_theme;
 #[cfg(test)]
 pub(crate) use self::samples::sample_context;
 pub(crate) use self::samples::{
-    FORM_RESULT_SAMPLE_FORM, FORM_RESULT_SAMPLE_MESSAGE, form_result_sample_context,
-    not_found_sample_context,
+    FORM_RESULT_SAMPLE_FORM, FORM_RESULT_SAMPLE_MESSAGE, SEARCH_SAMPLE_QUERY,
+    SEARCH_SAMPLE_RESULTS, form_result_sample_context, not_found_sample_context,
+    search_sample_context,
 };
 
 /// Load and validate the theme in `folder` exactly as [`ThemeRegistry::load_dir`] does, for the
@@ -104,6 +105,9 @@ struct ThemeSources {
     /// The OPTIONAL form result template (`form.html`). `None` when a disk theme ships none;
     /// a form's result page then serves core's fallback page.
     form_result: Option<String>,
+    /// The OPTIONAL search results template (`search.html`). `None` when a disk theme ships
+    /// none; `/?s=` then serves core's fallback results page.
+    search: Option<String>,
     /// The nav locations this theme renders, `(key, human label)` in stable key order — the
     /// admin's *assign a menu to a location* surface reads these. A theme that declares none
     /// gets the default single `primary` location (every theme has a masthead). Purely an
@@ -168,6 +172,9 @@ impl ThemeSources {
         }
         if let Some(form) = &self.form_result {
             out.push((FORM_RESULT_TEMPLATE.to_owned(), form.clone()));
+        }
+        if let Some(search) = &self.search {
+            out.push((SEARCH_TEMPLATE.to_owned(), search.clone()));
         }
         out
     }
@@ -243,6 +250,7 @@ fn builtin_sources() -> ThemeSources {
         colors: Vec::new(),
         not_found: Some(NOT_FOUND_SRC.to_owned()),
         form_result: Some(FORM_RESULT_SRC.to_owned()),
+        search: Some(SEARCH_SRC.to_owned()),
         // The built-in renders a masthead (`primary`) + a colophon footer (`footer`).
         locations: vec![
             ("primary".to_owned(), "Primary Navigation".to_owned()),
@@ -612,6 +620,9 @@ fn register_engine_within(
     }
     if let Some(form_result) = &sources.form_result {
         theme.add_template(FORM_RESULT_TEMPLATE.to_owned(), form_result.clone())?;
+    }
+    if let Some(search) = &sources.search {
+        theme.add_template(SEARCH_TEMPLATE.to_owned(), search.clone())?;
     }
     Ok(theme)
 }

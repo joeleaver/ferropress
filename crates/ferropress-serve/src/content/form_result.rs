@@ -195,7 +195,10 @@ pub(super) fn doc_probe(
         is_home: false,
         preview_status: Some("Draft"),
         nav,
-        features: Features { search: true },
+        features: Features {
+            search: true,
+            semantic_search: true,
+        },
         widgets,
         title: "Contact",
         form_result: FormResultCtx::of(&result, Typography::AsTyped),

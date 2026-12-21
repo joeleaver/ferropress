@@ -63,6 +63,7 @@ mod reload_feed;
 mod resync;
 pub mod robots;
 pub mod scheduled;
+pub mod search;
 pub mod secrets;
 pub mod site_files;
 #[cfg(test)]
@@ -85,6 +86,10 @@ pub use content::{
     render_form_result, render_not_found, render_preview, resolve_path, resolve_published_entity,
     root_listing_moved_to, serve_path, slug_from_path, status_page, strip_page_suffix,
 };
+pub use content::{
+    SEARCH_PAGE_PARAM, SEARCH_PARAM, SearchPage, render_search, search_href, search_page_count,
+    search_per_page, search_title,
+};
 pub use content_index::{ContentEntry, ContentIndex, ContentIndexHandle, load_content_index};
 pub use feed::{
     FeedFormat, FeedRoute, feed_route, serve_comments_feed, serve_feed, serve_term_feed,
@@ -99,6 +104,7 @@ pub use redirects::{RedirectHandle, RedirectMap, RedirectTarget, load_redirects}
 pub use resync::{RegenFeed, ResyncBackoff};
 pub use robots::{ROBOTS_CONTENT_TYPE, compose_robots};
 pub use scheduled::{Fired, Recovery, ScheduledPublisher};
+pub use search::{SearchIndexHandle, load_search_index};
 pub use settings::{
     SettingsHandle, load_site_settings, load_theme_values, load_values, overlay_settings,
 };
@@ -368,6 +374,10 @@ pub struct ServeEngine {
     /// reload. `None` (tests) skips the update; targets resolve to nothing. Same handle the
     /// HTTP read path holds.
     content_index: Option<content_index::ContentIndexHandle>,
+    /// The live keyword-search index the results page and `/api/search` read. When present, a
+    /// `Post`/`Page` change on the feed updates it in place, beside the content index. `None`
+    /// (tests) skips it. Same handle the HTTP read path holds.
+    search_index: Option<search::SearchIndexHandle>,
     /// The live taxonomy set the read path resolves term archives, chips, and nav Term
     /// targets from. When present, a `Taxonomy`/`Term` change on the feed FULL-reloads it
     /// (see [`apply_change`](Self::apply_change)); the SAME change also blunt-evicts the
@@ -411,6 +421,7 @@ impl ServeEngine {
             theme: None,
             menus: None,
             content_index: None,
+            search_index: None,
             taxonomies: None,
             resync_backoff: ResyncBackoff::default(),
             widgets: None,
@@ -506,6 +517,14 @@ impl ServeEngine {
     /// that targets it (the target's live href/title) with no menu edit.
     pub fn with_content_index(mut self, content_index: content_index::ContentIndexHandle) -> Self {
         self.content_index = Some(content_index);
+        self
+    }
+
+    /// Wire the live [`SearchIndexHandle`](search::SearchIndexHandle) so the regen loop keeps
+    /// it current on every `Post`/`Page` change and reseeds it after a feed gap. Pass the SAME
+    /// handle the HTTP read path searches.
+    pub fn with_search_index(mut self, search_index: search::SearchIndexHandle) -> Self {
+        self.search_index = Some(search_index);
         self
     }
 

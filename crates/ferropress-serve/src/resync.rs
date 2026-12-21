@@ -106,6 +106,7 @@ struct Snapshot {
     authors: Option<AuthorDirectory>,
     menus: Option<MenuSet>,
     content_index: Option<ContentIndex>,
+    search_index: Option<crate::search::KeywordIndex>,
     taxonomies: Option<TaxonomySet>,
     imported_links: Option<ImportedLinks>,
     widgets: Option<WidgetBoard>,
@@ -277,6 +278,10 @@ impl ServeEngine {
                 Some(_) => Some(load_content_index(&self.store).await?),
                 None => None,
             },
+            search_index: match self.search_index {
+                Some(_) => Some(crate::search::load_search_index(&self.store).await?),
+                None => None,
+            },
             taxonomies: match self.taxonomies {
                 Some(_) => Some(load_taxonomies(&self.store).await?),
                 None => None,
@@ -310,6 +315,9 @@ impl ServeEngine {
             handle.set(next);
         }
         if let (Some(handle), Some(next)) = (&self.content_index, snapshot.content_index) {
+            handle.set(next);
+        }
+        if let (Some(handle), Some(next)) = (&self.search_index, snapshot.search_index) {
             handle.set(next);
         }
         if let (Some(handle), Some(next)) = (&self.taxonomies, snapshot.taxonomies) {

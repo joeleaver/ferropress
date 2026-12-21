@@ -15,9 +15,9 @@ use ferropress_core::value::now_millis;
 use ferropress_render::NoCustomBlocks;
 use ferropress_serve::{
     ContentIndexHandle, ImportedLinksHandle, MediaAliasHandle, MenuHandle, RedirectHandle,
-    ResyncBackoff, ServeEngine, SettingsHandle, SiteFileHandle, TaxonomyHandle, WidgetHandle,
-    load_content_index, load_menus, load_redirects, load_site_settings, load_taxonomies,
-    load_widget_board,
+    ResyncBackoff, SearchIndexHandle, ServeEngine, SettingsHandle, SiteFileHandle, TaxonomyHandle,
+    WidgetHandle, load_content_index, load_menus, load_redirects, load_site_settings,
+    load_taxonomies, load_widget_board,
 };
 
 use super::*;
@@ -72,6 +72,7 @@ pub(super) async fn boot_live_with_backoff(
     let media_aliases = MediaAliasHandle::default();
     let site_files = SiteFileHandle::default();
     let imported_links = ImportedLinksHandle::default();
+    let search_index = SearchIndexHandle::default();
     let menus = MenuHandle::new(load_menus(&store).await.expect("menus"));
     let content_index =
         ContentIndexHandle::new(load_content_index(&store).await.expect("content index"));
@@ -92,6 +93,7 @@ pub(super) async fn boot_live_with_backoff(
     .with_theme(theme.clone())
     .with_menus(menus.clone())
     .with_content_index(content_index.clone())
+    .with_search_index(search_index.clone())
     .with_taxonomies(taxonomies.clone())
     .with_widgets(widgets.clone())
     .with_resync_backoff(backoff);
@@ -106,6 +108,7 @@ pub(super) async fn boot_live_with_backoff(
         .with_imported_links(imported_links)
         .with_menus(menus)
         .with_content_index(content_index)
+        .with_search_index(search_index)
         .with_taxonomies(taxonomies)
         .with_widgets(widgets)
         .with_admin(AdminConfig {

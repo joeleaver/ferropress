@@ -10,8 +10,8 @@
 //!   * [`comments::comments_island`] → `#fp-comments` — live comments over
 //!     `/api/comments` (list approved + post a pending comment).
 //!   * [`search::search_island`] → `#fp-search` (the masthead) and every
-//!     `[data-fp-island="search"]` (a Search widget) — semantic search over
-//!     `/api/search`.
+//!     `[data-fp-island="search"]` — search over `/api/search` (by meaning or by
+//!     keyword, as the server's store allows).
 //!
 //! Built to a wasm32 `cdylib` by `cargo xtask build-islands` and served at
 //! `/_fp/islands`; the page chrome emits the placeholder elements + the ESM

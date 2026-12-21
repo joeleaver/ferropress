@@ -24,7 +24,7 @@ use super::assets::{ASSETS_DIR, read_assets_dir, valid_asset_path};
 use crate::page_templates::{MAX_PAGE_TEMPLATES, WIDE_NAME, name_of_file};
 use crate::templates::{
     BASE_TEMPLATE, FORM_RESULT_TEMPLATE, HOME_TEMPLATE, NOT_FOUND_TEMPLATE, PAGE_WIDE_TEMPLATE,
-    SINGLE_TEMPLATE,
+    SEARCH_TEMPLATE, SINGLE_TEMPLATE,
 };
 
 /// The theme manifest's path in a tree.
@@ -33,7 +33,7 @@ pub const MANIFEST: &str = "theme.toml";
 /// The fixed non-asset files a tree may hold: the manifest and the template slots. A tree may
 /// also hold declared page templates ([`is_page_template_file`]); [`MAX_TEXT_FILES`] bounds
 /// the two together.
-pub const TREE_FILES: [&str; 7] = [
+pub const TREE_FILES: [&str; 8] = [
     MANIFEST,
     BASE_TEMPLATE,
     SINGLE_TEMPLATE,
@@ -41,6 +41,7 @@ pub const TREE_FILES: [&str; 7] = [
     PAGE_WIDE_TEMPLATE,
     NOT_FOUND_TEMPLATE,
     FORM_RESULT_TEMPLATE,
+    SEARCH_TEMPLATE,
 ];
 
 /// The most non-asset files a tree may hold: the fixed [`TREE_FILES`] and up to

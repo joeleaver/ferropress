@@ -12,7 +12,7 @@ use super::builtin_sources;
 use super::files::{MANIFEST, ThemeFiles};
 use crate::templates::{
     BASE_TEMPLATE, FORM_RESULT_TEMPLATE, HOME_TEMPLATE, NOT_FOUND_TEMPLATE, PAGE_WIDE_TEMPLATE,
-    SINGLE_TEMPLATE,
+    SEARCH_TEMPLATE, SINGLE_TEMPLATE,
 };
 
 /// The built-in theme's display name.
@@ -20,8 +20,9 @@ pub fn builtin_name() -> String {
     builtin_sources().label
 }
 
-/// The built-in theme's tree: its six templates and a `theme.toml` declaring its id, name,
-/// nav locations and widget areas, so the tree loads as exactly the theme the built-in is.
+/// The built-in theme's tree: its seven templates (`search.html` among them) and a
+/// `theme.toml` declaring its id, name, nav locations and widget areas, so the tree loads as
+/// exactly the theme the built-in is.
 pub fn builtin_files() -> ThemeFiles {
     let sources = builtin_sources();
     let mut files = BTreeMap::new();
@@ -38,6 +39,9 @@ pub fn builtin_files() -> ThemeFiles {
     }
     if let Some(form_result) = sources.form_result {
         files.insert(FORM_RESULT_TEMPLATE.to_owned(), form_result.into_bytes());
+    }
+    if let Some(search) = sources.search {
+        files.insert(SEARCH_TEMPLATE.to_owned(), search.into_bytes());
     }
     ThemeFiles::new(files).expect("the built-in's paths are tree paths")
 }
@@ -81,6 +85,7 @@ mod tests {
         assert_eq!(loaded.sources.page_wide, builtin.page_wide);
         assert_eq!(loaded.sources.not_found, builtin.not_found);
         assert_eq!(loaded.sources.form_result, builtin.form_result);
+        assert_eq!(loaded.sources.search, builtin.search);
         let sorted = |mut v: Vec<(String, String)>| {
             v.sort();
             v

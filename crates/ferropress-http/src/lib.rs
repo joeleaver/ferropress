@@ -43,6 +43,7 @@ pub mod mcp;
 pub mod media;
 mod public_doc;
 mod route_paths;
+mod search_results;
 pub mod seo;
 mod site_files;
 mod state;
@@ -230,13 +231,18 @@ pub(crate) async fn serve_page(State(state): State<AppState>, req: Request) -> R
         return error_pages::page_not_found(&state, &raw).await;
     };
 
-    // A WordPress ID link (`/?p=42`) on an imported site. Only a root request with a query is
-    // looked at, so a plain `/` costs nothing more.
+    // A WordPress ID link (`/?p=42`) on an imported site, then a search (`/?s=words`), which
+    // answers on every site. Only a root request with a query is looked at, so a plain `/`
+    // costs nothing more; an ID link wins, as in WordPress.
     if let Some(query) = req.uri().query()
         && ferropress_serve::slug_from_path(&path).is_empty()
-        && let Some(response) = wordpress_links::respond(&state, query).await
     {
-        return response;
+        if let Some(response) = wordpress_links::respond(&state, query).await {
+            return response;
+        }
+        if let Some(response) = search_results::respond(&state, query, &raw).await {
+            return response;
+        }
     }
 
     // A site file is answered first: its path was claimed when it was uploaded, so nothing

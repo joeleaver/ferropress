@@ -55,6 +55,12 @@ thiserror = { workspace = true }
 # The live SiteSettings snapshot is swapped under a short write lock when the
 # regen loop sees a Setting change; the read path clones the current Arc.
 parking_lot = { workspace = true }
+# Keyword search (`search`) folds case, accents and compatibility forms (NFKD) before
+# it splits text into words.
+unicode-normalization = { workspace = true }
+# The theme contract's search check parses each rendered page to find the forms that
+# send `s` and read their `action` and `method`.
+scraper = { workspace = true }
 # Parses each on-disk theme's `theme.toml` manifest when the theme registry scans
 # the themes dir at boot (mirrors the plugin host's plugin.toml parsing).
 toml = { workspace = true }

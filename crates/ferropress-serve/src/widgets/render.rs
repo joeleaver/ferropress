@@ -452,15 +452,19 @@ fn page_list(
     out
 }
 
-/// A mount for the public search island, the same island the masthead mounts (the islands
-/// bundle mounts it into every `data-fp-island="search"`). Nothing without a search backend
-/// (the theme's masthead box follows the same `features.search` fact): a box that can only
-/// answer "unavailable" is not offered.
-pub(crate) fn search(_: &WidgetConfig, sources: &Sources) -> Option<String> {
-    sources.search.then(|| {
-        r#"<div class="fp-widget-search" data-fp-widget="search" data-fp-island="search"></div>"#
-            .to_owned()
-    })
+/// A search box: a plain GET form to the keyword results page (`/?s=…`), as WordPress's
+/// Search widget is, so it works without JavaScript and on every store
+/// (`docs/design/keyword-search.md`).
+pub(crate) fn search(_: &WidgetConfig, _: &Sources) -> Option<String> {
+    Some(
+        concat!(
+            r#"<form class="fp-widget-search" role="search" action="/" method="get" data-fp-widget="search">"#,
+            r#"<input class="fp-widget-search__input" type="search" name="s" aria-label="Search">"#,
+            r#"<button class="fp-widget-search__button" type="submit">Search</button>"#,
+            "</form>",
+        )
+        .to_owned(),
+    )
 }
 
 /// The classic Meta links: sign in, and the site's two feeds.
