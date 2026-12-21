@@ -232,10 +232,10 @@ pub(crate) async fn serve_page(State(state): State<AppState>, req: Request) -> R
         return error_pages::page_not_found(&state, &raw).await;
     };
 
-    // A WordPress ID or date link (`/?p=42`, `/?m=201601`) on an imported site, then a search
-    // (`/?s=words`), which answers on every site. Only a root request with a query is looked
+    // A WordPress ID, date or feed link (`/?p=42`, `/?m=201601`, `/?feed=rss2`) on an imported
+    // site, then a search (`/?s=words`), which answers on every site. Only a root request with a query is looked
     // at, so a plain `/` costs nothing more. As in WordPress an ID link wins over a search,
-    // and a search over a date link (`wordpress_links` leaves that one alone).
+    // and a search over a date link or the site's feed (`wordpress_links` leaves those alone).
     if let Some(query) = req.uri().query()
         && ferropress_serve::slug_from_path(&path).is_empty()
     {

@@ -108,6 +108,23 @@ impl FeedFormat {
             FeedFormat::Atom => "/feed.atom",
         }
     }
+
+    /// The path of the site's comments feed in this format.
+    pub fn comments_path(self) -> &'static str {
+        match self {
+            FeedFormat::Rss => comments::COMMENTS_FEED_RSS_PATH,
+            FeedFormat::Atom => comments::COMMENTS_FEED_ATOM_PATH,
+        }
+    }
+
+    /// The path of the feed that sits below `href`: a post's or page's own comments feed, or
+    /// a term or author archive's feed.
+    pub fn below(self, href: &str) -> String {
+        match self {
+            FeedFormat::Rss => format!("{href}/feed"),
+            FeedFormat::Atom => format!("{href}/feed/atom"),
+        }
+    }
 }
 
 /// The cached feed envelope: content-stable rows only. Stored (serialized as JSON) at

@@ -179,11 +179,8 @@ pub async fn serve_entry_comments_feed(
     } else {
         href.clone()
     };
-    let atom_path = format!("{href}/feed/atom");
-    let self_path = match format {
-        FeedFormat::Rss => format!("{href}/feed"),
-        FeedFormat::Atom => atom_path.clone(),
-    };
+    let atom_path = FeedFormat::Atom.below(&href);
+    let self_path = format.below(&href);
     let title = content::title_or_placeholder(&content::str_field(entry, "title")).to_owned();
     let entry_updated = || {
         ["updated_at", "published_at"]

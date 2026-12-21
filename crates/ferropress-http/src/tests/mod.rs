@@ -335,4 +335,5 @@ mod term_archive_urls;
 mod term_redirects;
 mod theme_assets;
 mod trash_flow;
+mod wordpress_feeds;
 mod wordpress_links;

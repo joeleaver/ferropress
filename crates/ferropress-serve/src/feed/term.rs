@@ -73,10 +73,6 @@ pub async fn serve_term_feed(
     let base = resolve_base(settings, request_origin);
     // `term_path` is the decoded chain the request resolved; every URL below is sent encoded.
     let archive_href = ferropress_core::encode_path(&format!("/{term_path}"));
-    let self_path = |format: FeedFormat| match format {
-        FeedFormat::Rss => format!("{archive_href}/feed"),
-        FeedFormat::Atom => format!("{archive_href}/feed/atom"),
-    };
     let site_title = settings.title_or_default();
     let term = taxonomies.term(term_id);
     let name = term.map(|t| t.name.as_str()).unwrap_or_default();
@@ -93,8 +89,8 @@ pub async fn serve_term_feed(
         },
         description: description.to_owned(),
         link: abs_url(&base, &archive_href),
-        self_link: abs_url(&base, &self_path(format)),
-        id: feed_identity_at(settings, &self_path(FeedFormat::Atom)),
+        self_link: abs_url(&base, &format.below(&archive_href)),
+        id: feed_identity_at(settings, &FeedFormat::Atom.below(&archive_href)),
         author: site_title.to_owned(),
         updated: items_updated_millis(&feed.items),
     };

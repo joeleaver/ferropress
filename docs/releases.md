@@ -443,6 +443,10 @@ so this upgrade, like every one, can't be rolled back.
 - **WordPress date links redirect.** On an imported site, `/?m=2016`, `/?m=201601` and
   `/?m=20160104` go to that year's, month's or day's archive, with no re-import. A date without
   one is a 404. Both showed the front page before ([`docs/import.md`](import.md), *ID links*).
+- **WordPress feed addresses redirect.** On an imported site, `/?feed=rss2`, `/?feed=atom`,
+  `/?feed=comments-rss2` and the like go to the matching feed, and with a post's, page's,
+  category's or author's ID to that one's, with no re-import. They answered with an HTML page
+  before, so subscribers got nothing ([`docs/import.md`](import.md), *Feed links*).
 - **A static front page has one address.** The page picked as the homepage answered both at `/`
   and at its own address; the second now redirects to `/`, as in WordPress, and menus, widgets,
   feeds and links in content name it at `/`. Nothing is recorded: pick another homepage and the

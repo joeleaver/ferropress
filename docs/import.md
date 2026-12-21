@@ -343,6 +343,44 @@ item's URL as it is now, after any later slug change. No redirect rows are made.
   in front must keep the query string in its cache key for `/`: one that ignores it answers
   `/?p=1` with the front page it has stored, without asking Ferropress.
 
+### Feed links
+
+WordPress's plain feed addresses go to the feed that carries the same thing here, so a
+reader subscribed to one keeps getting posts (the release after 0.15.0). On a site with a
+WordPress import, a request for `/` with `feed` gets one 301, straight to the feed:
+
+| Link | Goes to |
+|---|---|
+| `/?feed=rss2` (also `rss`, `rdf`, `feed`) | the site's RSS feed, `/feed.xml` |
+| `/?feed=atom` | the site's Atom feed, `/feed.atom` |
+| `/?feed=comments-rss2` (also `comments-feed`), `/?feed=comments-atom` | the site's comments feed, `/comments/feed` or `/comments/feed/atom` |
+| with `p=<id>` or `page_id=<id>` | that post's or page's comments feed, `<its URL>/feed` or `…/feed/atom`, as in WordPress |
+| with `cat=<id>` or `author=<id>` | the archive's feed, `<its URL>/feed` or `…/feed/atom` |
+
+A redirect recorded at an author feed's address is followed. `atom` and `comments-atom` give
+the Atom form of each, every other name the RSS one. The ID parameters read as in *ID
+links*: which one decides, several imports, what is carried along (all but `feed`,
+`withcomments`, `withoutcomments` and what an ID link drops), and `Cache-Control: no-store`.
+Nothing is recorded, so no re-import is needed beyond what the IDs themselves need.
+
+- **A target that isn't there** is the ID links' 404: an unknown or unpublished item, an
+  author without an archive, an image or a file (they have no comments here).
+- **A date** (`/?feed=rss2&m=201601`) is a 404 too: date archives have no feeds here.
+- **The static front page** by its ID goes to its own comments feed (`/welcome/feed`); `/?feed=rss2`
+  is the site's posts whatever the homepage shows. **The posts page** by its ID goes to the
+  site's feed. Both as in WordPress.
+- **`withcomments=1`** turns `/?feed=rss2` and `/?feed=atom` into the comments feed, as in
+  WordPress. With a category or an author WordPress would list the comments on those posts;
+  there is no such feed here, so the link goes to the archive's posts, as `comments-rss2`
+  does there. **`withoutcomments=1`** asks WordPress for a feed holding just the post itself;
+  there is none here either, so it goes to the post's comments feed.
+- **An unknown or empty `feed`** (`/?feed=xml`, `/?feed=`) is ignored, as before.
+- **A feed narrowed in a way ID links don't read**, with no ID beside it, is not redirected,
+  and answers as it did before: a search's (`s`), a tag's (`tag`), several categories'
+  (`cat=3,4`), or one by name, `year` or a `post_type` other than `post`. Sending its reader
+  to the whole site's feed would subscribe them to posts they never asked for. Beside an ID it
+  is carried along unread, as on an ID link.
+
 ### Search links
 
 WordPress's search address works unchanged: `/?s=words` (and `/?s=words&paged=2` for the

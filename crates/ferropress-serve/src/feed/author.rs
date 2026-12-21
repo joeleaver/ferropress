@@ -107,10 +107,6 @@ pub async fn serve_author_feed(
 
     let base = resolve_base(settings, request_origin);
     let archive_href = author_href(&target.slug);
-    let self_path = |format: FeedFormat| match format {
-        FeedFormat::Rss => format!("{archive_href}/feed"),
-        FeedFormat::Atom => format!("{archive_href}/feed/atom"),
-    };
     let site_title = settings.title_or_default();
     let name = authors.name(target.user).unwrap_or(&target.slug);
     let description = Some(settings.tagline.trim())
@@ -120,8 +116,8 @@ pub async fn serve_author_feed(
         title: format!("{name} — {site_title}"),
         description: description.to_owned(),
         link: abs_url(&base, &archive_href),
-        self_link: abs_url(&base, &self_path(route.format)),
-        id: feed_identity_at(settings, &self_path(FeedFormat::Atom)),
+        self_link: abs_url(&base, &route.format.below(&archive_href)),
+        id: feed_identity_at(settings, &FeedFormat::Atom.below(&archive_href)),
         author: name.to_owned(),
         updated: items_updated_millis(&feed.items),
     };
