@@ -63,6 +63,7 @@ async fn serve(
             authors: &AuthorDirectory::default(),
             menus: &crate::MenuSet::default(),
             index: &crate::ContentIndex::default(),
+            comment_counts: &crate::CommentCounts::default(),
             taxonomies,
             widgets: &WidgetBoard::default(),
             features: crate::Features::default(),
@@ -270,6 +271,7 @@ async fn a_listing_envelope_from_before_bodies_is_rebuilt_not_served_bodiless() 
     // The galley envelope as the previous format wrote it: a row with no `body`.
     let mut legacy = serde_json::to_value(crate::content::CachedFront::Galley {
         rows: vec![crate::content::CachedHomePost {
+            id: 1,
             title: "Legacy".to_owned(),
             url: "/story".to_owned(),
             own_excerpt: "Legacy excerpt".to_owned(),

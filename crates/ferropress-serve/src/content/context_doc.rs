@@ -99,6 +99,7 @@ fn summary() -> PostSummary {
         featured_image_width: Some(400),
         featured_image_height: Some(300),
         comments_open: true,
+        comment_count: 2,
     }
 }
 
@@ -131,6 +132,7 @@ fn single(
         terms: chips(),
         body: "<p>b</p>",
         comments_open: false,
+        comment_count: 3,
         older: Some(NeighbourCtx {
             title: "Before".to_owned(),
             url: "/before".to_owned(),

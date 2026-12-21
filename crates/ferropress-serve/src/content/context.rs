@@ -81,6 +81,9 @@ pub(super) struct SingleCtx<'a> {
     /// ([`ferropress_core::comments_open::takes_comments`]). A theme may say so near the
     /// comments island, which itself shows "Comments are closed" instead of its form.
     pub(super) comments_open: bool,
+    /// How many approved comments the entry has, replies included; composed live from
+    /// [`crate::comment_counts`], so it never needs the page rebuilt.
+    pub(super) comment_count: u32,
     /// The post listed after this one (published earlier), composed live from the content
     /// index; `None` on a page, and on the oldest post.
     pub(super) older: Option<NeighbourCtx>,
@@ -351,6 +354,8 @@ pub(super) struct PostSummary {
     pub(super) featured_image_height: Option<u32>,
     /// Whether the post takes new comments — the galley twin of [`SingleCtx::comments_open`].
     pub(super) comments_open: bool,
+    /// Its approved comments — the galley twin of [`SingleCtx::comment_count`].
+    pub(super) comment_count: u32,
 }
 
 /// One resolved term chip: display name + canonical archive href (percent-encoded for
