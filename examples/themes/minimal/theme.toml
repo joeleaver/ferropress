@@ -10,6 +10,13 @@ footer = "Footer Navigation"
 [widget_areas]
 sidebar = "Sidebar"
 
+# Page templates a page can choose in the editor, each rendered from page-<name>.html.
+# Showcase shows the page's own text, then the site's four newest posts (`recent_posts`):
+# the newest in full, up to its read-more break, and the rest as links.
+[page_templates.showcase]
+label = "Showcase"
+recent_posts = 4
+
 # Named looks an author picks for a block in the editor's Style menu. The CSS for each,
 # `.fp-style-<name>`, is in assets/css/site.css.
 [block_styles.card]

@@ -167,6 +167,9 @@ pub struct ThemeEngine {
     /// The listing excerpt length the theme declared (see
     /// [`set_listing_excerpt_chars`](Self::set_listing_excerpt_chars)); `None` until set.
     listing_excerpt_chars: Option<usize>,
+    /// The templates that opt in to a list of recent posts, by template name, with how many
+    /// posts each lists (see [`set_recent_posts`](Self::set_recent_posts)).
+    recent_posts: BTreeMap<String, usize>,
 }
 
 impl ThemeEngine {
@@ -179,6 +182,7 @@ impl ThemeEngine {
             limits,
             awaited: Arc::new(AtomicUsize::new(0)),
             listing_excerpt_chars: None,
+            recent_posts: BTreeMap::new(),
         }
     }
 
@@ -195,6 +199,19 @@ impl ThemeEngine {
     /// was (the caller's default applies).
     pub fn listing_excerpt_chars(&self) -> Option<usize> {
         self.listing_excerpt_chars
+    }
+
+    /// Record that template `template` lists the site's `count` most recent posts. Like the
+    /// excerpt length, this crate only carries the number with the theme's templates; the
+    /// serve layer validates it and supplies the posts when it renders that template.
+    pub fn set_recent_posts(&mut self, template: impl Into<String>, count: usize) {
+        self.recent_posts.insert(template.into(), count);
+    }
+
+    /// How many recent posts template `template` lists, as set with
+    /// [`set_recent_posts`](Self::set_recent_posts); `None` for a template that lists none.
+    pub fn recent_posts_for(&self, template: &str) -> Option<usize> {
+        self.recent_posts.get(template).copied()
     }
 
     /// How many renders of this engine are submitted and still awaited by their callers:
@@ -263,6 +280,7 @@ impl ThemeEngine {
             limits: self.limits.clone(),
             awaited: Arc::clone(&self.awaited),
             listing_excerpt_chars: self.listing_excerpt_chars,
+            recent_posts: self.recent_posts.clone(),
         };
         copy.set_asset_urls(urls);
         copy

@@ -11,7 +11,10 @@
 //!
 //! A theme adds its own in `theme.toml`, as a `[page_templates]` table of `name = "Label"`
 //! (`chapter = "Chapter"` makes the value `page-chapter`, rendered by `page-chapter.html` with
-//! the same context as a single page). A name is lowercase ASCII letters and digits in
+//! the same context as a single page). An entry may instead be a table,
+//! `showcase = { label = "Showcase", recent_posts = 5 }`, whose `recent_posts` (1 to
+//! [`MAX_RECENT_POSTS`]) puts the site's newest published posts in that template's context
+//! as `recent_posts`, shaped like a listing's `posts`. A name is lowercase ASCII letters and digits in
 //! hyphen-separated runs ([`is_valid_name`]), at most [`MAX_NAME_BYTES`] bytes; `wide` is the
 //! built-in's and cannot be declared again. A theme declares at most [`MAX_PAGE_TEMPLATES`].
 //!
@@ -35,6 +38,10 @@ pub const WIDE_LABEL: &str = "Full width";
 /// The most page templates one theme may declare (the built-ins not counted). Bounds how many
 /// text files a theme tree can hold, which the theme archive limits rely on.
 pub const MAX_PAGE_TEMPLATES: usize = 32;
+/// The most recent posts a page template may list (`recent_posts` in its `[page_templates]`
+/// entry). Each is shaped like a listing row, its whole body included, so the bound keeps one
+/// page's render and its cached rows small.
+pub const MAX_RECENT_POSTS: usize = 20;
 /// The longest page template name, in bytes.
 pub const MAX_NAME_BYTES: usize = 40;
 
