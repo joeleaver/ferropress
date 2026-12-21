@@ -19,7 +19,9 @@ use ferropress_core::{PAGE_TYPE, POST_TYPE};
 use ferropress_import::content::version::Summary;
 use ferropress_import::content::{self as convert, CONVERTER_VERSION, Context, Converted, Resolve};
 use ferropress_import::report::{Issue, Level};
+use ferropress_import::urls::{LinkTarget, UrlIndex};
 
+use super::files::Files;
 use super::ledger::{ConverterMark, Did, Plan};
 use super::media::MediaRef;
 use super::{MediaSource, Run, describe, is_fatal};
@@ -49,9 +51,13 @@ struct Resolver<'r> {
     media: &'r HashMap<u64, MediaRef>,
     external: &'r HashMap<String, MediaRef>,
     paths: &'r HashMap<u64, String>,
+    urls: &'r UrlIndex,
+    files: &'r Files,
     asked: RefCell<BTreeMap<u64, Option<String>>>,
     media_asked: RefCell<BTreeMap<u64, Option<String>>>,
     external_asked: RefCell<BTreeMap<String, Option<String>>>,
+    /// Links a site file answers → where.
+    files_linked: RefCell<BTreeMap<String, String>>,
 }
 
 impl Resolve for Resolver<'_> {
@@ -81,6 +87,14 @@ impl Resolve for Resolver<'_> {
             .insert(url.to_owned(), token.clone());
         token
     }
+
+    fn file(&self, target: Option<&LinkTarget>, href: &str) -> Option<String> {
+        let to = self.files.link(self.urls, target, href)?;
+        self.files_linked
+            .borrow_mut()
+            .insert(href.to_owned(), to.clone());
+        Some(to)
+    }
 }
 
 /// A conversion and the entry paths and media it used.
@@ -89,6 +103,7 @@ struct Conversion {
     asked: BTreeMap<u64, Option<String>>,
     media: BTreeMap<u64, Option<String>>,
     external: BTreeMap<String, Option<String>>,
+    files: BTreeMap<String, String>,
 }
 
 fn convert_entry(run: &Run<'_>, entry: &Entry<'_>, paths: &HashMap<u64, String>) -> Conversion {
@@ -96,9 +111,12 @@ fn convert_entry(run: &Run<'_>, entry: &Entry<'_>, paths: &HashMap<u64, String>)
         media: &run.media,
         external: &run.external,
         paths,
+        urls: &run.urls,
+        files: &run.files,
         asked: RefCell::new(BTreeMap::new()),
         media_asked: RefCell::new(BTreeMap::new()),
         external_asked: RefCell::new(BTreeMap::new()),
+        files_linked: RefCell::new(BTreeMap::new()),
     };
     let ctx = Context {
         urls: &run.urls,
@@ -115,6 +133,7 @@ fn convert_entry(run: &Run<'_>, entry: &Entry<'_>, paths: &HashMap<u64, String>)
         asked: resolver.asked.into_inner(),
         media: resolver.media_asked.into_inner(),
         external: resolver.external_asked.into_inner(),
+        files: resolver.files_linked.into_inner(),
     }
 }
 
@@ -341,7 +360,7 @@ async fn import_one(
     // Converted first: what the references resolve to is part of the fingerprint.
     let conversion = convert_entry(run, entry, paths);
     let (request, request_issues) = build_request(run, entry, &conversion.converted);
-    let main = main_fingerprint(entry, &request, &conversion.media, &conversion.external);
+    let main = main_fingerprint(entry, &request, &conversion);
     let mut issues = conversion.converted.issues.clone();
     issues.extend(request_issues.iter().cloned());
     let summary = Summary::of(&conversion.converted);

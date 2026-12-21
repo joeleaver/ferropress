@@ -1,6 +1,6 @@
 //! Old URLs (`docs/import.md`, *Old URLs*): a 301 from each imported post's and page's
 //! old permalink path to its new one, from each `_wp_old_slug` path, and from each
-//! attachment page to its image. Upload URLs are the media items' aliases (made in the
+//! attachment page to its image or file. Upload URLs are the media items' aliases (made in the
 //! media step). ID links (`/?p=123`) are rewritten in the content, and answered from the
 //! import records (`crate::wordpress_links`).
 
@@ -76,15 +76,13 @@ fn collect(run: &mut Run<'_>) -> BTreeMap<String, Wanted> {
                 }
             }
             "attachment" => {
-                let Some(media) = run.media.get(&item.id) else {
-                    continue;
+                let to = match (run.media.get(&item.id), run.files.path_of(item.id)) {
+                    (Some(media), _) => format!("{MEDIA_URL_PREFIX}{}", media.token),
+                    (None, Some(path)) => path.to_owned(),
+                    (None, None) => continue,
                 };
                 if let Some(old) = old_path(run, item) {
-                    add(
-                        old,
-                        format!("{MEDIA_URL_PREFIX}{}", media.token),
-                        &subject(item),
-                    );
+                    add(old, to, &subject(item));
                 }
             }
             _ => {}

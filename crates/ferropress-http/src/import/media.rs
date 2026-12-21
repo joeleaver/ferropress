@@ -1,13 +1,14 @@
 //! Media: each image attachment becomes a media item, its file read from the uploads
 //! folder or fetched from its URL, its old upload URLs (the original and every size
 //! WordPress made) its aliases. A re-run never fetches a file again: only the alt text
-//! and the aliases are updated.
+//! and the aliases are updated. An attachment that is not an image is [`super::files`]'s.
 
 use ferropress_core::media_aliases::{MAX_ALIASES_PER_MEDIA, validate_alias};
 use ferropress_core::{MEDIA_TYPE, MEDIA_URL_PREFIX};
 use ferropress_import::media::{AttachmentFiles, strip_variant_suffix};
 use ferropress_import::report::{Level, Subject};
 
+use super::files::{self, Files};
 use super::ledger::{Did, Hasher, Plan};
 use super::{MediaSource, Run, describe, is_fatal, subject};
 use crate::admin::AdminError;
@@ -49,8 +50,15 @@ pub(super) fn is_image_name(file: &str) -> bool {
     )
 }
 
+/// Whether a file name is an SVG's.
+fn is_svg_name(file: &str) -> bool {
+    let name = file.split(['?', '#']).next().unwrap_or_default();
+    name.to_ascii_lowercase().ends_with(".svg")
+}
+
 pub(super) async fn run<M: MediaSource>(run: &mut Run<'_>, source: &M) -> Result<(), AdminError> {
     let bases: Vec<String> = run.urls.own_upload_paths().map(str::to_owned).collect();
+    run.files = Files::load(run).await?;
     let attachments = std::mem::take(&mut run.attachments);
     for att in &attachments {
         if run.stopped() {
@@ -72,20 +80,10 @@ async fn import_one<M: MediaSource>(
         return Ok(());
     };
     let subject = subject(item);
-    let file = if att.attached_file.is_empty() {
-        att.url.as_str()
-    } else {
-        att.attached_file.as_str()
-    };
-    if !is_image_name(file) {
-        run.push(
-            Level::Warning,
-            "non_image_attachment",
-            &subject,
-            "not an image (Ferropress media holds images only); links to it keep pointing at the old site",
-        );
-        run.ledger.count(KIND, Did::Skipped);
-        return Ok(());
+    let file = file_of(att);
+    // Media holds no SVG: a script can hide in one, so it is a file to be looked at.
+    if !is_image_name(file) || is_svg_name(file) {
+        return files::import_one(run, source, att, &subject, bases).await;
     }
     let alt = item
         .meta("_wp_attachment_image_alt")
@@ -95,18 +93,29 @@ async fn import_one<M: MediaSource>(
     let aliases = alias_paths(run, &subject, bases, att);
     let fingerprint = fingerprint_of(att, &alt, &aliases);
     let id_key = att.id.to_string();
-    let current = match run.ledger.record(KIND, &id_key) {
-        Some(r) => existing(run, r.target_id).await?,
+    // A record of a site file is of what this attachment was before its file was replaced
+    // with an image: nothing has been made of the image yet.
+    let recorded = run
+        .ledger
+        .record(KIND, &id_key)
+        .filter(|r| r.target_type == MEDIA_TYPE)
+        .map(|r| r.target_id);
+    let current = match recorded {
+        Some(id) => existing(run, id).await?,
         None => None,
     };
-    let plan = run.ledger.plan(
-        &mut run.report,
-        &subject,
-        KIND,
-        &id_key,
-        &fingerprint,
-        current.as_ref().map(|e| e.stamp.as_str()),
-    );
+    let plan = if recorded.is_none() {
+        Plan::Create
+    } else {
+        run.ledger.plan(
+            &mut run.report,
+            &subject,
+            KIND,
+            &id_key,
+            &fingerprint,
+            current.as_ref().map(|e| e.stamp.as_str()),
+        )
+    };
     let (made, did, stamp) = match plan {
         Plan::Conflict => {
             if let Some(e) = &current {
@@ -126,17 +135,7 @@ async fn import_one<M: MediaSource>(
             (e.made, did, run.ledger.recorded_stamp(KIND, &id_key))
         }
         Plan::Create if run.ledger.dry_run() => {
-            if source.holds(file) == Some(false) {
-                run.push(
-                    Level::Warning,
-                    "media_not_in_archive",
-                    &subject,
-                    format!(
-                        "{file} is not in the uploads archive; the import will try to fetch it from {}",
-                        att.url
-                    ),
-                );
-            }
+            report_missing(run, source, att, &subject);
             let id = run.placeholder();
             let made = MediaRef {
                 id,
@@ -145,21 +144,10 @@ async fn import_one<M: MediaSource>(
             (made, Did::Created, String::new())
         }
         Plan::Create => {
-            let fetched = match run.opts.stop.clone() {
-                // A download can take minutes: a cancel drops it at once, before any of
-                // it is written, and the attachment counts as not reached.
-                Some(stop) => tokio::select! {
-                    fetched = source.fetch(file, &att.url, MAX_UPLOAD_BYTES) => fetched,
-                    () = stop.wait() => {
-                        run.halted.store(true, std::sync::atomic::Ordering::Relaxed);
-                        return Ok(());
-                    }
-                },
-                None => source.fetch(file, &att.url, MAX_UPLOAD_BYTES).await,
-            };
-            let bytes = match fetched {
-                Ok(bytes) => bytes,
-                Err(why) => {
+            let bytes = match fetch(run, source, att, MAX_UPLOAD_BYTES).await {
+                Fetched::Bytes(bytes) => bytes,
+                Fetched::Stopped => return Ok(()),
+                Fetched::Failed(why) => {
                     run.push(
                         Level::Error,
                         "media_failed",
@@ -234,6 +222,70 @@ async fn import_one<M: MediaSource>(
         .await?;
     run.media.insert(att.id, made);
     Ok(())
+}
+
+/// The file of `att` a source is asked for: its path under the uploads folder, else its URL.
+fn file_of(att: &AttachmentFiles) -> &str {
+    if att.attached_file.is_empty() {
+        &att.url
+    } else {
+        &att.attached_file
+    }
+}
+
+/// What came of reading an attachment's file.
+pub(super) enum Fetched {
+    Bytes(Vec<u8>),
+    /// Why it could not be read, for the report.
+    Failed(String),
+    /// A cancel came first: the attachment counts as not reached.
+    Stopped,
+}
+
+/// Read the file of `att` from `source`, at most `limit` bytes. A download can take
+/// minutes: a cancel drops it at once, before any of it is written.
+pub(super) async fn fetch<M: MediaSource>(
+    run: &Run<'_>,
+    source: &M,
+    att: &AttachmentFiles,
+    limit: usize,
+) -> Fetched {
+    let reading = source.fetch(file_of(att), &att.url, limit);
+    let read = match run.opts.stop.clone() {
+        Some(stop) => tokio::select! {
+            read = reading => read,
+            () = stop.wait() => {
+                run.halted.store(true, std::sync::atomic::Ordering::Relaxed);
+                return Fetched::Stopped;
+            }
+        },
+        None => reading.await,
+    };
+    match read {
+        Ok(bytes) => Fetched::Bytes(bytes),
+        Err(why) => Fetched::Failed(why),
+    }
+}
+
+/// In a dry run, say that the uploads archive lacks the file of `att`, if it does.
+pub(super) fn report_missing<M: MediaSource>(
+    run: &mut Run<'_>,
+    source: &M,
+    att: &AttachmentFiles,
+    subject: &Subject,
+) {
+    let file = file_of(att);
+    if source.holds(file) == Some(false) {
+        run.push(
+            Level::Warning,
+            "media_not_in_archive",
+            subject,
+            format!(
+                "{file} is not in the uploads archive; the import will try to fetch it from {}",
+                att.url
+            ),
+        );
+    }
 }
 
 /// Upload the file with its aliases; when the aliases are refused (one is another

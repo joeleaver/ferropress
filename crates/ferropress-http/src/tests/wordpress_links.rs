@@ -606,3 +606,36 @@ async fn two_sources_with_one_id() {
     set(&site, POST_TYPE, b, "status", Value::String("draft".into())).await;
     until_answers(&site, "/?p=10", (MOVED, Some(&a_url))).await;
 }
+
+/// An attachment that is a document is a site file here: its ID links go to the file.
+#[tokio::test]
+async fn an_attachment_id_link_goes_to_the_site_file_it_became() {
+    struct Pdf;
+    impl MediaSource for Pdf {
+        async fn fetch(&self, _file: &str, _url: &str, _limit: usize) -> Result<Vec<u8>, String> {
+            Ok(b"%PDF-1.4".to_vec())
+        }
+    }
+    let tmp = tempfile::tempdir().unwrap();
+    let (site, who, cookie) = live(tmp.path()).await;
+    // The sample's dog, had it been a PDF.
+    let export = wxr::parse(&SAMPLE.replace("2024/03/dog.png", "2024/03/dog.pdf")).unwrap();
+    let importer = import::Importer::authorize(&who).expect("an Administrator");
+    import::apply(&site.state, &importer, &export, &Options::default(), &Pdf)
+        .await
+        .expect("the import runs");
+    let path = "/wp-content/uploads/2024/03/dog.pdf";
+    until_answers(&site, "/?attachment_id=21", (MOVED, Some(path))).await;
+    site.visit_until(path, "the file", |s, _| s == StatusCode::OK)
+        .await;
+    let id = id_of(&site, "SiteFile", "path", path).await;
+    let uri = format!("/admin/api/site-files/{id}");
+    let (status, body) = site
+        .admin("DELETE", &uri, &cookie, serde_json::json!({}))
+        .await;
+    assert!(status.is_success(), "{body}");
+    site.visit_until("/?attachment_id=21", "nothing", |s, _| {
+        s == StatusCode::NOT_FOUND
+    })
+    .await;
+}

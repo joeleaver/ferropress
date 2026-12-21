@@ -83,6 +83,14 @@ pub trait Resolve {
         let _ = url;
         None
     }
+    /// Where the new site serves a file that is no media item (a PDF, say) for the link
+    /// `href` to the old site, which names `target` as [`UrlIndex::classify`] reads it.
+    /// Asked for a link with no media item, post or page to go to. `None`, the default,
+    /// leaves it pointing at the old site.
+    fn file(&self, target: Option<&LinkTarget>, href: &str) -> Option<String> {
+        let _ = (target, href);
+        None
+    }
 }
 
 /// What the converter knows about an attachment besides its files: what a

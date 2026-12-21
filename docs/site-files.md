@@ -27,6 +27,13 @@ address opens the file on the site.
   contents at the same address; **Delete file** to remove it. A deleted file's address answers
   "not found" again, and is free for a post, page or redirect.
 
+## From WordPress
+
+A WordPress import adds the media library's PDF, text and CSV files as site files at their old
+addresses, and points old links at any site file that holds the address they name. It never
+adds a type a browser runs, and never replaces a file already here: see
+[Files](import.md#files) in the import guide.
+
 ## Over MCP
 
 `upload_site_file` (`path`; the file as `text`, or binary as `data_base64`; `replace: true`

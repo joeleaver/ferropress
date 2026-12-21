@@ -17,7 +17,11 @@ impl Converter<'_, '_> {
         }
         let fragment = href.find('#').map(|i| &href[i..]).unwrap_or("");
         let rewritten = match self.ctx.urls.classify(href) {
-            None => href.to_owned(),
+            None => self
+                .ctx
+                .resolve
+                .file(None, href)
+                .unwrap_or_else(|| href.to_owned()),
             Some(target) => {
                 self.used(&target);
                 match self.target_url(&target) {
@@ -25,10 +29,13 @@ impl Converter<'_, '_> {
                         format!("{url}{fragment}")
                     }
                     Some(url) => url,
-                    None => {
-                        self.unresolved(&target, href);
-                        href.to_owned()
-                    }
+                    None => match self.ctx.resolve.file(Some(&target), href) {
+                        Some(url) => url,
+                        None => {
+                            self.unresolved(&target, href);
+                            href.to_owned()
+                        }
+                    },
                 }
             }
         };
