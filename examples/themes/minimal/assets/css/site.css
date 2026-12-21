@@ -205,3 +205,20 @@ select.fp-field__input, textarea.fp-field__input {
 .fp-form__submit:disabled { opacity: 0.6; cursor: default; }
 .fp-form__status:not(:empty) { margin-top: 0.75rem; }
 .fp-form--closed .fp-form__status, .fp-form--sent .fp-form__status { font-weight: 600; }
+
+/* Search: the box in the masthead and on the results page (a plain GET form to /?s=). */
+.search-box { display: flex; gap: 0.4rem; }
+.search-box input {
+  font: inherit; font-size: 0.95rem; min-width: 0; width: 11rem; padding: 0.35rem 0.6rem;
+  border: 1px solid var(--rule); border-radius: var(--fp-radius); background: #fff; color: inherit;
+}
+.search-box input:focus-visible, .search-box button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.search-box button {
+  font: 0.9rem/1 ui-sans-serif, system-ui, sans-serif; padding: 0.45rem 0.8rem; border: 0;
+  border-radius: var(--fp-radius); background: var(--accent); color: var(--fp-on-accent); cursor: pointer;
+}
+.search-box--page { margin: 1rem 0 1.5rem; }
+.search-box--page input { flex: 1; max-width: 28rem; width: auto; }
+.search-results h2 a { text-decoration: none; }
+.search-results h2 a:hover { text-decoration: underline; }
+.search-results p { margin: 0.35rem 0 0; }

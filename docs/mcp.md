@@ -276,6 +276,7 @@ since you read it.
 | Media | `upload_media`, `list_media`, `get_media`, `set_media_alt`, `set_media_aliases`, `delete_media` |
 | Menus | `list_menus`, `get_menu`, `create_menu`, `update_menu`, `delete_menu`, `add_menu_item`, `replace_menu_items`, `list_menu_link_candidates`, `list_menu_locations`, `assign_menu_location` |
 | Settings | `get_settings`, `update_settings` |
+| Search | `search_content` (`query`, `limit` 1 to 100, default 20): the site's keyword search, as a visitor gets it at `/?s=words`: `total` matches and the best results, each with its `kind` (`post` or `page`) and `id` for `get_post` / `get_page`, `title`, `url`, `excerpt` and `published_at`. Published entries only, whatever your role |
 | Categories and tags | `list_taxonomies`, `list_terms`, `get_term`, `create_term`, `update_term`, `delete_term` |
 | Appearance | `get_theme_settings`, `update_theme_settings` (a theme's own options; `saved` says which values were saved rather than defaulted, `reset` restores a default), `list_block_styles`, `list_font_sizes` and `list_colors` (the active theme's [block styles, font sizes and text colours](#content)) |
 | Preview | `preview_post`, `preview_page`: a draft (or any status) rendered as the admin's Preview shows it, answered as its HTML |
@@ -293,6 +294,8 @@ since you read it.
 block-tree JSON, the same limit the admin editor has. `update_widget` needs the
 widget's `rev` from `list_widgets` and is refused as a `conflict` if it changed since. Refusals come back as tool errors the agent can read:
 `{"error": "forbidden" | "not_found" | "invalid_input" | "conflict", "message": "…", "field": "…"}`.
+`search_content` may also answer `"busy"` when the server is already running as many searches
+as it runs at once (four); try again in a few seconds.
 
 `update_settings` sets the posts page as **Settings › Reading** does: `reading.page_for_posts`
 is a page id, honored while `reading.show_on_front` is `"page"` (the page's address then lists
@@ -379,7 +382,7 @@ upload is kept for an hour after its last use, one per user). An export may be u
 measured as the export itself, once decoded: however the request's JSON escapes `content` (a
 quote takes two bytes, and an encoder may write any character as a six-byte `\uXXXX`), an
 Administrator's request has room for it (up to six times 64 MiB, plus the envelope). Every
-other token's requests stay within the ordinary limit, about 243 MiB, and a larger one is
+other token's requests stay within the ordinary limit, about 245 MiB, and a larger one is
 answered `413` before its body is read. Import a larger export with the CLI.
 
 An import downloads every image, so it can take minutes. A call waits up to 20 seconds for the job;
@@ -478,7 +481,7 @@ decoded, the largest archive the import admits) and makes a new theme that lives
 full validation gate; an unsafe or oversized archive is refused on `archive` with a problem per
 path, a taken id on `theme.toml`. The site keeps its theme until `appearance.theme` names the new
 one.
-An export answer larger than the largest request MCP accepts (about 243 MiB of JSON) is refused;
+An export answer larger than the largest request MCP accepts (about 245 MiB of JSON) is refused;
 the admin's download has no such limit.
 
 **Forking.** `fork_theme` copies one revision of a theme (its live one unless `revision` is
@@ -540,7 +543,10 @@ only write content should use an Editor's or an Author's account.
 The rule is that anything you can do in the admin, an agent can do over MCP.
 `crates/ferropress-http/src/mcp/parity.rs` lists every admin route and the tools that do the same
 thing, or the unit of work that will add them; a test fails when an admin route has no entry.
-Every admin route is covered now. Were a new one added without its tools, its entry would
+Every admin route is covered now. A second table there, `VISITOR_PARITY`, lists what a
+visitor does on the public site with no admin route behind it (searching it, at `/?s=` and
+`/api/search`), and the tool that does the same; every tool the server serves is named in one
+table or the other. Were a new one added without its tools, its entry would
 name the unit that adds them, and the server's `initialize` instructions (generated from the
 same table) would list it as not yet covered, so an agent knows before it tries.
 

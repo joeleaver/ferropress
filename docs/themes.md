@@ -241,6 +241,7 @@ key both set and reset). Nothing is written then. The same reads and writes are 
 | `home.html` | The list of latest posts and its older pages: on the front page (`/page/2`, …), or on the posts page when the site has one (`/blog`, `/blog/page/2`, …; see [The posts page](#the-posts-page)). Also every term archive (`/category/…`, `/tag/…`) and every date archive (`/2024`, `/2024/03`, `/2024/03/15`). `archive` is set only on an archive, `posts_page` only on the posts page's list. |
 | `404.html` | Any URL with nothing to show. Optional: without it, core serves a plain fallback page. |
 | `form.html` | The page a visitor sees after posting a [form](#forms) without JavaScript: sent, or the form again with the errors, or why it was refused. Optional: without it, core serves a plain fallback page. |
+| `search.html` | The [search results page](#search) (`/?s=words`). Optional: without it, core serves a plain fallback page. |
 
 Templates are HTML with autoescape always on: `{{ value }}` is escaped. Two values are
 already HTML and must be written with `| safe`: `body` (the rendered post) and a widget's
@@ -340,6 +341,7 @@ template, but not one that only blows up on real content they don't render.
 | `/2024`, `/2024/03`, `/2024/03/15` and `…/page/2` | A date archive (`home.html`): the posts published in that year, month or day, on the site timezone's calendar. Off when **Settings › Reading › Date archives** is off. Only the zero-padded spelling counts (`/2024/3` is not one), and a period with no posts is a 404. |
 | `/feed.xml`, `/feed.atom` | The site's RSS and Atom feeds. |
 | `/comments/feed`, `/comments/feed/atom` | The newest approved comments on published posts and pages. |
+| `/?s=words`, `/?s=words&paged=2` | The [search results](#search) for `words` (`search.html`). |
 
 A trailing slash serves the same page or feed, and `…/page/1` redirects to the listing's own
 URL. When two could claim one address, the first of these wins:
@@ -385,7 +387,7 @@ page*, picks the **Homepage**, and picks a **Posts page** (`reading.show_on_fron
 ## Context reference
 
 Every variable a template can read, with the templates that receive it (`all` means `single`,
-the page templates, `home`, `404` and `form`; `form` is `form.html`; `single` here includes `page-wide` and every declared
+the page templates, `home`, `404`, `form` and `search`; `form` is `form.html`, `search` is `search.html`; `single` here includes `page-wide` and every declared
 `page-<name>`). `a[].b` is field `b` of
 each item of list `a`; `<location>` and `<area>` stand for the keys your manifest declares.
 "or null" means the value may be missing; test it with `{% if … %}`.
@@ -428,7 +430,8 @@ custom menu link (`nav.<location>[].href`) is sent as the author wrote it.
 | `widgets.<area>[].title` | string | all | The widget's heading; empty when it has none. |
 | `widgets.<area>[].html` | HTML | all | The widget's body, sanitized; write it with `\| safe`. |
 | `features` | object | all | Optional capabilities this server can provide. |
-| `features.search` | bool | all | Search has a backend. When `false`, mount no search island. |
+| `features.search` | bool | all | Search is offered. `true` on every server: keyword search answers on every store, at the [results page](#search) and `/api/search`. `false` only where nothing can answer (a preview outside the server); then show no search box and mount no search island. |
+| `features.semantic_search` | bool | all | The store also ranks by meaning: `/api/search` answers semantically rather than by keyword. Nothing a theme must do differs; a theme may word its box differently. |
 | `meta` | object | single, home | Open Graph and Twitter card values for the page. |
 | `meta.title` | string | single, home | Title for `og:title`. |
 | `meta.description` | string or null | single, home | Description for `og:description`. |
@@ -437,7 +440,7 @@ custom menu link (`nav.<location>[].href`) is sent as the author wrote it.
 | `meta.site_name` | string | single, home | Site name for `og:site_name`. |
 | `meta.type` | string | single, home | `article` or `website`, for `og:type`. |
 | `meta.twitter_card` | string | single, home | `summary_large_image` when there is an image, else `summary`. |
-| `title` | string | single, 404, form | The post or page title; on the 404 page, its heading; on a form's result page, the form's title. A post or page title can be empty (see below). |
+| `title` | string | single, 404, form, search | The post or page title; on the 404 page, its heading; on a form's result page, the form's title; on the search results page, its heading (`Search results for “words”`, or `Search` with no words). A post or page title can be empty (see below). |
 | `kicker` | string or null | single | A short label beside the dateline. Core leaves it null today; a theme that shows it must handle null. |
 | `dateline` | string or null | single | The publish date, formatted per the site's date settings; null when the entry has never been published (a draft preview). |
 | `author` | string or null | single | The author's display name. |
@@ -510,6 +513,20 @@ custom menu link (`nav.<location>[].href`) is sent as the author wrote it.
 | `form_result.back_url` | string | form | The page the form was on (a path on this site), or `/`. |
 | `form_result.form` | object | form | The form. |
 | `form_result.form.title` | string | form | The form's title. |
+| `search` | object | search | The search on the [results page](#search). |
+| `search.query` | string | search | The words searched for, as the visitor typed them (cut to 200 characters); empty when the page is opened with no words. Put it back in the box's `value`. |
+| `search.total` | number | search | How many published posts and pages match, across all pages. Only the best 100 are listed. |
+| `search.results` | list | search | This page's results, best first. Empty when nothing matches (or there are no words). |
+| `search.results[].title` | string | search | The entry's title. Can be empty. |
+| `search.results[].url` | string | search | Its URL. |
+| `search.results[].excerpt` | string | search | Its author's excerpt, else the start of its text; can be empty. Plain text. |
+| `search.results[].dateline` | string or null | search | Its formatted publish date; null when it has none. |
+| `search.results[].kind` | string | search | `post` or `page`. |
+| `search.pager` | object or null | search | Set when the results span more than one page; the same fields as `pager`. |
+| `search.pager.older` | string or null | search | URL of the next page of results. |
+| `search.pager.newer` | string or null | search | URL of the previous page of results. |
+| `search.pager.page` | number | search | This page's number, from 1. |
+| `search.pager.total_pages` | number | search | How many pages the results fill. |
 <!-- context-reference:end -->
 
 **An entry's title can be empty.** WordPress lets a post or page be published untitled, and
@@ -1099,6 +1116,41 @@ entry's own setting in force, so turning it back on restores what each entry had
 setting is read when a page is served, so a change reaches every page at once, cached ones
 included; nothing is rebuilt.
 
+### Search
+
+New in the release after 0.14.0. Every site answers keyword search, on every store, the
+embedded one included: core keeps an index of the published posts' and pages' titles and text,
+current as they change, and serves the results at **`/?s=words`** (`&paged=2` for the next
+page), the address WordPress uses, so old search links keep working. Words match whole or by
+their start (`garden` finds "gardening"), case and accents ignored, and every word must match;
+title matches rank first. Drafts, scheduled, private and trashed entries are never found. The
+page is not cached and asks search engines not to index it.
+
+A search box is a plain form; it works without JavaScript:
+
+```html
+{% if features.search %}
+<form class="search-form" role="search" action="/" method="get">
+  <input type="search" name="s" value="{{ search.query if search else '' }}" aria-label="Search">
+  <button type="submit">Search</button>
+</form>
+{% endif %}
+```
+
+It must send `s` to `/` by GET: the contract checker fails a form with a field named `s` that
+posts, or sends it anywhere else. The Search widget renders the same form
+(`form.fp-widget-search`, with `.fp-widget-search__input` and `.fp-widget-search__button`).
+
+**The results page** (`search.html`) receives the shared chrome fields, `title` (its heading)
+and `search` ([Context reference](#context-reference)): the words, how many entries match, this
+page's results and a pager with the listing pager's fields. Show `search.query`, each result's
+title and link, and something for no results (`search.total == 0`) and for no words
+(`search.query == ""`). Pages hold the site's **Posts per page** results (at most 50), and only
+the best 100 are listed. A theme without `search.html` gets core's plain page.
+
+`/api/search` (the `#fp-search` island's source) answers on every store too: by meaning where
+the store can (`features.semantic_search`), by keyword otherwise.
+
 ## Hooks and islands
 
 A few attributes and ids let core's scripts and the interactive islands work with any theme's
@@ -1109,8 +1161,7 @@ markup. The contract checker verifies them.
 | `data-fp-rows` | `home.html`: the element whose children are the post rows | Endless scroll appends the next page's rows here. |
 | `data-fp-pager` | `home.html`: the element around the older/newer links | Endless scroll hides it once it works, and shows it again if a fetch fails. |
 | `data-fp-next` | `home.html`: the link to `pager.older` | The page endless scroll fetches next. Only when `pager.older` is set. |
-| `id="fp-search"` | anywhere, only `{% if features.search %}` | The search island mounts here. |
-| `data-fp-island="search"` | rendered by core inside a Search widget | The same island, for each Search widget. |
+| `id="fp-search"` | anywhere, only `{% if features.search %}` | The search island mounts here: results as the visitor types, from `/api/search`. Optional; a plain [search form](#search) needs no island. |
 | `id="fp-comments"` | `single.html`, not when `preview_status` is set | The live comments island mounts here. Keep it when `comments_open` is false: the island still lists the approved comments. |
 
 Write each `data-fp-*` hook as a bare attribute right before the tag's closing `>`
@@ -1389,7 +1440,9 @@ included, with a body of several `<h2>` sections), that every literal `asset_url
 resolves, that a [layout](#layouts) and a spacer reach the page and the theme's
 stylesheets use their hooks, that every declared [block style](#block-styles) and
 [font size](#font-sizes) and [text colour](#text-colours) has a rule, and, when the theme ships `form.html`, that it shows every
-[form](#forms) result's message and, on an invalid one, the form unescaped (`form-result`).
+[form](#forms) result's message and, on an invalid one, the form unescaped (`form-result`),
+and that every search box sends `s` to `/` by GET and a shipped `search.html` shows the words
+searched for and each result's title and link (`search`; see [Search](#search)).
 It asserts nothing about your copy, class names or styling.
 
 The values it injects have the same shape as the real context, so a theme may branch or

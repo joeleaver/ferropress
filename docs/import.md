@@ -304,6 +304,14 @@ item's URL as it is now, after any later slug change. No redirect rows are made.
   in front must keep the query string in its cache key for `/`: one that ignores it answers
   `/?p=1` with the front page it has stored, without asking Ferropress.
 
+### Search links
+
+WordPress's search address works unchanged: `/?s=words` (and `/?s=words&paged=2` for the
+next page of results) is Ferropress's own results page, on every site, imported or not. So a
+search form an imported post or widget still holds, or a saved link to a search, keeps
+working. An ID link in the same query wins (`/?p=12&s=x` goes to the post). The results are
+never cached and ask search engines not to index them; see [Search](themes.md#search).
+
 ## Applying an export
 
 `ferropress_http::import::apply` writes an export through the admin services as the
