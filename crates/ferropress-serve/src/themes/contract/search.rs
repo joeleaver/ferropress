@@ -129,7 +129,7 @@ fn result_fields(f: &mut Findings<'_>, html: &str, page: &Shown) {
             SEARCH_TEMPLATE,
             "results: author_url",
             format!(
-                "reads a result's `author_url`, so must link the `author` there (the probe's                  {author:?} at {author_url:?})"
+                "reads a result's `author_url`, so must link the `author` there (the probe's {author:?} at {author_url:?})"
             ),
             Some(html),
         );
@@ -142,7 +142,7 @@ fn result_fields(f: &mut Findings<'_>, html: &str, page: &Shown) {
         f.push(
             SEARCH_TEMPLATE,
             "results: terms",
-            "reads a result's `terms`, so must show at least one chip's `name`, linked to its              `href`"
+            "reads a result's `terms`, so must show at least one chip's `name`, linked to its `href`"
                 .to_owned(),
             Some(html),
         );

@@ -4,9 +4,14 @@
 //!
 //! Read once per results page, batched like a listing page's rows ([`batch_row_links`]): one
 //! link read per relation and kind (a post's `author`, `terms` and `featured_media`, a page's
-//! `author` and `featured_media`) and one `get_many` over the media they name, so a page costs
-//! at most six reads however many results it lists, and none for a kind it lists none of. Only
-//! the results on the page asked for are read, never the whole ranked list.
+//! `author` and `featured_media`) and one `get_many` over the media they name, so a page makes
+//! at most six store calls however many results it lists, and none for a kind it lists none of.
+//! Only the results on the page asked for are read, never the whole ranked list.
+//!
+//! The embedded store answers a batched link read in one go. The remote store has no query
+//! that keeps targets grouped by source, so there each costs one round trip per listed entry,
+//! as it does for a listing page. A listing is cached and a results page is not, so the caller
+//! holds a [`SearchIndexHandle::read_turn`](crate::SearchIndexHandle::read_turn) while reading.
 //!
 //! The byline name and the chips are resolved live at compose time from these ids, as a
 //! listing row's are (the author directory, the taxonomy set), so a rename shows at once.

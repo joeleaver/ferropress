@@ -7,12 +7,12 @@
 //! ([`ferropress_serve::SearchIndexHandle`]), which holds published posts and pages alone, so
 //! no draft, private or scheduled entry can be found. The store is read only for the listed
 //! results' authors, terms and featured images, a fixed few batched reads a page
-//! ([`ResultLinks::read`]).
+//! ([`ResultLinks::read`]), for a bounded number of pages at once.
 //!
 //! The page is rendered per request and never cached (`Cache-Control: no-store`), and asks
 //! search engines not to index it (`X-Robots-Tag` here, `site.noindex` in the theme). A
-//! page number past the last page is the site's 404. A server already answering as many
-//! searches as it will at once answers 503 with `Retry-After`.
+//! page number past the last page is the site's 404. A server already ranking, or reading the
+//! store for, as many searches as it will at once answers 503 with `Retry-After`.
 
 use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::{Html, IntoResponse, Response};
@@ -82,12 +82,20 @@ async fn answer(state: &AppState, params: Params, raw_path: &str) -> Response {
         return error_pages::page_not_found(state, raw_path).await;
     }
     // The listed results' bylines, terms and images. A store that cannot answer costs the
-    // page those, not the results the index already found.
-    let links = match ResultLinks::read(&state.store, chrome.settings, &ranked, page).await {
-        Ok(links) => links,
-        Err(cause) => {
-            tracing::error!(%cause, "reading the search results' authors and terms failed");
-            ResultLinks::none()
+    // page those, not the results the index already found. The reads take a turn, as the
+    // ranking did: a flood of searches must not become a flood of store reads.
+    let links = if ranked.hits.is_empty() {
+        ResultLinks::none()
+    } else {
+        let Ok(_turn) = state.search_index.read_turn().await else {
+            return busy(state);
+        };
+        match ResultLinks::read(&state.store, chrome.settings, &ranked, page).await {
+            Ok(links) => links,
+            Err(cause) => {
+                tracing::error!(%cause, "reading the search results' authors and terms failed");
+                ResultLinks::none()
+            }
         }
     };
     let html = state

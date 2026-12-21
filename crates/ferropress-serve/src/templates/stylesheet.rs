@@ -367,12 +367,12 @@ textarea.fp-field__input { display: block; width: 100%; padding: .55rem .65rem;
 .search-form button:hover, .fp-widget-search__button:hover { background: var(--minium); }
 .search-results { list-style: none; margin: 0; padding: 0; font-family: var(--ff-ui); }
 .search-results li { padding: 1rem 0; border-bottom: 1px solid var(--rule); }
-.search-results__title { font-family: var(--ff-display); font-size: 1.25rem; font-weight: 600;
+/* The results sit in .proof-body: two classes outrank its `p` and `a` rules. */
+.search-results .search-results__title { font-family: var(--ff-display); font-size: 1.25rem; font-weight: 600;
   color: var(--ink); text-decoration: none; }
-.search-results__title:hover { color: var(--minium-deep); }
+.search-results .search-results__title:hover { color: var(--minium-deep); }
 .search-results__date a { color: inherit; text-decoration: none; }
 .search-results__date a:hover { color: var(--minium-deep); }
-/* The results sit in .proof-body: two classes outrank its `.proof-body p`. */
 .search-results .filed { margin: .35rem 0 0; font-size: .7rem; line-height: 1.5; color: var(--steel-2); }
 .search-results__date { display: block; font-family: var(--ff-mono); font-size: .68rem;
   letter-spacing: .08em; text-transform: uppercase; color: var(--steel-2); margin-top: .2rem; }

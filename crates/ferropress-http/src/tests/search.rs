@@ -341,3 +341,45 @@ async fn a_result_shows_its_byline_and_categories_and_a_page_its_byline() {
     assert!(page.contains("editor"), "{page}");
     assert!(!page.contains("Filed under"), "{page}");
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_store_that_cannot_answer_costs_the_results_their_byline_not_the_page() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let store = Arc::new(super::health_probes::OutageStore::new());
+    let site = boot_live_over(tmp.path(), store.clone()).await;
+    let cookie = site.admin_session("editor").await;
+    let body = post_body("Compost basics", "compost-basics", "published", "Worms.");
+    create(&site, &cookie, body).await;
+    let html = results_are(&site, "compost", &["/compost-basics"]).await;
+    assert!(html.contains("editor"), "{html}");
+
+    store.down.store(true, std::sync::atomic::Ordering::SeqCst);
+    let (status, _, html) = fetch(&site, "/?s=compost").await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(result_links(&html), ["/compost-basics"]);
+    assert!(!html.contains("editor"), "{html}");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_results_page_waits_its_turn_to_read_the_store_and_is_refused_when_none_comes() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let site = boot_live(tmp.path()).await;
+    let cookie = site.admin_session("editor").await;
+    let body = post_body("Compost basics", "compost-basics", "published", "Worms.");
+    create(&site, &cookie, body).await;
+    results_are(&site, "compost", &["/compost-basics"]).await;
+
+    let mut held = Vec::new();
+    for _ in 0..ferropress_serve::search::MAX_CONCURRENT {
+        held.push(site.state.search_index.read_turn().await.expect("a turn"));
+    }
+    let (status, headers, _) = fetch(&site, "/?s=compost").await;
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+    assert!(headers.contains_key(header::RETRY_AFTER));
+    // With nothing found there is nothing to read, so no turn is needed.
+    let (status, _, _) = fetch(&site, "/?s=zebra").await;
+    assert_eq!(status, StatusCode::OK);
+
+    drop(held);
+    results_are(&site, "compost", &["/compost-basics"]).await;
+}

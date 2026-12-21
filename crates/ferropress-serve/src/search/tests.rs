@@ -375,6 +375,23 @@ async fn a_search_waits_its_turn_and_is_refused_when_none_comes() {
 }
 
 #[tokio::test]
+async fn reading_a_results_page_takes_turns_apart_from_the_rankings() {
+    let handle = SearchIndexHandle::default();
+    put(&handle, 1, post("a", "Squash", "", "2024-01-01T00:00:00Z"));
+    let mut held = Vec::new();
+    for _ in 0..MAX_CONCURRENT {
+        held.push(handle.read_turn().await.expect("a turn"));
+    }
+    // Pages waiting on a slow store hold up no ranking.
+    let query = Query::parse("squash");
+    assert_eq!(handle.search(&query).await.expect("answers").total, 1);
+    tokio::time::pause();
+    assert_eq!(handle.read_turn().await.err(), Some(SearchError::Busy));
+    held.pop();
+    assert!(handle.read_turn().await.is_ok());
+}
+
+#[tokio::test]
 async fn the_index_loads_only_published_entries_from_the_store() {
     use ferropress_core::value::{FieldMap, Value as StoreValue};
     use std::sync::Arc;

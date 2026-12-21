@@ -5,12 +5,14 @@
 
 use std::sync::atomic::Ordering;
 
+use super::comment_counts::seed_comment;
 use super::counting_store::CountingStore;
 use super::terms::{link_term, seed_term};
 use super::*;
 use crate::content::{EXCERPT_CHARS_DEFAULT, derive_summary};
 use crate::search::{Query, Ranked};
 use crate::{Chrome, ResultLinks, SearchPage, WidgetBoard, render_search};
+use ferropress_core::CommentStatus;
 
 /// The media token the featured image is seeded with.
 const MEDIA_UUID: &str = "11111111-2222-4333-8444-555555555555";
@@ -159,7 +161,11 @@ impl Live {
             authors: crate::load_author_directory(store).await.unwrap(),
             index: crate::load_content_index(store).await.unwrap(),
             taxonomies: crate::load_taxonomies(store).await.unwrap(),
-            counts: crate::CommentCounts::default(),
+            counts: crate::load_comment_counts(store)
+                .await
+                .unwrap()
+                .counts()
+                .clone(),
             menus: crate::MenuSet::default(),
             widgets: WidgetBoard::default(),
         }
@@ -221,6 +227,13 @@ async fn a_result_carries_the_listing_rows_fields_and_the_themes_excerpt_length(
         .await
         .unwrap();
 
+    // Different counts, so neither a constant nor the other kind's count passes.
+    for (field, on, n) in [("post", post, 2), ("page", page, 3)] {
+        for _ in 0..n {
+            seed_comment(&store, field, on, CommentStatus::Approved).await;
+        }
+    }
+
     let live = Live::load(&store).await;
     let (query, ranked) = rank(&store, "leek1").await;
     assert_eq!(ranked.hits.len(), 2);
@@ -244,12 +257,14 @@ async fn a_result_carries_the_listing_rows_fields_and_the_themes_excerpt_length(
     assert_eq!(post_row[4], "Veg@/category/veg;");
     assert_eq!(post_row[5], format!("/media/{MEDIA_UUID}"));
     assert_eq!(post_row[6], "true");
-    assert_eq!(post_row[7], "0");
+    assert_eq!(post_row[7], "2");
     // A page gets what a page has: its byline and comment state, no terms.
     assert_eq!(page_row[2], "Ada Gardener");
+    assert_eq!(page_row[3], "/author/ada");
     assert_eq!(page_row[4], "");
     assert_eq!(page_row[5], "none");
     assert_eq!(page_row[6], "false");
+    assert_eq!(page_row[7], "3");
 
     // A theme that declares no length gets the default, as its listings do.
     let html = render_search(&registry.build("plain").unwrap(), &live.chrome(), search).await;

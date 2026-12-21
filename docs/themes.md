@@ -659,7 +659,7 @@ custom menu link (`nav.<location>[].href`) is sent as the author wrote it.
 | `search.results[].dateline` | string or null | search | Its formatted publish date; null when it has none. |
 | `search.results[].kind` | string | search | `post` or `page`. |
 | `search.results[].author` | string or null | search | As `posts[].author`, for a post or a page. |
-| `search.results[].author_url` | string or null | search | As `posts[].author_url`. |
+| `search.results[].author_url` | string or null | search | As `posts[].author_url`, for a post or a page (a page's own view carries no byline; its result does). |
 | `search.results[].terms` | list | search | As `posts[].terms`; always empty for a page. |
 | `search.results[].terms[].name` | string | search | As `terms[].name`. |
 | `search.results[].terms[].href` | string | search | As `terms[].href`. |
@@ -1428,7 +1428,7 @@ templates do, and rendering every result's full body on a page that is never cac
 a full render per result.
 
 The contract check holds a results page to these fields only when it reads them: one that shows
-a result's `author` must show the name, one that reads `author_url` must link the name there,
+a result's `author` must show the name as given (change its case in CSS, not with a filter), one that reads `author_url` must link the name there,
 and one that reads `terms` must link at least one chip's name to its `href`. A `search.html`
 written for 0.15.0, which reads none of them, passes as before.
 

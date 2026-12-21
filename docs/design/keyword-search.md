@@ -21,7 +21,7 @@ it works on every store.
 | The results page | `/?s=<words>`, WordPress's own address, so a migrated theme's form (`<form action="/" method="get"><input name="s">`) and old search links keep working with no change. Page 2 on is `&paged=2`. It renders through the theme's optional `search.html`, with the shared chrome and a `search` context; a theme without one gets core's small page, as a theme without `404.html` does. A plain GET form, so it works without JavaScript. |
 | Caching | Not pre-rendered or put in the page cache: queries are unbounded, so caching them would let anyone fill the cache. Each response is rendered on request and sent `Cache-Control: no-store` with `noindex`, so no proxy holds a list that a later unpublish should have changed. |
 | Bounds on the public endpoint | The query is cut to 200 characters and 8 words; a prefix expands to at most 64 index words, the first 64 in sort order (so with more than 64 words beginning `run`, an entry holding only a later one, say `running`, is not found by `run`; the exact word always counts); at most 100 results are ranked and kept (10 pages of 10); a later `paged` shows the last page's address as not found. Ranking reads only memory, never the store. At most 4 searches are ranked at once in one server; a search that can't start within 2 seconds is answered 503 with `Retry-After`. Per-client rate limits are left to the proxy, as for every other public page. |
-| Unpublished content | The index holds only published entries; an entry that leaves `published` leaves the index on its own change. A result is shown from what the index holds (title, address, summary, date), so a search never reads an unpublished object. |
+| Unpublished content | The index holds only published entries; an entry that leaves `published` leaves the index on its own change. A result is shown from what the index holds (title, address, summary, date), and the relations read from the store are the listed (published) entries' own, so a search never shows an unpublished object. |
 | The search island and `/api/search` | Kept. `/api/search` answers semantic results where the store offers them (a remote `rhypedb-server`), and keyword results otherwise, saying which in a `mode` field. So the island works on every store too. |
 | `features.search` | Always true now: every store has search. The new `features.semantic_search` says whether the island's answers are semantic. A theme that mounted `#fp-search` under `{% if features.search %}` keeps working and now shows it on every store. |
 | The Search widget | A plain GET form to `/?s=` (WordPress's search widget is one), rendered on every store. |
@@ -85,7 +85,12 @@ A result's excerpt is cut to the theme's `[listing] excerpt_chars`, as a listing
 Its byline, terms and featured image are links, which no change snapshot carries, so the page
 reads them for the results it lists only: one batched read per relation and kind (a post's
 author, terms and featured image, a page's author and featured image) and one for the media,
-at most six reads a page however many results it lists, the batching a listing page uses. Names
+at most six store calls a page however many results it lists, the batching a listing page uses.
+The embedded store answers each call in one read. The remote store has no query that keeps link
+targets grouped by source, so there a link call is one round trip per listed entry (up to 150 for
+a page of 50 posts, 30 for a page of 10), one after another. A listing page pays the same, but is
+cached; a results page is not, so at most 4 pages read the store at once in one server, apart
+from the 4 rankings, and one that can't start within 2 seconds is answered 503. Names
 and chips are resolved live from those ids, as on a listing. A store fault shows the results
 without them rather than failing the page. A result carries no rendered body: rendering one per
 result on a page that is never cached would cost a full render each.
