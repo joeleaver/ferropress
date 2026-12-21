@@ -184,6 +184,8 @@ pub(crate) async fn render_sample(
     // page answers, and the theme has nothing to render.
     let sample_result = form_result_sample();
     let (search_query, search_ranked) = search_sample();
+    // The sample's entries are made up, so no store holds their relations.
+    let search_links = content::ResultLinks::none();
     let optional = [
         (
             NOT_FOUND_TEMPLATE,
@@ -227,6 +229,7 @@ pub(crate) async fn render_sample(
                         query: &search_query,
                         ranked: &search_ranked,
                         page: 1,
+                        links: &search_links,
                     };
                     content::render_theme_search(engine, &chrome, page).await
                 }
@@ -276,8 +279,10 @@ fn search_sample() -> (Query, Ranked) {
         shown: EntryShown {
             title: title.to_owned(),
             path: path.to_owned(),
-            summary: summary.to_owned(),
+            own_excerpt: summary.to_owned(),
+            summary_head: String::new(),
             published_at,
+            comments_open: true,
         },
     };
     let ranked = Ranked {

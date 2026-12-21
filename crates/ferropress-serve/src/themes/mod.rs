@@ -67,9 +67,9 @@ use self::load::load_theme;
 #[cfg(test)]
 pub(crate) use self::samples::sample_context;
 pub(crate) use self::samples::{
-    FORM_RESULT_SAMPLE_FORM, FORM_RESULT_SAMPLE_MESSAGE, SEARCH_SAMPLE_QUERY,
-    SEARCH_SAMPLE_RESULTS, form_result_sample_context, not_found_sample_context,
-    search_sample_context,
+    FORM_RESULT_SAMPLE_FORM, FORM_RESULT_SAMPLE_MESSAGE, SEARCH_SAMPLE_AUTHOR, SEARCH_SAMPLE_QUERY,
+    SEARCH_SAMPLE_RESULTS, SEARCH_SAMPLE_TERMS, form_result_sample_context,
+    not_found_sample_context, search_sample_context,
 };
 
 /// Load and validate the theme in `folder` exactly as [`ThemeRegistry::load_dir`] does, for the

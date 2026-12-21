@@ -104,7 +104,8 @@ A listing row's `post.excerpt` is the excerpt the author wrote, shown whole. Whe
 wrote none, it is derived from the post's body: its plain text, cut at a word boundary to at
 most `excerpt_chars` characters, with `…` when anything was cut. `excerpt_chars` defaults to
 155 and may be any whole number from 20 to 1000 (WordPress sites commonly showed about 270).
-It applies to every listing: the home page, the posts page, term archives, date archives and author archives. It does not
+It applies to every listing: the home page, the posts page, term archives, date archives and
+author archives, and to [search results](#search). It does not
 change an excerpt the author wrote, nor the page's meta description (the author's excerpt, or
 else one derived from the body at 155 characters).
 
@@ -654,9 +655,22 @@ custom menu link (`nav.<location>[].href`) is sent as the author wrote it.
 | `search.results` | list | search | This page's results, best first. Empty when nothing matches (or there are no words). |
 | `search.results[].title` | string | search | The entry's title. Can be empty. |
 | `search.results[].url` | string | search | Its URL. |
-| `search.results[].excerpt` | string | search | Its author's excerpt, else the start of its text; can be empty. Plain text. |
+| `search.results[].excerpt` | string | search | Its author's excerpt, else the start of its text cut to the theme's `[listing] excerpt_chars`, as `posts[].excerpt`; can be empty. Plain text. |
 | `search.results[].dateline` | string or null | search | Its formatted publish date; null when it has none. |
 | `search.results[].kind` | string | search | `post` or `page`. |
+| `search.results[].author` | string or null | search | As `posts[].author`, for a post or a page. |
+| `search.results[].author_url` | string or null | search | As `posts[].author_url`, for a post or a page (a page's own view carries no byline; its result does). |
+| `search.results[].terms` | list | search | As `posts[].terms`; always empty for a page. |
+| `search.results[].terms[].name` | string | search | As `terms[].name`. |
+| `search.results[].terms[].href` | string | search | As `terms[].href`. |
+| `search.results[].terms[].taxonomy` | string | search | As `terms[].taxonomy`. |
+| `search.results[].terms[].hierarchical` | bool | search | As `terms[].hierarchical`. |
+| `search.results[].featured_image` | string or null | search | As `posts[].featured_image`, for a post or a page. |
+| `search.results[].featured_image_srcset` | string or null | search | As `featured_image_srcset`. |
+| `search.results[].featured_image_width` | number or null | search | As `featured_image_width`. |
+| `search.results[].featured_image_height` | number or null | search | As `featured_image_height`. |
+| `search.results[].comments_open` | bool | search | As `posts[].comments_open`, for a post or a page. |
+| `search.results[].comment_count` | number | search | As `comment_count`, for that entry. |
 | `search.pager` | object or null | search | Set when the results span more than one page; the same fields as `pager`. |
 | `search.pager.older` | string or null | search | URL of the next page of results. |
 | `search.pager.newer` | string or null | search | URL of the previous page of results. |
@@ -1415,6 +1429,20 @@ title and link, and something for no results (`search.total == 0`) and for no wo
 (`search.query == ""`). Pages hold the site's **Posts per page** results (at most 50), and only
 the best 100 are listed. A theme without `search.html` gets core's plain page.
 
+Since the release after 0.15.0, a result carries what a listing row (`posts[]`) carries where it
+applies to its kind, so a theme can reuse its row markup: the byline (`author`, `author_url`),
+a post's `terms` (a page has none), the featured image, `comments_open` and `comment_count`.
+Its derived excerpt is cut to the theme's [`[listing] excerpt_chars`](#listing-excerpts), as a
+row's is; there is no separate setting for search. A result does not carry a row's `body`,
+`lead`, `has_more` or `more_text`: a results page shows excerpts, as WordPress's search
+templates do, and rendering every result's full body on a page that is never cached would cost
+a full render per result.
+
+The contract check holds a results page to these fields only when it reads them: one that shows
+a result's `author` must show the name as given (change its case in CSS, not with a filter), one that reads `author_url` must link the name there,
+and one that reads `terms` must link at least one chip's name to its `href`. A `search.html`
+written for 0.15.0, which reads none of them, passes as before.
+
 `/api/search` (the `#fp-search` island's source) answers on every store too: by meaning where
 the store can (`features.semantic_search`), by keyword otherwise.
 
@@ -1710,7 +1738,8 @@ stylesheets use their hooks, that every declared [block style](#block-styles) an
 [font size](#font-sizes) and [text colour](#text-colours) has a rule, and, when the theme ships `form.html`, that it shows every
 [form](#forms) result's message and, on an invalid one, the form unescaped (`form-result`),
 and that every search box sends `s` to `/` by GET and a shipped `search.html` shows the words
-searched for and each result's title and link (`search`; see [Search](#search)).
+searched for and each result's title and link, and the byline and terms when it reads them
+(`search`; see [Search](#search)).
 It asserts nothing about your copy, class names or styling.
 
 The values it injects have the same shape as the real context, so a theme may branch or
