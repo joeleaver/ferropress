@@ -87,6 +87,11 @@ pub(super) struct SingleCtx<'a> {
     /// The post listed before this one (published later); `None` on a page, and on the
     /// newest post.
     pub(super) newer: Option<NeighbourCtx>,
+    /// The site's newest published posts, shaped like a listing's `posts`, when the template
+    /// rendering this page opts in (`recent_posts = n` in its `[page_templates]` entry);
+    /// absent from every other template's context, which pays nothing for it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) recent_posts: Option<Vec<PostSummary>>,
 }
 
 /// A neighbouring post a single post's page links to (`older` / `newer`).

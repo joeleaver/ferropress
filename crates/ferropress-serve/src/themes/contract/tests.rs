@@ -246,9 +246,9 @@ fn a_search_mount_without_a_backend_fails() {
         r#"<div id='fp-search'></div>"#,
     );
     let findings = failing(&theme, Check::SearchOmittedWithoutBackend);
-    // base.html frames every page shape: single, page-wide, front page, archive, the 404 and
-    // the form result page.
-    assert_eq!(findings.len(), 6, "{findings:?}");
+    // base.html frames every page shape: single, page-wide, the showcase page template, front
+    // page, archive, the 404 and the form result page.
+    assert_eq!(findings.len(), 7, "{findings:?}");
 }
 
 #[test]
@@ -293,6 +293,7 @@ fn bare_theme_declaring(page_wide: &str, declared: &[(&str, &str)]) -> ThemeUnde
             .iter()
             .map(|(name, _)| ((*name).to_owned(), (*name).to_owned()))
             .collect(),
+        recent_posts: Vec::new(),
         block_styles: Vec::new(),
         font_sizes: Vec::new(),
         colors: Vec::new(),

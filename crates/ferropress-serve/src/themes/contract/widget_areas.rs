@@ -231,7 +231,7 @@ mod tests {
         assert!(
             findings[0].message.ends_with(
                 "tried single.html, home.html, home.html (archive), page-wide.html, \
-                 page-landing.html, 404.html, form.html"
+                 page-landing.html, page-showcase.html, 404.html, form.html"
             ),
             "{}",
             findings[0].message
