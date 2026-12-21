@@ -372,10 +372,11 @@ textarea.fp-field__input { display: block; width: 100%; padding: .55rem .65rem;
 .search-results__title:hover { color: var(--minium-deep); }
 .search-results__date a { color: inherit; text-decoration: none; }
 .search-results__date a:hover { color: var(--minium-deep); }
-.search-results .filed { margin: .35rem 0 0; }
+/* The results sit in .proof-body: two classes outrank its `.proof-body p`. */
+.search-results .filed { margin: .35rem 0 0; font-size: .7rem; line-height: 1.5; color: var(--steel-2); }
 .search-results__date { display: block; font-family: var(--ff-mono); font-size: .68rem;
   letter-spacing: .08em; text-transform: uppercase; color: var(--steel-2); margin-top: .2rem; }
-.search-results p { margin: .4rem 0 0; font-size: .95rem; color: var(--ink-2); }
+.search-results .search-results__excerpt { margin: .4rem 0 0; font-size: .95rem; color: var(--ink-2); }
 .colophon-widgets { display: grid; grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr));
   gap: 2rem; padding: 1.8rem 0 .6rem; }
 /* Colophon */

@@ -451,7 +451,7 @@ pub const SEARCH_SRC: &str = r##"{% extends "base.html" %}
             <a class="search-results__title" href="{{ result.url }}">{{ result.title | trim or "(no title)" }}</a>
             {% if result.dateline or result.author %}<span class="search-results__date">{% if result.dateline %}{{ result.dateline }}{% endif %}{% if result.dateline and result.author %} &middot; {% endif %}{% if result.author %}{% if result.author_url %}<a href="{{ result.author_url }}" rel="author">{{ result.author }}</a>{% else %}{{ result.author }}{% endif %}{% endif %}</span>{% endif %}
             {% if cats %}<p class="filed">Filed under {% for term in cats %}<a href="{{ term.href }}" rel="category">{{ term.name }}</a>{% if not loop.last %}, {% endif %}{% endfor %}</p>{% endif %}
-            {% if result.excerpt %}<p>{{ result.excerpt }}</p>{% endif %}
+            {% if result.excerpt %}<p class="search-results__excerpt">{{ result.excerpt }}</p>{% endif %}
           </li>
           {% endfor %}
         </ol>
