@@ -74,10 +74,12 @@ fn damaged(why: impl std::fmt::Display) -> String {
     format!("the zip archive is damaged or incomplete: {why}")
 }
 
-/// Where the central directory is, and how many entries it is said to list (at least).
+/// Where the central directory is, and how many entries it is said to list.
 struct Directory {
     offset: u64,
     entries: u64,
+    /// Whether the count is a ZIP64 one, which holds any number.
+    wide: bool,
 }
 
 /// Read the central directory of `file` into `entries`.
@@ -112,7 +114,14 @@ pub(super) fn index(file: &mut File, entries: &mut Entries) -> Result<(), String
         let member = member(&header, extra, &name)?;
         entries.add(&name, member)?;
     }
-    if listed < directory.entries {
+    // All of the count, or what 16 bits held of it: a list that is broken off by a
+    // damaged entry must not pass for a short one.
+    let agrees = if directory.wide {
+        listed == directory.entries
+    } else {
+        listed >= directory.entries && (listed - directory.entries).is_multiple_of(1 << 16)
+    };
+    if !agrees {
         return Err(damaged("its list of files ends early"));
     }
     Ok(())
@@ -226,6 +235,7 @@ fn find_directory(file: &mut File) -> Result<Directory, String> {
     let directory = Directory {
         entries: u64::from(u16_at(record, 10)),
         offset: u64::from(u32_at(record, 16)),
+        wide: false,
     };
     let wide = u16_at(record, 10) == u16::MAX
         || u32_at(record, 12) == IN_EXTRA
@@ -262,6 +272,7 @@ fn find_zip64_directory(file: &mut File, end: u64) -> Result<Option<Directory>, 
     Ok(Some(Directory {
         entries: u64_at(&record, 32),
         offset: u64_at(&record, 48),
+        wide: true,
     }))
 }
 

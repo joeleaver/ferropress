@@ -246,6 +246,10 @@ impl ImportJobs {
             true => Some(self.reading.lock().await),
             false => None,
         };
+        if whole {
+            // Replaced or removed while another was read: nobody waits for this one.
+            self.lock().archive_of(owner, id)?;
+        }
         let dir = Arc::clone(&self.spool_dir);
         let written = tokio::task::spawn_blocking(move || {
             // Where the part goes is said each time: one that failed partway is written
@@ -280,7 +284,7 @@ impl ImportJobs {
                 if let Some((archive, disk)) = archive {
                     if others + disk > MAX_HELD_ARCHIVE_BYTES {
                         return Err(held.refuse(format!(
-                            "unpacked, the archive takes {} GiB, more than there is room for beside the other uploads archives waiting on this site; try again within the hour, or send a zip, which is not unpacked",
+                            "unpacked, the archive takes {} GiB, more than there is room for beside the other uploads archives waiting on this site; send it again later, or as a zip, which is not unpacked",
                             disk.div_ceil(1 << 30)
                         )));
                     }
@@ -449,6 +453,41 @@ mod tests {
         assert!(begin(2, 5).await.is_ok(), "replaces their own");
         assert!(begin(3, 1).await.is_ok());
         assert_eq!(jobs.archives_held(), 3);
+    }
+
+    /// A disk with no room to unpack on keeps what was sent: the last part again, and it
+    /// is tried again.
+    #[tokio::test]
+    async fn an_archive_the_disk_cannot_unpack_is_kept_for_another_try() {
+        let dir = tempfile::tempdir().unwrap();
+        let spool = dir.path().join("spool");
+        let jobs = ImportJobs::default().with_spool_dir(spool.clone());
+        let mut tar = tar::Builder::new(Vec::new());
+        let mut header = tar::Header::new_gnu();
+        header.set_size(3);
+        header.set_mode(0o644);
+        tar.append_data(&mut header, "2024/a.jpg", &b"abc"[..])
+            .unwrap();
+        let mut gz = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
+        gz.write_all(&tar.into_inner().unwrap()).unwrap();
+        let gz = Bytes::from(gz.finish().unwrap());
+        let who = importer(1);
+        let up = jobs
+            .begin_archive(&who, "u.tgz", gz.len() as u64)
+            .await
+            .unwrap();
+        jobs.add_to_archive(&who, &up.id, 0, gz.slice(..20))
+            .await
+            .unwrap();
+        // No file can be made in the folder: a file stands where it was.
+        std::fs::remove_dir(&spool).unwrap();
+        std::fs::write(&spool, b"").unwrap();
+        let last = || jobs.add_to_archive(&who, &up.id, 20, gz.slice(20..));
+        let e = last().await.unwrap_err();
+        assert!(matches!(e, AdminError::Conflict(_)), "{}", describe(&e));
+        assert_eq!(jobs.archives_held(), 1);
+        std::fs::remove_file(&spool).unwrap();
+        assert!(last().await.unwrap().ready);
     }
 
     /// A small tar.gz can take gigabytes once read: that is what counts from then on.

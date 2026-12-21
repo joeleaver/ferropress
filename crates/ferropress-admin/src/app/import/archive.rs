@@ -122,6 +122,9 @@ impl ArchiveSlot {
                         archive = next;
                         tries = RETRY_MS.iter();
                     }
+                    Err(PartError::Refused(SaveError::Rejected(r))) => {
+                        return self.gave_up(generation, &archive.id, r.message);
+                    }
                     Err(PartError::Refused(e)) => return self.failed(generation, e),
                     Err(PartError::Lost(why)) => match tries.next() {
                         Some(wait) => TimeoutFuture::new(*wait).await,

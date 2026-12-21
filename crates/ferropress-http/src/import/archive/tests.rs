@@ -281,21 +281,34 @@ fn a_zip_that_claims_entries_it_does_not_have_is_refused() {
 /// macOS writes no ZIP64 record: past 65,535 files its count starts again at 0.
 #[test]
 fn a_zip_with_more_files_than_its_count_can_say_is_read_whole() {
-    let mut zip = zip_of(&[("2024/a.jpg", b"a"), ("2024/b.jpg", b"b")]);
+    let names: Vec<String> = (0..65_538).map(|i| format!("2024/{i}.jpg")).collect();
+    let files: Vec<(&str, &[u8])> = names.iter().map(|n| (n.as_str(), &b"x"[..])).collect();
+    let stored = SimpleFileOptions::default().compression_method(CompressionMethod::Stored);
+    let mut zip = zip_as(&files, stored);
+    // The writer's ZIP64 record goes: its size and offset are what the plain one says.
     let end = zip.len() - 22;
-    for count in [0u16, 1] {
+    let wide = end - 20 - 56;
+    let (size, offset) = (wide + 40, wide + 48);
+    zip.copy_within(size..size + 4, end + 12);
+    zip.copy_within(offset..offset + 4, end + 16);
+    zip.drain(wide..end);
+    let end = wide;
+    let say = |zip: &mut Vec<u8>, count: u16| {
         zip[end + 8..end + 10].copy_from_slice(&count.to_le_bytes());
         zip[end + 10..end + 12].copy_from_slice(&count.to_le_bytes());
-        let archive = open(&zip).unwrap();
-        assert_eq!(archive.files(), 2, "said to hold {count}");
-        assert_eq!(read(&archive, "2024/b.jpg"), Some(Ok(b"b".to_vec())));
-    }
-    // The limit holds whatever the count says.
-    let one = Limits {
-        entries: 1,
-        ..LIMITS
     };
-    assert!(open_with(&zip, one).unwrap_err().contains("more than 1 "));
+    say(&mut zip, 2);
+    let archive = open(&zip).unwrap();
+    assert_eq!(archive.files(), 65_538);
+    assert_eq!(
+        read(&archive, "2024/65537.jpg"),
+        Some(Ok(b"x".to_vec())),
+        "its last file"
+    );
+    // Any other count is a list broken off partway.
+    say(&mut zip, 3);
+    let broken = open(&zip).map(|a| a.files());
+    assert!(broken.unwrap_err().contains("damaged"));
 }
 
 #[test]
