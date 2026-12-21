@@ -289,6 +289,7 @@ mod live_terms;
 mod media_alias_feed;
 mod pages;
 mod pagination;
+mod pagination_evictions;
 mod permalink_cache;
 mod posts_page;
 mod prev_next;

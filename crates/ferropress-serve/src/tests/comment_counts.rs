@@ -174,7 +174,8 @@ async fn moderation_changes_the_count_on_cached_pages_without_rebuilding_them() 
     assert!(shows(&site.html(&path).await, 0, true));
 }
 
-/// A page has its own count, apart from a post's, and a new
+/// A page has its own count, apart from a post's (a post and a page sharing an id are
+/// counted apart in `comment_counts::tests`), and a new
 /// comment approved on arrival (as an admin reply or an import writes it) counts at once.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_page_counts_its_own_comments() {

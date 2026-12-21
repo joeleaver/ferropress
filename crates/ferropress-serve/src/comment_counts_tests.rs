@@ -220,6 +220,23 @@ async fn feed_changes_move_the_count_of_the_comments_entry() {
 }
 
 #[tokio::test]
+async fn an_update_to_a_comment_never_seen_reads_its_entry() {
+    let store = store();
+    let post = seed_entry(&store, POST_TYPE, "p").await;
+    let id = seed_comment(&store, "post", post, CommentStatus::Pending, None).await;
+    // The handle never saw the create (seeded before it, say): the approval finds its entry.
+    let handle = CommentCountsHandle::default();
+    handle
+        .apply_comment_change(
+            &store,
+            &comment_change(ChangeKind::Update, id, Some(CommentStatus::Approved)),
+        )
+        .await
+        .unwrap();
+    assert_eq!(handle.current().post(post.0), 1);
+}
+
+#[tokio::test]
 async fn a_comment_deleted_before_its_create_is_applied_counts_nothing() {
     let store = store();
     let post = seed_entry(&store, POST_TYPE, "p").await;

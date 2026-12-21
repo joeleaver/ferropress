@@ -41,7 +41,8 @@ use parking_lot::{Mutex, RwLock};
 /// How many comments to resolve per batched link read while seeding.
 const SEED_BATCH: usize = 500;
 
-/// The entry a comment is on: a `Post` or a `Page` (ids of the two never collide here).
+/// The entry a comment is on: a `Post` or a `Page`, kept apart so a post and a page with the
+/// same id never share a count.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 enum Entry {
     Post(u64),

@@ -1084,7 +1084,8 @@ neighbours' links at once, with no page rebuilt.
 rows say how many approved comments the entry has, replies included, as WordPress's
 comment count does. Pending, spam and trashed comments never count. An imported site's
 counts are right from the start: the import brings each comment in with its WordPress
-status.
+status, and a running server counts each one as it arrives, while a server started after a
+command-line import counts them all as it starts.
 
 ```jinja
 {% if comment_count %}
