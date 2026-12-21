@@ -33,6 +33,8 @@ async fn an_administrator_creates_promotes_and_deletes_a_user_with_reassignment(
     let ed = created["user"]["id"].as_u64().unwrap();
     assert_eq!(created["user"]["role"], "editor");
     assert_eq!(created["user"]["password_set"], false);
+    // The author address comes from the display name, never the username.
+    assert_eq!(created["user"]["author_slug"], "ed-itor");
     assert!(created["user"].get("password_hash").is_none());
     // No password: the account can't sign in, whatever is tried.
     for guess in ["", "hunter2hunter2"] {
@@ -79,6 +81,10 @@ async fn an_administrator_creates_promotes_and_deletes_a_user_with_reassignment(
     .await;
     assert_eq!(changed["user"]["role"], "author");
     assert_eq!(changed["user"]["display_name"], "Ed");
+    assert_eq!(
+        changed["user"]["author_slug"], "ed-itor",
+        "a rename keeps the author address"
+    );
 
     // Ed authors a post; deleting Ed needs an heir, then the post is Jane's.
     let ed_token = {
@@ -294,6 +300,72 @@ async fn anyone_changes_their_own_display_name() {
     .await;
     assert!(is_error);
     assert_eq!(answer["field"], "display_name");
+}
+
+/// An account made without a display name bylines as its username, so its first author
+/// address is the login's slug form; the first rename, by an Administrator or by the
+/// account itself, re-makes it from the new name, so the login never outlives the byline
+/// that showed it. A later rename keeps the address.
+#[tokio::test]
+async fn a_rename_takes_the_login_out_of_the_author_address() {
+    let dir = tempfile::tempdir().unwrap();
+    let (store, state) = boot(dir.path());
+    let admin = token_for(&store, "jane", "administrator").await;
+
+    let kit = ok(
+        &state,
+        &admin,
+        "create_user",
+        json!({ "username": "kit", "email": "kit@example.test", "role": "author" }),
+    )
+    .await;
+    assert_eq!(kit["user"]["display_name"], "kit");
+    assert_eq!(kit["user"]["author_slug"], "kit");
+    let kit = kit["user"]["id"].as_u64().unwrap();
+    let renamed = ok(
+        &state,
+        &admin,
+        "update_user",
+        json!({ "id": kit, "display_name": "Kit Marlowe" }),
+    )
+    .await;
+    assert_eq!(renamed["user"]["author_slug"], "kit-marlowe");
+    let again = ok(
+        &state,
+        &admin,
+        "update_user",
+        json!({ "id": kit, "display_name": "Kit M." }),
+    )
+    .await;
+    assert_eq!(
+        again["user"]["author_slug"], "kit-marlowe",
+        "an address made from a chosen name is kept"
+    );
+
+    let sam = ok(
+        &state,
+        &admin,
+        "create_user",
+        json!({ "username": "sam.spade", "email": "sam@example.test", "role": "author" }),
+    )
+    .await;
+    assert_eq!(sam["user"]["author_slug"], "sam-spade");
+    let sam_token = token_of(
+        &store,
+        ferropress_core::value::ObjectId(sam["user"]["id"].as_u64().unwrap()),
+    )
+    .await;
+    ok(
+        &state,
+        &sam_token,
+        "update_profile",
+        json!({ "display_name": "Samuel" }),
+    )
+    .await;
+    assert_eq!(
+        listed(&state, &admin, "sam.spade").await["author_slug"],
+        "samuel"
+    );
 }
 
 /// Whether calling `tool` with `args` was refused, as a protocol error (bad

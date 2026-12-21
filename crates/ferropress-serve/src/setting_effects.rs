@@ -70,6 +70,26 @@ pub(crate) fn setting_reshapes_date_archives(change: &Change) -> bool {
     }
 }
 
+/// Whether a `Setting` change altered a key that reshapes every cached AUTHOR archive and its
+/// feed: the page size (`reading.posts_per_page`), the feed's length (`reading.feed_items`),
+/// or the toggle itself (`reading.author_archives` — turned back on, it must not serve pages
+/// cached before it was turned off). The heading and the bylines compose live. Fails OPEN on
+/// an absent key, like [`setting_reshapes_pagination`].
+pub(crate) fn setting_reshapes_author_archives(change: &Change) -> bool {
+    match change
+        .fields
+        .as_ref()
+        .and_then(|f| f.get("key"))
+        .and_then(|v| v.as_str())
+    {
+        Some(key) => matches!(
+            key,
+            "reading.posts_per_page" | "reading.feed_items" | "reading.author_archives"
+        ),
+        None => true,
+    }
+}
+
 /// Whether a `Setting` change altered the one key that reshapes the cached FEED's content —
 /// `reading.feed_items` (how many entries the feed lists). The feed analogue of
 /// [`setting_reshapes_front`]'s `reading.posts_per_page`. Every other setting composes live in the

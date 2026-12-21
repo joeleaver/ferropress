@@ -6,14 +6,20 @@
 //! the object each WordPress item became, so a site imported before this existed needs
 //! nothing new. The one exception is a category: its record is keyed by its slug, so an
 //! import also records its ID apart ([`CATEGORY_ID_KIND`]), and a site imported before that
-//! has no category IDs until the import is run again.
+//! has no category IDs until the import is run again. An author is the same: its record is
+//! keyed by its login, so its ID is recorded apart ([`AUTHOR_ID_KIND`]) for `/?author=2`.
+//!
+//! An author's old address, `/author/<nicename>/`, is answered from its login record:
+//! WordPress makes a nicename from the login unless someone edits it, and an export does not
+//! carry it, so [`ImportedLinks::author_by_nicename`] knows the default form
+//! ([`ferropress_core::author_slug::wordpress_nicename`]) only.
 //!
 //! ## What is kept
 //!
 //! [`ImportedLinks`] maps an ID to what the records say it became. It holds only object ids,
 //! never a URL or whether the object is public: the reader resolves those live, so a slug
 //! change or an unpublish needs nothing here. WordPress numbers posts, pages and attachments
-//! from one sequence, so they share one map; categories have IDs of their own.
+//! from one sequence, so they share one map; categories and authors have IDs of their own.
 //!
 //! The regen loop keeps it current. A record's create or update is applied in place off the
 //! change's own fields, since an import writes a record per object and a reload per record
@@ -23,24 +29,28 @@
 //!
 //! ## Which source wins
 //!
-//! Two imports can hold the same ID. [`ImportedLinks::item`] and [`ImportedLinks::category`]
-//! list what each made of it, best first: the source whose address is this site's own
+//! Two imports can hold the same ID (or nicename). Every lookup lists what each made of it,
+//! best first: the source whose address is this site's own
 //! (`site.url`), since links to this host with that ID were that site's, then the source
 //! imported first. The reader takes the first that is public.
 
 use std::collections::HashMap;
 use std::sync::Arc;
 
+use ferropress_core::author_slug::wordpress_nicename;
 use ferropress_core::error::Result;
-use ferropress_core::import_records::CATEGORY_ID_KIND;
+use ferropress_core::import_records::{AUTHOR_ID_KIND, CATEGORY_ID_KIND};
 use ferropress_core::query::{Change, ChangeKind};
 use ferropress_core::store::RhypeStore;
 use ferropress_core::value::{TypeName, Value};
-use ferropress_core::{IMPORT_RECORD_TYPE, MEDIA_TYPE, PAGE_TYPE, POST_TYPE, TERM_TYPE};
+use ferropress_core::{IMPORT_RECORD_TYPE, MEDIA_TYPE, PAGE_TYPE, POST_TYPE, TERM_TYPE, USER_TYPE};
 use parking_lot::RwLock;
 
 /// What every WordPress import's source starts with (`wp:example.com`).
 const WORDPRESS: &str = "wp:";
+
+/// The kind of an author's own record, keyed by its login (`ferropress_http::import`).
+const AUTHOR_KIND: &str = "author";
 
 /// The Ferropress object an import made from a WordPress item.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -49,6 +59,7 @@ pub enum ImportedTarget {
     Page(u64),
     Media(u64),
     Term(u64),
+    User(u64),
 }
 
 impl ImportedTarget {
@@ -58,6 +69,7 @@ impl ImportedTarget {
             PAGE_TYPE => Some(Self::Page(id)),
             MEDIA_TYPE => Some(Self::Media(id)),
             TERM_TYPE => Some(Self::Term(id)),
+            USER_TYPE => Some(Self::User(id)),
             _ => None,
         }
     }
@@ -99,6 +111,9 @@ pub struct ImportedLinks {
     /// Posts, pages and attachments.
     items: HashMap<u64, Vec<Entry>>,
     categories: HashMap<u64, Vec<Entry>>,
+    authors: HashMap<u64, Vec<Entry>>,
+    /// An author's default WordPress nicename, made from its login.
+    nicenames: HashMap<String, Vec<Entry>>,
 }
 
 impl ImportedLinks {
@@ -116,6 +131,16 @@ impl ImportedLinks {
     /// What the category `id` became, best first.
     pub fn category(&self, id: u64, site_url: &str) -> Vec<ImportedTarget> {
         self.ranked(self.categories.get(&id), site_url)
+    }
+
+    /// What the author `id` became, best first.
+    pub fn author(&self, id: u64, site_url: &str) -> Vec<ImportedTarget> {
+        self.ranked(self.authors.get(&id), site_url)
+    }
+
+    /// What the author whose default nicename is `nicename` became, best first.
+    pub fn author_by_nicename(&self, nicename: &str, site_url: &str) -> Vec<ImportedTarget> {
+        self.ranked(self.nicenames.get(nicename), site_url)
     }
 
     fn ranked(&self, entries: Option<&Vec<Entry>>, site_url: &str) -> Vec<ImportedTarget> {
@@ -151,31 +176,46 @@ impl ImportedLinks {
                 self.sources.len() - 1
             }
         };
-        let map = match row.kind {
-            "post" | "page" | "media" => &mut self.items,
-            CATEGORY_ID_KIND => &mut self.categories,
-            _ => return,
-        };
         // `<source>:<kind>:<id>`. An image from another site is keyed by its URL instead.
-        let id = row
+        let Some(id) = row
             .key
             .strip_prefix(row.source)
             .and_then(|rest| rest.strip_prefix(':'))
             .and_then(|rest| rest.strip_prefix(row.kind))
             .and_then(|rest| rest.strip_prefix(':'))
-            .and_then(|id| id.parse().ok());
-        let (Some(id), Some(target)) = (id, ImportedTarget::new(row.target_type, row.target_id))
         else {
             return;
         };
-        let entries = map.entry(id).or_default();
-        entries.retain(|e| e.row != row.id);
-        entries.push(Entry {
+        let Some(target) = ImportedTarget::new(row.target_type, row.target_id) else {
+            return;
+        };
+        let entry = Entry {
             row: row.id,
             source,
             target,
-        });
+        };
+        match row.kind {
+            "post" | "page" | "media" => put_entry(&mut self.items, id.parse().ok(), entry),
+            CATEGORY_ID_KIND => put_entry(&mut self.categories, id.parse().ok(), entry),
+            AUTHOR_ID_KIND => put_entry(&mut self.authors, id.parse().ok(), entry),
+            AUTHOR_KIND => put_entry(&mut self.nicenames, wordpress_nicename(id), entry),
+            _ => {}
+        }
     }
+}
+
+/// File `entry` under `key` (when the record's key gave one), replacing what its row said.
+fn put_entry<K: std::hash::Hash + Eq>(
+    map: &mut HashMap<K, Vec<Entry>>,
+    key: Option<K>,
+    entry: Entry,
+) {
+    let Some(key) = key else {
+        return;
+    };
+    let entries = map.entry(key).or_default();
+    entries.retain(|e| e.row != entry.row);
+    entries.push(entry);
 }
 
 /// The source key an import of this very site has: `site_url`'s host and path, as
@@ -237,6 +277,16 @@ impl ImportedLinksHandle {
     /// [`ImportedLinks::category`] on the current table.
     pub fn category(&self, id: u64, site_url: &str) -> Vec<ImportedTarget> {
         self.0.read().category(id, site_url)
+    }
+
+    /// [`ImportedLinks::author`] on the current table.
+    pub fn author(&self, id: u64, site_url: &str) -> Vec<ImportedTarget> {
+        self.0.read().author(id, site_url)
+    }
+
+    /// [`ImportedLinks::author_by_nicename`] on the current table.
+    pub fn author_by_nicename(&self, nicename: &str, site_url: &str) -> Vec<ImportedTarget> {
+        self.0.read().author_by_nicename(nicename, site_url)
     }
 
     /// Apply one `ImportRecord` change from the feed (module docs).
@@ -305,6 +355,25 @@ mod tests {
             assert!(links.item(id, "").is_empty(), "{id}");
         }
         assert!(links.category(6, "").is_empty());
+    }
+
+    #[test]
+    fn authors_are_found_by_id_and_by_their_logins_default_nicename() {
+        let links = links(&[
+            (1, "wp:a.test", "author", "Jane.Doe", USER_TYPE, 7),
+            (2, "wp:a.test", AUTHOR_ID_KIND, "3", USER_TYPE, 7),
+            (3, "wp:a.test", "author", "@@@", USER_TYPE, 8),
+        ]);
+        assert_eq!(links.author(3, ""), [ImportedTarget::User(7)]);
+        assert_eq!(
+            links.author_by_nicename("jane-doe", ""),
+            [ImportedTarget::User(7)]
+        );
+        // A login with no nicename form, and an ID nothing recorded, find nothing.
+        assert!(links.author(4, "").is_empty());
+        assert!(links.author_by_nicename("Jane.Doe", "").is_empty());
+        assert!(links.item(3, "").is_empty());
+        assert!(links.category(3, "").is_empty());
     }
 
     #[test]

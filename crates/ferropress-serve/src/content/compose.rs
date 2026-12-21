@@ -127,6 +127,12 @@ pub(super) async fn compose_single(
     } else {
         None
     };
+    // The byline's link, live too: the author's archive, when it has one to show.
+    let author_url = if page.is_post {
+        page.author_id.and_then(|id| chrome.author_url(id))
+    } else {
+        None
+    };
 
     let mut site = SiteCtx::from(chrome.settings);
     if preview_status.is_some() {
@@ -200,6 +206,7 @@ pub(super) async fn compose_single(
         dateline,
         kicker: None,
         author,
+        author_url,
         author_initials: author.map(initials).unwrap_or_default(),
         featured_image: page.featured.as_ref().map(|f| f.url.as_str()),
         featured_image_srcset: page.featured.as_ref().and_then(|f| f.srcset.as_deref()),
@@ -281,6 +288,7 @@ pub(super) fn post_summaries(
                 .author_id
                 .and_then(|id| chrome.authors.name(id))
                 .map(str::to_owned),
+            author_url: p.author_id.and_then(|id| chrome.author_url(id)),
             terms: resolve_chips(chrome.taxonomies, &p.term_ids),
             featured_image: p.featured.as_ref().map(|f| f.url.clone()),
             featured_image_srcset: p.featured.as_ref().and_then(|f| f.srcset.clone()),

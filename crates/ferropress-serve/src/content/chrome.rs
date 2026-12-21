@@ -35,6 +35,12 @@ pub struct Chrome<'a> {
 }
 
 impl Chrome<'_> {
+    /// The address of the archive of the author `user`, to link a byline to
+    /// ([`super::author_archive_url`]).
+    pub(crate) fn author_url(&self, user: u64) -> Option<String> {
+        super::author_archive_url(self.settings, self.authors, self.index, user)
+    }
+
     /// The rendered widget areas for the theme's `widgets.<area>` loops.
     pub(super) fn widget_areas(&self) -> &BTreeMap<String, Vec<WidgetCtx>> {
         self.widgets.areas()

@@ -130,6 +130,11 @@ pub(crate) fn date_archive_heading(name: &str, total: usize) -> Value {
     crate::content::sample_date_archive(name, total, 2024, Some(3), None)
 }
 
+/// An author archive's heading in the real context's shape.
+pub(crate) fn author_archive_heading(name: &str, total: usize) -> Value {
+    crate::content::sample_author_archive(name, total, "/author/contract-probe")
+}
+
 /// The listing-body probe's text and its opening tag (see [`listing_with_probe_body`]).
 pub(crate) const BODY_PROBE_TEXT: &str = "Contract-Probe-Body-b9q4m1";
 pub(crate) const BODY_PROBE_TAG: &str = r#"<em class="contract-probe-b9q4m1">"#;

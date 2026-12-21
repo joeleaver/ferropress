@@ -241,6 +241,22 @@ pub fn schema_for_settings(themes: &[Choice]) -> FormSchema {
                         visible_when: None,
                     },
                     Field {
+                        key: "reading.author_archives".to_owned(),
+                        label: "Author archives".to_owned(),
+                        help: Some(
+                            "A list of each author's published posts at /author/their-name, \
+                             with its own feed; bylines link to it. The name in the address \
+                             comes from the author's display name, never their username. A \
+                             post or page at the same address takes precedence."
+                                .to_owned(),
+                        ),
+                        default: Value::Bool(true),
+                        widget: ControlKind::Toggle {
+                            text: Some("Serve an archive for each author".to_owned()),
+                        },
+                        visible_when: None,
+                    },
+                    Field {
                         key: "reading.search_engine_visible".to_owned(),
                         label: "Search engines".to_owned(),
                         help: Some(

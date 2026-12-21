@@ -297,7 +297,7 @@ pub const SINGLE_SRC: &str = r##"{% extends "base.html" %}
       <header class="article__head">
         {% if dateline or kicker %}<span class="slugline">{% if dateline %}<b>{{ dateline }}</b>{% endif %}{% if dateline and kicker %}<span class="dot"></span>{% endif %}{% if kicker %}{{ kicker }}{% endif %}</span>{% endif %}
         <h1 class="article__title">{{ title }}</h1>
-        {% if author %}<div class="byline"><span class="byline__avatar" aria-hidden="true">{{ author_initials }}</span> By {{ author }}</div>{% endif %}
+        {% if author %}<div class="byline"><span class="byline__avatar" aria-hidden="true">{{ author_initials }}</span> By {% if author_url %}<a href="{{ author_url }}" rel="author">{{ author }}</a>{% else %}{{ author }}{% endif %}</div>{% endif %}
         {% set cats = terms | selectattr("hierarchical") | list %}{% set tags = terms | rejectattr("hierarchical") | list %}
         {% if cats %}<p class="filed">Filed under {% for term in cats %}<a href="{{ term.href }}" rel="category">{{ term.name }}</a>{% if not loop.last %}, {% endif %}{% endfor %}</p>{% endif %}
         {% if tags %}<ul class="chips">{% for term in tags %}<li><a class="chip" href="{{ term.href }}" rel="tag">{{ term.name }}</a></li>{% endfor %}</ul>{% endif %}
@@ -319,7 +319,7 @@ pub const HOME_SRC: &str = r##"{% extends "base.html" %}
 {% block main %}
     {% if archive %}
     <header class="archive-head">
-      <p class="eyebrow">{% if archive.kind == "date" %}Set in type · {% endif %}{{ archive.total }} {% if archive.total == 1 %}Proof{% else %}Proofs{% endif %} on file</p>
+      <p class="eyebrow">{% if archive.kind == "date" %}Set in type · {% elif archive.kind == "author" %}Bylined · {% endif %}{{ archive.total }} {% if archive.total == 1 %}Proof{% else %}Proofs{% endif %} on file</p>
       <h1 class="archive-head__title">{{ archive.name }}</h1>
       {% if archive.description %}<p class="archive-head__desc">{{ archive.description }}</p>{% endif %}
     </header>
@@ -332,7 +332,7 @@ pub const HOME_SRC: &str = r##"{% extends "base.html" %}
       {% set cats = post.terms | selectattr("hierarchical") | list %}{% set tags = post.terms | rejectattr("hierarchical") | list %}
       <li class="proof{% if post.featured_image %} proof--figure{% endif %}">
         <div class="proof__text">
-        <span class="slugline">{% if post.dateline %}<b>{{ post.dateline }}</b>{% endif %}{% if post.dateline and post.author %}<span class="dot"></span>{% endif %}{% if post.author %}{{ post.author }}{% endif %}</span>
+        <span class="slugline">{% if post.dateline %}<b>{{ post.dateline }}</b>{% endif %}{% if post.dateline and post.author %}<span class="dot"></span>{% endif %}{% if post.author %}{% if post.author_url %}<a href="{{ post.author_url }}" rel="author">{{ post.author }}</a>{% else %}{{ post.author }}{% endif %}{% endif %}</span>
         {% if cats %}<p class="filed">Filed under {% for term in cats %}<a href="{{ term.href }}" rel="category">{{ term.name }}</a>{% if not loop.last %}, {% endif %}{% endfor %}</p>{% endif %}
         <h2 class="proof__title"><a href="{{ post.url }}">{{ post.title | trim or "(no title)" }}</a></h2>
         {% if post.excerpt %}<p class="proof__excerpt">{{ post.excerpt }}</p>{% endif %}
@@ -368,7 +368,7 @@ pub const PAGE_WIDE_SRC: &str = r##"{% extends "base.html" %}
       <header class="article__head">
         {% if dateline or kicker %}<span class="slugline">{% if dateline %}<b>{{ dateline }}</b>{% endif %}{% if dateline and kicker %}<span class="dot"></span>{% endif %}{% if kicker %}{{ kicker }}{% endif %}</span>{% endif %}
         <h1 class="article__title">{{ title }}</h1>
-        {% if author %}<div class="byline"><span class="byline__avatar" aria-hidden="true">{{ author_initials }}</span> By {{ author }}</div>{% endif %}
+        {% if author %}<div class="byline"><span class="byline__avatar" aria-hidden="true">{{ author_initials }}</span> By {% if author_url %}<a href="{{ author_url }}" rel="author">{{ author }}</a>{% else %}{{ author }}{% endif %}</div>{% endif %}
         {% set cats = terms | selectattr("hierarchical") | list %}{% set tags = terms | rejectattr("hierarchical") | list %}
         {% if cats %}<p class="filed">Filed under {% for term in cats %}<a href="{{ term.href }}" rel="category">{{ term.name }}</a>{% if not loop.last %}, {% endif %}{% endfor %}</p>{% endif %}
         {% if tags %}<ul class="chips">{% for term in tags %}<li><a class="chip" href="{{ term.href }}" rel="tag">{{ term.name }}</a></li>{% endfor %}</ul>{% endif %}

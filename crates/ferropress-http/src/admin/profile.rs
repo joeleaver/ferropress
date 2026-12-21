@@ -15,6 +15,7 @@ use serde::Deserialize;
 
 use ferropress_auth::{SessionClaims, hash_password, token, verify_password};
 use ferropress_core::USER_TYPE;
+use ferropress_core::author_slug::{AUTHOR_SLUG_FIELD, slug_after_rename};
 use ferropress_core::error::CoreError;
 use ferropress_core::session::set_password_hash;
 use ferropress_core::users;
@@ -61,7 +62,7 @@ pub async fn set_display_name(
     let user_type = TypeName::from(USER_TYPE);
     let row = state.store.get(&user_type, who.id).await?;
     let bio = str_field(&row, "bio").unwrap_or_default();
-    let patch = FieldMap::from([
+    let mut patch = FieldMap::from([
         (
             "plaintext".to_owned(),
             Value::String(users::user_plaintext(&display_name, &bio)),
@@ -71,6 +72,9 @@ pub async fn set_display_name(
             Value::String(display_name.clone()),
         ),
     ]);
+    if let Some(slug) = slug_after_rename(state.store.as_ref(), &row, &display_name).await? {
+        patch.insert(AUTHOR_SLUG_FIELD.to_owned(), Value::String(slug));
+    }
     state.store.update(&user_type, who.id, patch).await?;
     Ok(SessionResponse {
         user: UserDto {
