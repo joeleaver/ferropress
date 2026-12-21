@@ -93,7 +93,7 @@ use super::Converted;
 ///   block's own *Link* colour, as the old site drew them, where versions 15 to 18 put a
 ///   colour from around the link on them, and dropped the *Link* colour, without a word;
 ///   and `unset` and `revert`, which those took for no colour, are the colour around the
-///   element, as `inherit` is wherever it stands (see [`LINK_COLOR_FORCED`]).
+///   element (a link's `revert` is the browser's own), as `inherit` is wherever it stands (see [`LINK_COLOR_FORCED`]).
 pub const CONVERTER_VERSION: u64 = 19;
 
 /// What converters 15 to 18 did with a link inside coloured text: they put the text's colour

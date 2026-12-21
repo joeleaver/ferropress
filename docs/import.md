@@ -228,8 +228,8 @@ dropped without a word (17 linked a Lightbox Block gallery's pictures to their f
 an entry they made whose body now holds a picture or gallery that enlarges counts as having
 reported `enlarge_dropped`. Converter 19 (the release after 0.15.0) gives a link's words
 their own [colour](#text-colour), or none, where converters 15 to 18 put the colour of the text
-around the link on them and dropped a block's *Link* colour, and reads `unset` and `revert` as
-the colour around the element, where those took them for none: an entry they made in which some
+around the link on them and dropped a block's *Link* colour, and reads `unset`, and `revert`
+on anything but a link, as the colour around the element, where those took them for none: an entry they made in which some
 words come out in another colour now counts as having reported `link_color_forced`.
 For a version-0 record, which kept no codes, what it reported is worked out from what each version
 changed: a body that now holds a layout or a spacer was flattened
@@ -1085,7 +1085,7 @@ colour.
   not read: the theme draws a link's hover.
 - **`inherit`, `currentcolor` and `unset`**, on the `<a>` or as the *Link* colour, ask for the
   colour around the link, so the link keeps that one. `initial` and `revert` are the browser's
-  own colour, not the theme's, and are reported.
+  own colour, not the theme's, and are reported, unless the link becomes plain words.
 - **A link that becomes plain words** (an unsafe or empty address, a link around a heading)
   leaves them the colour they were drawn in. If that was the theme's link colour, they take the
   colour around the link.

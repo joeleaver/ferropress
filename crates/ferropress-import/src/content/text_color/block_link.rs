@@ -17,6 +17,9 @@ use super::{Color, PRESET, Setting};
 /// ([`without_link_colors`]).
 pub(super) const LINK_COLOR_ATTR: &str = "data-fp-link-color";
 
+/// The most characters of a *Link* colour that are read: more than any colour has.
+const VALUE_CHARS: usize = 200;
+
 impl GBlock {
     /// [`Self::html`] to convert the block from: its *Link* colour, and that of each block
     /// in it, stands on the block's first tag as [`LINK_COLOR_ATTR`].
@@ -73,16 +76,23 @@ impl GBlock {
             Some(slug) => format!("{PRESET}{slug})"),
             None => value.to_owned(),
         };
+        // It is copied and compared for each block and link it is around, so one longer than
+        // any colour is cut, and marked to stay no colour.
+        let long = value.chars().nth(VALUE_CHARS).is_some();
         // It goes into an attribute, so a character no colour has becomes one that is safe
         // there, and the value stays no colour (and is reported).
-        let value: String = value
+        let mut value: String = value
             .chars()
+            .take(VALUE_CHARS)
             .map(|c| match c {
                 c if c.is_alphanumeric() => c,
                 '#' | '(' | ')' | ',' | '.' | '%' | '/' | '-' | '_' | ' ' => c,
                 _ => '?',
             })
             .collect();
+        if long {
+            value.push('?');
+        }
         (!value.is_empty()).then_some(value)
     }
 
@@ -240,6 +250,38 @@ mod tests {
         let bare = block("x/z", "blue", "words");
         let after = html(&block("x/y", "red", &format!("{bare}<i>b</i>")));
         assert_eq!(after, format!("words<i {}>b</i>", at("red")));
+    }
+
+    #[test]
+    fn a_value_longer_than_any_colour_is_cut_and_is_none() {
+        let long = |n: usize| format!("red{}x", " ".repeat(n));
+        let given = html(&block("x/y", &long(VALUE_CHARS * 1000), "<p>a</p>"));
+        let cut = format!("red{}?", " ".repeat(VALUE_CHARS - 3));
+        assert_eq!(given, format!("<p data-fp-link-color=\"{cut}\">a</p>"));
+        assert_eq!(ferropress_core::exact_css_color(&cut), None);
+        // One as long as is read is as it was written.
+        let whole = long(VALUE_CHARS - 4);
+        let given = html(&block("x/y", &whole, "<p>a</p>"));
+        assert_eq!(given, format!("<p data-fp-link-color=\"{whole}\">a</p>"));
+    }
+
+    #[test]
+    fn a_background_that_shows_is_one_however_it_is_written() {
+        for (attrs, shows) in [
+            (r#"{"backgroundColor":"black"}"#, true),
+            (r#"{"gradient":"dusk"}"#, true),
+            (
+                r#"{"style":{"color":{"gradient":"linear-gradient(red,blue)"}}}"#,
+                true,
+            ),
+            (r##"{"style":{"color":{"background":"#000"}}}"##, true),
+            (r#"{"style":{"color":{"background":"Transparent"}}}"#, false),
+            (r##"{"style":{"color":{"text":"#000"}}}"##, false),
+            ("{}", false),
+        ] {
+            let body = format!("<!-- wp:footnotes {attrs} /-->");
+            assert_eq!(parse(&body)[0].has_background(), shows, "{attrs}");
+        }
     }
 
     #[test]
