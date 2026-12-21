@@ -70,7 +70,9 @@ pub fn insert_in_head(mut html: String, snippet: &str) -> String {
             html
         }
         None => {
-            tracing::debug!("the rendered page has no </head> or <body>; no analytics added");
+            tracing::debug!(
+                "the rendered page has no </head> or <body>; nothing added to its head"
+            );
             html
         }
     }

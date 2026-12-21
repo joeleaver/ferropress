@@ -43,6 +43,20 @@ pub async fn resolve_published_entity(
     Ok(None)
 }
 
+/// The PUBLISHED `Page` with this id, for a caller that names the page itself rather than the
+/// path it is at (the comments of a static front page, [`crate::comment_target`]). `Ok(None)`
+/// when there is none, or it isn't published: the same gate as [`resolve_published_entity`].
+pub async fn published_page_by_id(
+    store: &Arc<dyn RhypeStore>,
+    id: u64,
+) -> Result<Option<Object>, CoreError> {
+    match store.get(&TypeName::from(PAGE_TYPE), ObjectId(id)).await {
+        Ok(page) => Ok(is_published(&page).then_some(page)),
+        Err(CoreError::NotFound { .. }) => Ok(None),
+        Err(e) => Err(e),
+    }
+}
+
 /// Look up a single PUBLISHED object of `type_name` by an exact indexed `field` value
 /// (`"slug"` for a Post, `"path"` for a Page).
 ///
