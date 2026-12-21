@@ -8,13 +8,13 @@
 //!
 //! Each image item becomes an image of the gallery showing its `content`, as any
 //! `<img>` with that `src` would ([`Converter::image`]: the attachment the file belongs
-//! to, else the uploads file), linked to that full-size file and captioned with its
-//! caption. The gallery has the block's desktop column count (the plugin's default, 3,
+//! to, else the uploads file), linked to that full-size picture in the media library
+//! and captioned with its caption. The gallery has the block's desktop column count (the plugin's default, 3,
 //! when it has none). What the gallery can't hold is reported: an item that is not an
 //! image, a picture that was not imported (`media_unresolved`, `external_image`, as
 //! for any image), the masonry layout, and any other kind of lightbox.
 
-use ferropress_core::Block;
+use ferropress_core::{Block, BlockKind, media_url};
 use serde_json::Value;
 
 use super::Converter;
@@ -59,14 +59,28 @@ impl Converter<'_, '_> {
             };
             return self.unsupported(b, &what);
         }
-        self.lightbox = true;
         let items = self.lightbox_items(b);
         if items.is_empty() {
+            // Left out, as a converter before 17 left it: nothing to convert again for.
             return self.unsupported(b, "its gallery holds no pictures");
         }
-        if b.attr_str("layout")
-            .is_some_and(|l| l.trim().eq_ignore_ascii_case("masonry"))
-        {
+        // Its pictures come over, as images or links: what a converter before 17 lost.
+        self.lightbox = true;
+        let mut images = Vec::new();
+        let mut after = Vec::new();
+        for item in &items {
+            let mut moved = Vec::new();
+            let caption = self.lightbox_caption(item.caption, &mut moved);
+            match self.lightbox_image(item.src, caption) {
+                ImageOutcome::Image(img) => images.push(img),
+                ImageOutcome::Fallback(bs) => after.extend(bs),
+            }
+            after.extend(moved);
+        }
+        let masonry = b
+            .attr_str("layout")
+            .is_some_and(|l| l.trim().eq_ignore_ascii_case("masonry"));
+        if masonry && !images.is_empty() {
             self.issue(
                 Issue::new(
                     Level::Note,
@@ -75,15 +89,6 @@ impl Converter<'_, '_> {
                 )
                 .with_detail(b.opener()),
             );
-        }
-        let mut images = Vec::new();
-        let mut after = Vec::new();
-        for item in &items {
-            let caption = self.lightbox_caption(item.caption, &mut after);
-            match self.lightbox_image(item.src, caption) {
-                ImageOutcome::Image(img) => images.push(img),
-                ImageOutcome::Fallback(bs) => after.extend(bs),
-            }
         }
         let mut f = Flow::new(Mode::Html, &[]);
         self.push_gallery(images, Some(lightbox_columns(b)), None, &mut f);
@@ -100,8 +105,14 @@ impl Converter<'_, '_> {
         for (n, item) in items.iter().enumerate() {
             let field = |key: &str| item.get(key).and_then(Value::as_str).map(str::trim);
             let content = field("content").unwrap_or_default();
-            let kind = field("type").unwrap_or("image");
-            let problem = if !kind.eq_ignore_ascii_case("image") {
+            // The plugin shows an item with no type by its thumbnail alone: no picture.
+            let kind = field("type").unwrap_or_default();
+            let problem = if kind.is_empty() {
+                Some(format!(
+                    "item {} of a lightbox gallery says no type and was left out",
+                    n + 1
+                ))
+            } else if !kind.eq_ignore_ascii_case("image") {
                 Some(format!(
                     "item {} of a lightbox gallery, a `{kind}`, was not imported (a gallery holds pictures only)",
                     n + 1
@@ -150,7 +161,7 @@ impl Converter<'_, '_> {
         match read {
             Ok((runs, moved)) => {
                 after.extend(moved);
-                Text::unplaced(runs, None)
+                Text::settled(runs)
             }
             // Nested past the limit: its words, as paragraphs.
             Err(text) => {
@@ -160,8 +171,8 @@ impl Converter<'_, '_> {
         }
     }
 
-    /// The image showing `src` (as an `<img>` with that `src` would), linked to that
-    /// full-size file, with the alt text of the attachment it is a file of.
+    /// The image showing `src` (as an `<img>` with that `src` would), linked to its
+    /// full-size picture in the media library, with the alt text of the attachment it is a file of.
     fn lightbox_image(&mut self, src: &str, caption: Text) -> ImageOutcome {
         let alt = match self.ctx.urls.classify(src) {
             Some(LinkTarget::Media { attachment, .. }) => self
@@ -177,7 +188,6 @@ impl Converter<'_, '_> {
             attribute(src),
             attribute(&alt)
         );
-        let link = self.link(src);
         let mut caption = Some(caption);
         let read = self.read_html(&html, |conv, doc| {
             let img = doc
@@ -186,13 +196,20 @@ impl Converter<'_, '_> {
                 .find(|e| e.value().name() == "img")?;
             let hint = ImageHint {
                 caption: caption.take().unwrap_or_default(),
-                link,
                 ..ImageHint::default()
             };
             Some(conv.image(img, hint))
         });
         match read {
-            Ok(Some(outcome)) => outcome,
+            // It links to its full-size picture, as the media library holds it: only a
+            // picture that is kept has a link, so one that isn't is reported once.
+            Ok(Some(ImageOutcome::Image(mut img))) => {
+                if let BlockKind::Image { media, href, .. } = &mut img.kind {
+                    *href = Some(media_url(media));
+                }
+                ImageOutcome::Image(img)
+            }
+            Ok(Some(fallback)) => fallback,
             // Only past the nesting limit is there no `<img>` to read.
             Ok(None) | Err(_) => {
                 let mut out = Vec::new();

@@ -693,14 +693,15 @@ The Lightbox Block plugin's block (`wp:lbb/lightbox`) saves no HTML: its picture
 its attributes. One whose `lightboxType` is `gallery` becomes a gallery block: one image
 per item, in order, showing the item's picture (`content`) as an image with that `src`
 would ([Content conversion](#content-conversion)), with the alt text of the attachment
-it is a file of, the item's caption (HTML, as the plugin shows it), and a link to the
-full-size picture. The gallery has the block's desktop column count, or the plugin's 3.
+it is a file of, the item's caption under it (HTML; the plugin shows it in its popup, and
+under the picture only when set to), and a link to the full-size picture in the media
+library. The gallery has the block's desktop column count, or the plugin's 3.
 An item's `thumbnail` is never read or fetched (old blocks saved the plugin vendor's
 demo picture there). What the gallery can't hold is reported: a picture that is not an
 imported attachment (`media_unresolved`, or `external_image` for one on another site,
 which an import that [fetches images](#images-from-other-sites) fetches), each becoming a
-link after the gallery; an item that is not a picture (`lightbox_item_dropped`); the
-masonry layout (`lightbox_layout_dropped`); a gallery with no pictures, and any other kind
+link after the gallery; an item that is not a picture or names none
+(`lightbox_item_dropped`); the masonry layout (`lightbox_layout_dropped`); a gallery with no pictures, and any other kind
 of lightbox (a button, a video, content), which is not imported (`block_unsupported`).
 The plugin's enlarge-on-click (its popup) is not carried over.
 
@@ -1112,7 +1113,7 @@ could not be imported).
 | `more_dropped` | Note | a [read-more break](#read-more) that can't be kept: a second one, one inside another block (a list, quote, layout's column, caption, heading), one in text kept plain, or one in a comment → removed |
 | `more_text_dropped` | Note | a [read-more break's](#read-more) own link text past 120 characters → the break kept, the theme's words shown in its place; the text in the report |
 | `more_noteaser_dropped` | Note | `<!--noteaser-->`, a `core/more` block's *Hide the excerpt on the full content page* → dropped: a post's page shows its whole body |
-| `lightbox_item_dropped` | Warning | an item of a [Lightbox Block gallery](#lightbox-block-galleries) that is not a picture (a video, audio, content) or names none → left out; the item's URL in the report |
+| `lightbox_item_dropped` | Warning | an item of a [Lightbox Block gallery](#lightbox-block-galleries) that is not a picture (a video, audio, content, or no type) or names no picture → left out; the item's URL in the report, or the block's opening comment when it names none |
 | `lightbox_layout_dropped` | Note | a [Lightbox Block gallery](#lightbox-block-galleries) with the masonry layout → an even grid |
 | `lightbox_lost` | Note | never reported by this converter: what converter 16 and older did with a Lightbox Block gallery (left it out), named so a re-run converts those entries again ([Re-running after an upgrade](#re-running-after-an-upgrade)) |
 | `more_tag` | Note | never reported by this converter: what converter 15 and older did with every read-more break (removed it), named so a re-run converts those entries again ([Re-running after an upgrade](#re-running-after-an-upgrade)) |

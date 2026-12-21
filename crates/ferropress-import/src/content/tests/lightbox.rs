@@ -64,10 +64,9 @@ fn a_gallery_shows_its_pictures_three_to_a_row_with_captions_and_links() {
     assert_eq!(pics[1].2, "");
     // Each links to its full-size picture, now in the media library.
     for (media, _, _, href) in &pics {
-        let href = href.as_deref().expect("a link");
-        assert!(
-            href.contains(media.as_str()),
-            "{href} is the file of {media}"
+        assert_eq!(
+            href.as_deref(),
+            Some(ferropress_core::media_url(media).as_str())
         );
     }
     // The thumbnail is never read: nothing to fetch from the plugin's host.
@@ -114,9 +113,13 @@ fn a_picture_that_is_not_an_imported_attachment_is_reported_and_linked() {
         ],
     }));
     let out = fx.convert_str(&body, 1);
-    let codes = codes(&out);
-    assert!(codes.contains(&"media_unresolved"), "{codes:?}");
-    assert!(codes.contains(&"external_image"), "{codes:?}");
+    // Each picture that isn't kept is reported once: it has no link of its own to report.
+    assert_eq!(
+        codes(&out),
+        ["media_unresolved", "external_image"],
+        "{:#?}",
+        out.issues
+    );
     assert!(
         out.issues
             .iter()
@@ -144,6 +147,7 @@ fn items_that_are_not_pictures_are_reported() {
         "items": [
             {"type": "video", "thumbnail": DEMO, "content": "https://www.youtube.com/watch?v=abc"},
             {"type": "image", "thumbnail": DEMO, "content": "  "},
+            {"thumbnail": DEMO, "content": format!("{UPLOADS}/2024/03/cat-scaled.jpg")},
             item(&format!("{UPLOADS}/2024/03/dog.png"), ""),
         ],
     }));
@@ -153,7 +157,7 @@ fn items_that_are_not_pictures_are_reported() {
         .iter()
         .filter(|i| i.code == LIGHTBOX_ITEM_DROPPED)
         .collect();
-    assert_eq!(dropped.len(), 2, "{:#?}", out.issues);
+    assert_eq!(dropped.len(), 3, "{:#?}", out.issues);
     assert!(
         dropped[0].message.contains("item 1"),
         "{}",
@@ -169,6 +173,11 @@ fn items_that_are_not_pictures_are_reported() {
         "{}",
         dropped[1].message
     );
+    assert!(
+        dropped[2].message.contains("no type"),
+        "{}",
+        dropped[2].message
+    );
     assert!(codes(&out).contains(&LIGHTBOX_LAYOUT_DROPPED));
     assert_eq!(pictures(&out.tree.blocks[0]).len(), 1);
 }
@@ -181,15 +190,30 @@ fn other_lightboxes_and_empty_galleries_are_reported_not_imported() {
         serde_json::json!({"items": []}),
         serde_json::json!({"lightboxType": "gallery", "items": []}),
         serde_json::json!({"lightboxType": "gallery"}),
+        serde_json::json!({"lightboxType": "gallery", "layout": "masonry",
+            "items": [{"type": "video", "content": "https://www.youtube.com/watch?v=abc"}]}),
     ] {
         let out = fx.convert_str(&lightbox(attrs.clone()), 1);
         assert!(out.tree.blocks.is_empty(), "{attrs}");
-        assert_eq!(codes(&out), ["block_unsupported"], "{attrs}");
+        let kept: Vec<_> = codes(&out)
+            .into_iter()
+            .filter(|c| *c != LIGHTBOX_ITEM_DROPPED)
+            .collect();
+        assert_eq!(kept, ["block_unsupported"], "{attrs}");
+        let unsupported = out
+            .issues
+            .iter()
+            .find(|i| i.code == "block_unsupported")
+            .unwrap();
         assert!(
-            out.issues[0].message.contains("lbb/lightbox"),
+            unsupported.message.contains("lbb/lightbox"),
             "{}",
-            out.issues[0].message
+            unsupported.message
         );
+        // Left out as converter 16 left it: a re-run has nothing to convert again for.
+        let now = Summary::of(&out);
+        assert!(!now.holds_lightbox, "{attrs}");
+        assert_eq!(earlier_codes(16, &now, None), now.codes, "{attrs}");
     }
 }
 
