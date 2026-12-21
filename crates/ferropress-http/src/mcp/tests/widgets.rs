@@ -429,3 +429,40 @@ fn archives_list(body: &str) -> &str {
     let rest = &body[start..];
     &rest[..rest.find("</ul>").unwrap_or(rest.len())]
 }
+
+/// MCP sets the Search widget's placeholder as the admin does: a new widget gets the
+/// default, and update_widget changes or clears it.
+#[tokio::test]
+async fn mcp_sets_the_search_widget_placeholder() {
+    let dir = tempfile::tempdir().unwrap();
+    let (store, state) = boot(dir.path());
+    let token = token_for(&store, "eve", "editor").await;
+
+    let w = ok(
+        &state,
+        &token,
+        "create_widget",
+        json!({ "area": "sidebar", "kind": "search" }),
+    )
+    .await;
+    assert_eq!(w["config"], json!({ "placeholder": "Search" }));
+    let id = w["id"].as_u64().unwrap();
+
+    let w = ok(
+        &state,
+        &token,
+        "update_widget",
+        json!({ "id": id, "expected_rev": w["rev"], "config": { "placeholder": "Find" } }),
+    )
+    .await;
+    assert_eq!(w["config"], json!({ "placeholder": "Find" }));
+
+    let w = ok(
+        &state,
+        &token,
+        "update_widget",
+        json!({ "id": id, "expected_rev": w["rev"], "config": { "placeholder": "" } }),
+    )
+    .await;
+    assert_eq!(w["config"], json!({ "placeholder": "" }));
+}

@@ -138,3 +138,43 @@ async fn the_search_widget_is_a_form_to_the_results_page_on_every_store() {
         "the widget needs no island; was {html}"
     );
 }
+
+/// The Search widget's field shows its `placeholder` setting, HTML-escaped. A widget saved
+/// before the setting existed (no key) shows the default "Search"; an empty or blank value
+/// shows none.
+#[tokio::test]
+async fn the_search_widget_field_shows_its_placeholder() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let (store, _blobs, _theme) = boot(tmp.path());
+    let configs = [
+        serde_json::json!({}),
+        serde_json::json!({ "placeholder": r#"Find <it> & "go""# }),
+        serde_json::json!({ "placeholder": "" }),
+        serde_json::json!({ "placeholder": "  " }),
+    ];
+    for (order, config) in (0..).zip(configs) {
+        super::widgets::seed_widget(&store, "sidebar", order, "search", "", config).await;
+    }
+
+    let board = load_widget_board(&store).await.expect("board loads");
+    let sidebar = board.areas().get("sidebar").expect("the widgets render");
+    let inputs: Vec<&str> = sidebar
+        .iter()
+        .map(|w| {
+            let html = w.html.as_str();
+            let start = html.find("<input").expect("a field");
+            &html[start..start + html[start..].find('>').expect("closed") + 1]
+        })
+        .collect();
+    let base =
+        r#"<input class="fp-widget-search__input" type="search" name="s" aria-label="Search""#;
+    assert_eq!(
+        inputs,
+        [
+            format!(r#"{base} placeholder="Search">"#),
+            format!(r#"{base} placeholder="Find &lt;it&gt; &amp; &quot;go&quot;">"#),
+            format!("{base}>"),
+            format!("{base}>"),
+        ]
+    );
+}

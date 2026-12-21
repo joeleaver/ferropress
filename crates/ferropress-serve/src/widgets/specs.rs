@@ -413,12 +413,26 @@ fn pages_spec() -> WidgetSpec {
     }
 }
 
+/// The text shown in an empty search box before a visitor types, as WordPress's Search
+/// widget showed. A config saved before this field existed has no `placeholder` key
+/// and renders with this default (`render::search`); an empty string shows none.
+pub(crate) const SEARCH_PLACEHOLDER_DEFAULT: &str = "Search";
+
 fn search_spec() -> WidgetSpec {
     WidgetSpec {
         kind: "search",
         label: "Search",
         description: "A search box.",
-        schema: FormSchema { sections: vec![] },
+        schema: one_section(
+            "search",
+            None,
+            vec![plain_text_field(
+                "placeholder",
+                "Placeholder",
+                "Shown in the empty box before a visitor types. Leave empty for none.",
+                SEARCH_PLACEHOLDER_DEFAULT,
+            )],
+        ),
         needs: Needs::NONE,
         render: render::search,
     }

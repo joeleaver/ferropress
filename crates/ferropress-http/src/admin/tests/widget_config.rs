@@ -97,7 +97,7 @@ async fn custom_html_sanitizer_strips_a_script_and_the_response_matches_the_stor
     );
 }
 
-/// pages/search/meta declare EMPTY schemas — document-replace over an empty
+/// pages/meta declare EMPTY schemas — document-replace over an empty
 /// schema must yield an empty stored config and accept an absent OR an explicit
 /// empty submitted config without error (never a coerce/validation failure).
 #[tokio::test]
@@ -107,7 +107,7 @@ async fn empty_schema_kinds_accept_absent_or_empty_config() {
     seed_user(&_store, "ed", "hunter2hunter2", "editor").await;
     let cookie = login_cookie(&state, "ed").await;
 
-    for kind in ["pages", "search", "meta"] {
+    for kind in ["pages", "meta"] {
         let (st, created) = create_widget(&state, &cookie, "sidebar", kind, None, None).await;
         assert_eq!(st, StatusCode::OK, "{kind} (absent config): {created}");
         assert_eq!(created["config"], serde_json::json!({}), "{kind}");
@@ -410,5 +410,58 @@ async fn composite_get_refs_expose_media_for_image_kind_and_omit_a_dangling_id()
     assert!(
         media_refs.get(dangling_id.to_string()).is_none(),
         "a dangling media id must be ABSENT from refs.media, not erroring: {dto}"
+    );
+}
+
+/// The Search widget's placeholder: filled in as "Search" when a create omits it, and
+/// stored as given otherwise, an empty value (no placeholder) included.
+#[tokio::test]
+async fn search_widget_placeholder_defaults_and_keeps_an_empty_value() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (_store, state) = boot(tmp.path());
+    seed_user(&_store, "ed", "hunter2hunter2", "editor").await;
+    let cookie = login_cookie(&state, "ed").await;
+
+    for (submitted, stored) in [
+        (None, serde_json::json!({"placeholder": "Search"})),
+        (
+            Some(serde_json::json!({})),
+            serde_json::json!({"placeholder": "Search"}),
+        ),
+        (
+            Some(serde_json::json!({"placeholder": ""})),
+            serde_json::json!({"placeholder": ""}),
+        ),
+        (
+            Some(serde_json::json!({"placeholder": "Find a post"})),
+            serde_json::json!({"placeholder": "Find a post"}),
+        ),
+    ] {
+        let (st, created) = create_widget(
+            &state,
+            &cookie,
+            "sidebar",
+            "search",
+            None,
+            submitted.clone(),
+        )
+        .await;
+        assert_eq!(st, StatusCode::OK, "{submitted:?}: {created}");
+        assert_eq!(created["config"], stored, "{submitted:?}");
+    }
+
+    let (st, _) = create_widget(
+        &state,
+        &cookie,
+        "sidebar",
+        "search",
+        None,
+        Some(serde_json::json!({"placeholder": 3})),
+    )
+    .await;
+    assert_eq!(
+        st,
+        StatusCode::BAD_REQUEST,
+        "a placeholder must be a string"
     );
 }
