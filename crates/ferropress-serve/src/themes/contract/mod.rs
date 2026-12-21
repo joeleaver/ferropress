@@ -72,7 +72,7 @@ mod term_chips_scan;
 #[cfg(test)]
 mod term_chips_tests;
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 mod widget_areas;
 
 /// One contract check. Its [`key`](Self::key) is the stable name results carry.

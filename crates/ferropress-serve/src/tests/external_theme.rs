@@ -1,7 +1,9 @@
 //! The generic, env-driven external-theme contract checker: the harness that runs
 //! [`crate::themes::contract`] on the bundled example theme and, when
 //! `FERROPRESS_EXTERNAL_THEME_DIR` is set, on every theme in that themes dir (what `xtask
-//! theme-contract-check` runs). One test per [`Check`], so a failure names its check.
+//! theme-contract-check` runs). One test runs every [`Check`] in [`Check::ALL`], so a check
+//! added there is run on external themes with nothing else to wire; each failure names its
+//! check and theme.
 
 use super::*;
 use crate::themes::contract::{self, Check, ThemeUnderCheck};
@@ -80,24 +82,45 @@ pub(super) fn themes_under_check() -> Vec<ThemeUnderCheck> {
         .collect()
 }
 
-/// Run `check` on every theme under check; fail naming each theme's findings.
-pub(super) fn assert_every_theme_passes(check: Check) {
-    let failures: Vec<String> = themes_under_check()
-        .iter()
-        .map(|theme| contract::check_only(theme, &[check]))
-        .filter(|report| !report.passed())
-        .map(|report| report.to_string())
-        .collect();
+/// The heading [`assert_every_theme_passes`] writes above the findings of each check a theme
+/// fails, naming both. Stable, so a test can read off which steps failed on which theme.
+pub(super) fn failure_heading(check: Check, theme: &str) -> String {
+    format!("check `{check}` failed on theme `{theme}`")
+}
+
+/// Run every check in `checks` on every theme under check; fail listing, per check and theme
+/// (see [`failure_heading`]), each finding.
+fn assert_every_theme_passes(checks: &[Check]) {
+    let themes = themes_under_check();
+    let mut failures = Vec::new();
+    for &check in checks {
+        for theme in &themes {
+            let report = contract::check_only(theme, &[check]);
+            if !report.passed() {
+                let findings: Vec<String> =
+                    report.findings.iter().map(|f| format!("  {f}")).collect();
+                failures.push(format!(
+                    "{}:\n{}",
+                    failure_heading(check, &theme.id),
+                    findings.join("\n")
+                ));
+            }
+        }
+    }
     assert!(
         failures.is_empty(),
-        "contract check `{check}` failed:\n{}",
+        "{} contract check failure(s):\n{}",
+        failures.len(),
         failures.join("\n")
     );
 }
 
+/// Every contract step, on every theme under check. Iterating [`Check::ALL`] (the list
+/// [`contract::check`] and the theme-editing gate run too) means no step can be left out of
+/// `xtask theme-contract-check`.
 #[test]
-fn external_theme_asset_urls_resolve() {
-    assert_every_theme_passes(Check::AssetUrlsResolve);
+fn external_theme_passes_every_contract_check() {
+    assert_every_theme_passes(&Check::ALL);
 }
 
 /// Review C7's guard, pulled out as a pure function purely so it's directly,
@@ -112,7 +135,7 @@ fn external_theme_asset_urls_resolve() {
 /// That's INDISTINGUISHABLE, at that point, from the intentionally-skipped
 /// "env var unset" branch — except here the caller explicitly SET the env
 /// var, so they clearly meant for real themes to be checked. Silently
-/// returning empty made every one of the four `external_theme_*` tests
+/// returning empty made the `external_theme_*` contract tests
 /// iterate zero times and report as PASSING, having asserted nothing at all —
 /// `xtask theme-contract-check` would print "OK" over a directory that was
 /// never actually rendered against the shared contract. Fail loudly instead.
@@ -143,56 +166,6 @@ fn external_themes_found_rejects_a_set_but_empty_directory() {
 fn external_themes_found_accepts_a_populated_directory() {
     // Must NOT panic — this is the ordinary, well-configured case.
     assert_external_themes_found("/some/well-formed/themes/dir", 3);
-}
-
-#[test]
-fn external_theme_renders_every_declared_widget_area() {
-    assert_every_theme_passes(Check::WidgetAreasRender);
-}
-
-#[test]
-fn external_theme_carries_the_pager_hook_contract() {
-    assert_every_theme_passes(Check::PagerHooks);
-}
-
-#[test]
-fn external_theme_surfaces_the_archive_identity_and_keeps_pager_hooks() {
-    assert_every_theme_passes(Check::ArchiveIdentity);
-}
-
-#[test]
-fn external_theme_surfaces_injected_chip_identity() {
-    assert_every_theme_passes(Check::TermChips);
-}
-
-#[test]
-fn external_theme_smoke_renders_every_canonical_shape() {
-    assert_every_theme_passes(Check::CanonicalShapesRender);
-}
-
-#[test]
-fn external_theme_omits_search_without_a_backend() {
-    assert_every_theme_passes(Check::SearchOmittedWithoutBackend);
-}
-
-#[test]
-fn external_theme_renders_and_styles_layout_blocks() {
-    assert_every_theme_passes(Check::LayoutBlocks);
-}
-
-#[test]
-fn external_theme_draws_its_block_styles() {
-    assert_every_theme_passes(Check::BlockStyles);
-}
-
-#[test]
-fn external_theme_draws_its_font_sizes() {
-    assert_every_theme_passes(Check::FontSizes);
-}
-
-#[test]
-fn external_theme_draws_its_colors() {
-    assert_every_theme_passes(Check::Colors);
 }
 
 /// The endless-scroll script lives in the SHARED base chrome (present on every page, matching
