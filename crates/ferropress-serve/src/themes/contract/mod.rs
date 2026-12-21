@@ -12,7 +12,9 @@
 //!   last page no `data-fp-next`);
 //! - a term archive and a date archive each surface `archive.name`, as a distinct branch,
 //!   keeping the pager hooks;
-//! - term chips surface their `name` and `href` on a single page and on a listing row;
+//! - term chips surface their `name` and `href` on a single page and on a listing row, or,
+//!   for a theme declaring `[listing] terms = false`, listing rows render the same whatever
+//!   their terms;
 //! - every canonical page shape renders without error (including `404.html` when shipped, and
 //!   every page template the theme declares, with a body of several `<h2>` sections);
 //! - with `features.search` false, no page mounts the search island;
@@ -62,6 +64,10 @@ mod form_result;
 mod layout;
 pub(crate) mod probes;
 mod recent_posts;
+mod term_chips;
+mod term_chips_scan;
+#[cfg(test)]
+mod term_chips_tests;
 #[cfg(test)]
 mod tests;
 mod widget_areas;
@@ -83,7 +89,8 @@ pub enum Check {
     /// pager hooks; the empty archive renders.
     ArchiveIdentity,
     /// Term chips surface their `name` and `href` on a single page and a listing row (at least
-    /// one of a category-like and a tag-like chip).
+    /// one of a category-like and a tag-like chip). A theme declaring `[listing] terms = false`
+    /// is held instead to listing rows that render the same with terms as without.
     TermChips,
     /// Every canonical page shape renders without error.
     CanonicalShapesRender,
@@ -327,6 +334,9 @@ pub struct ThemeUnderCheck {
     pub page_templates: Vec<(String, String)>,
     /// The declared page templates that opt in to `recent_posts`, `(name, count)`.
     pub recent_posts: Vec<(String, usize)>,
+    /// Whether the theme's listing rows show their post's terms (`[listing] terms`, default
+    /// `true`).
+    pub listing_terms: bool,
     /// The block styles the theme declares (`[block_styles]`).
     pub block_styles: Vec<BlockStyleOption>,
     /// The font sizes the theme declares (`[[font_sizes]]`).
@@ -397,6 +407,7 @@ impl ThemeUnderCheck {
             widget_areas: sources.widget_areas.clone(),
             page_templates: sources.declared_page_templates(),
             recent_posts: sources.recent_posts_templates(),
+            listing_terms: sources.listing.terms,
             block_styles: sources.block_styles.clone(),
             font_sizes: sources.font_sizes.clone(),
             colors: sources.colors.clone(),
@@ -443,7 +454,7 @@ fn run(theme: &ThemeUnderCheck, check: Check) -> Vec<Finding> {
         Check::WidgetAreasRender => widget_areas::widget_areas_render(theme),
         Check::PagerHooks => checks::pager_hooks(theme),
         Check::ArchiveIdentity => checks::archive_identity(theme),
-        Check::TermChips => checks::term_chips(theme),
+        Check::TermChips => term_chips::term_chips(theme),
         Check::CanonicalShapesRender => checks::canonical_shapes_render(theme),
         Check::SearchOmittedWithoutBackend => checks::search_omitted_without_backend(theme),
         Check::ListingBodyUnescaped => checks::listing_body_unescaped(theme),
