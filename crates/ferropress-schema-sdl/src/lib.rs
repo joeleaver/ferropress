@@ -136,12 +136,12 @@
 //! without a scan. They are virtual, so no row changes, and the links they read back were
 //! always indexed both ways. A remote server needs them added before this build connects.
 //!
-//! `Form` gains a back-relation in the release after 0.13.0, the same additive way:
+//! `Form` gains a back-relation in 0.14.0, the same additive way:
 //! `usages: [FormUsage] @inverse(FormUsage.forms)`, which finds the posts, pages and widgets
 //! that embed a form with one indexed traversal, so saving a form re-renders those pages. It
 //! is virtual, so no row changes. A remote server needs it added before this build connects.
 //!
-//! `Post.comments_open` and `Page.comments_open` (Bool) are added in the release after 0.13.0,
+//! `Post.comments_open` and `Page.comments_open` (Bool) are added in 0.14.0,
 //! the same additive way: `false` when an author closed comments on that entry
 //! (`ferropress_core::comments_open`). Rows written before have no value and read as open. A
 //! remote server needs `comments_open: Bool` added to both types before this build connects.

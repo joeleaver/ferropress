@@ -840,7 +840,7 @@ again only with `--reconvert`.
 
 ### Text colour
 
-The colour words are drawn in is kept (converter 15, the release after 0.13.0), on the runs of
+The colour words are drawn in is kept (converter 15, 0.14.0), on the runs of
 the paragraph, heading, quote or picture caption they become, as one of two values a body
 holds ([Text colours](themes.md#text-colours)):
 
@@ -879,7 +879,7 @@ an entry edited in Ferropress since is left alone.
 ### Read more
 
 WordPress's read-more break, `<!--more-->` or the block editor's *More* block, is kept
-(converter 16, the release after 0.13.0) as the body's [read-more
+(converter 16, 0.14.0) as the body's [read-more
 break](themes.md#read-more): a listing shows the post up to it, and the post's page shows
 the whole body with an anchor there for "Continue reading" to land on. It is not the
 excerpt, which stays the post's own, as in WordPress.
@@ -1104,7 +1104,9 @@ the export mostly does not hold, so the importer brings none over (`docs/design/
 §5). Each form is reported once, as `form_found`, under that code alone (not under the
 codes its pieces would otherwise fall under), so the report is a list of the forms to
 rebuild as Ferropress forms: the text report (the CLI's) shows them in a group of
-their own, *Forms to rebuild*, after the errors. What counts as a form:
+their own, *Forms to rebuild*, after the errors. In 0.14.0 nothing makes a form yet (the
+admin and MCP for forms come in a later release), so keep that list until then. What counts
+as a form:
 
 - **Blocks**: `jetpack/contact-form`, `contact-form-7/contact-form-selector`,
   `wpforms/form-selector`, `gravityforms/form`, `ninja-forms/form`,

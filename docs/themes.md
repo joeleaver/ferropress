@@ -532,13 +532,13 @@ window is `<a href="…" target="_blank" rel="noopener">`; any other is `<a href
 | Image | `<figure class="fp-image fp-align-left">` holding the `<img>` (with `width="640"` when the author set one), wrapped in `<a href>` when it links somewhere, then `<figcaption>` when it has a caption. Each part is left out when unset; `fp-align-*` is one of `left`, `right`, `center`, `wide`, `full`, or absent for the theme's default placement. |
 | Gallery | `<figure class="fp-gallery" data-columns="3">` holding its images, each an image figure as above. `data-columns` (1–8) is absent when the author left it to the theme. |
 | Separator | `<hr>` |
-| Read-more break | `<span id="more" class="fp-more"></span>`: nothing to see, only the anchor a listing's "Continue reading" lands on (new in the release after 0.13.0). In a listing's `posts[].body` the id carries the row's prefix (`id="12-more"`), so several rows shown in full don't repeat it. See [Read more](#read-more). |
+| Read-more break | `<span id="more" class="fp-more"></span>`: nothing to see, only the anchor a listing's "Continue reading" lands on (new in 0.14.0). In a listing's `posts[].body` the id carries the row's prefix (`id="12-more"`), so several rows shown in full don't repeat it. See [Read more](#read-more). |
 | Layout | `<div class="fp-layout" data-stack="narrow">` holding its cells, each a `<div class="fp-cell">` holding the cell's blocks (layouts included). See [Layouts](#layouts) below. |
 | Spacer | `<div class="fp-spacer" aria-hidden="true" style="--fp-spacer-height:40px"></div>`: empty space. A spacer's `height` is required, so the `style` is always there for a valid tree. |
 | Button | `<div class="fp-button-wrap fp-button-center"><a class="fp-button" href="/contact">Book a call</a></div>`: a link drawn as a button. `fp-button-*` is one of `left`, `center`, `right`, or absent for the theme's default (the start of the line). A button that opens a new window adds `target="_blank" rel="noopener"` to its `<a>`. Buttons side by side are a layout of `auto` cells, one button each. |
 | Text alignment | `<p class="fp-text-center">`, `<h3 class="fp-text-justify">`: a paragraph or heading the author aligned. `fp-text-*` is one of `left`, `center`, `right`, `justify`; with no class, the theme decides. (`fp-text-*`, not `fp-align-*`, which places images.) |
 | Font size | `<p class="fp-size-large">`, `<h2 class="fp-text-center fp-size-x-large">`: a paragraph or heading the author gave a [font size](#font-sizes) (new in 0.13.0). With no class, the theme decides. |
-| Text colour | `<span class="fp-color-accent">…</span>`: words the author gave one of the theme's [text colours](#text-colours); `<span style="color:#33cccc">…</span>`: words in an exact colour, as an import keeps them (new in the release after 0.13.0). Inside a link, the `<span>` is inside the `<a>`, so the words' colour wins over the link's. |
+| Text colour | `<span class="fp-color-accent">…</span>`: words the author gave one of the theme's [text colours](#text-colours); `<span style="color:#33cccc">…</span>`: words in an exact colour, as an import keeps them (new in 0.14.0). Inside a link, the `<span>` is inside the `<a>`, so the words' colour wins over the link's. |
 | Line break | `<br>` inside a paragraph, heading, quote or caption. |
 | Block style | `<div class="fp-cell fp-style-card">`, `<div class="fp-button-wrap fp-style-outline">`: a layout, cell, image, gallery or button the author gave a [block style](#block-styles). The class is on the block's outermost element. |
 | Embed | `<div class="fp-embed" data-provider="youtube">` holding a link to the embedded page (`<a href rel="noopener">`, its URL as the text). A Kindle Instant Preview card is its frame instead: `<div class="fp-embed fp-embed-frame" data-provider="kindle">` holding an `<iframe width="336" height="550" style="max-width:100%;border:0" sandbox="allow-scripts allow-same-origin allow-popups" loading="lazy" title="Kindle Instant Preview">` of `https://read.amazon.com/kp/card?asin=…`. Any embed whose URL is such a card shows this way, whatever provider it was saved with (`data-provider` is then `kindle`). A YouTube video is its player: `<div class="fp-embed fp-embed-frame fp-embed-video" data-provider="youtube">` holding an `<iframe width="560" height="315" style="display:block;width:100%;height:auto;aspect-ratio:16/9;border:0" sandbox="allow-scripts allow-same-origin" allow="fullscreen" allowfullscreen referrerpolicy="strict-origin-when-cross-origin" loading="lazy" title="YouTube video">` of `https://www.youtube-nocookie.com/embed/{id}` (with `?start={seconds}` when the URL gave a start time), as wide as its column at 16:9. Any embed whose URL names a video this way shows as its player ([Embeds](import.md#embeds) lists the forms); one that doesn't stays a link. Style the frame through `.fp-embed-video iframe` (the size is inline, so a theme needs no CSS for it to fit). In the site's feeds every embed is its link, a card or a video too. Public pages send no `Content-Security-Policy` of their own; a site that adds one at its proxy needs `frame-src https://www.youtube-nocookie.com` (and `https://read.amazon.com` for cards). The theme preview is sandboxed without `allow-same-origin`, which a frame inside it inherits, so a video or card may show an error there instead of playing; the post's own preview and the site show it. |
@@ -722,7 +722,7 @@ none passes, so themes written before font sizes pass unchanged.
 
 ### Text colours
 
-New in the release after 0.13.0. A text colour is a named colour, such as `accent`, that the
+New in 0.14.0. A text colour is a named colour, such as `accent`, that the
 theme declares and draws. The author picks one for some words in the editor's colour menu
 (the **A** in the toolbar, or over MCP), and the content stores only its name.
 
@@ -926,7 +926,8 @@ every theme and checks the markup reaches the page; whether it *looks* right is 
 
 ### Forms
 
-New in the release after 0.13.0. A form is made once and embedded in any post or page (a
+New in 0.14.0 (rendering only: making and editing forms, in the admin and over MCP, comes
+in a later release). A form is made once and embedded in any post or page (a
 layout cell included). Core renders it inside `body`, so a theme needs no change for forms to
 work; it only styles them. The markup, with `<key>` the embed's own id prefix (so one form shown
 twice on a page stays valid HTML):
@@ -1051,7 +1052,7 @@ the full body, show the lead instead when there is a break:
 
 `has_more` is false for a post without a break, and a theme that ignores these fields shows
 what it showed before. The contract check asks nothing of them. The lead is baked with the
-body (new in the release after 0.13.0), so every listing is rebuilt once after an upgrade.
+body (new in 0.14.0), so every listing is rebuilt once after an upgrade.
 
 ### Older and newer posts
 

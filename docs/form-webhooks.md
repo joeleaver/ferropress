@@ -5,6 +5,10 @@ a small serverless function, your own backend. This page is for whoever writes t
 for the operator running the server. The design is in [`design/forms.md`](design/forms.md),
 section 4.
 
+In 0.14.0 the server renders embedded forms, takes their posts and sends their webhooks, but
+nothing makes or edits a form yet: the admin's Forms screens and the MCP tools come in a later
+release.
+
 ## What arrives
 
 Ferropress stores a submission first, then delivers it to each of the form's actions from a
@@ -92,7 +96,7 @@ anything secret there.
 
 ## Operating the server
 
-New in the release after 0.13.0, like the rest of forms.
+New in 0.14.0, like the rest of forms.
 
 ### Taking posts
 
