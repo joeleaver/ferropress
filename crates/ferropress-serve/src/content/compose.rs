@@ -44,7 +44,17 @@ pub async fn render_preview(
     {
         // A preview shows the real theme's nav (composed from the live menus + index), but no
         // item is ever "current": a draft has no public URL, so `current_path` is `None`.
-        Ok(page) => match compose_single(theme, chrome, &page, false, Some(&label), None).await {
+        Ok(page) => match compose_single(
+            theme,
+            chrome,
+            &page,
+            false,
+            Some(&label),
+            None,
+            RecentPostsSource::uncached(store, custom),
+        )
+        .await
+        {
             Ok(html) => Resolved::Found(html),
             Err(e) => Resolved::Error(e),
         },
@@ -76,6 +86,10 @@ pub(super) fn status_label(obj: &Object) -> String {
 /// preview banner (the template reads `preview_status`) and forces `noindex`
 /// regardless of the site's search-engine-visibility setting — a private,
 /// unpublished view must never be indexable.
+///
+/// When the template the page renders with lists recent posts (its `[page_templates]` entry's
+/// `recent_posts`), their rows come from `recent` (see [`RecentPostsSource`]); any other
+/// template never reads it.
 #[allow(clippy::too_many_arguments)]
 pub(super) async fn compose_single(
     theme: &ThemeEngine,
@@ -84,7 +98,22 @@ pub(super) async fn compose_single(
     is_home: bool,
     preview_status: Option<&str>,
     current_path: Option<&str>,
+    recent: RecentPostsSource<'_>,
 ) -> Result<String, ResolveError> {
+    // Pick the page's chosen template (default single for a post, an unset page, or a value
+    // this theme does not declare — `template_name_for` resolves against this very engine).
+    let template = template_name_for(page.template.as_deref(), |name| theme.has_template(name));
+    let recent_posts = match theme.recent_posts_for(&template) {
+        Some(count) => {
+            let rows = recent
+                .rows(chrome.settings, count)
+                .await
+                .map_err(ResolveError::Content)?;
+            Some(post_summaries(theme, chrome, &rows))
+        }
+        None => None,
+    };
+
     let dateline = page.published_at.map(|ms| {
         datefmt::format_datetime(ms, &chrome.settings.date_format, &chrome.settings.timezone)
     });
@@ -180,11 +209,9 @@ pub(super) async fn compose_single(
         comment_count: chrome.comment_counts.of(page.is_post, page.id),
         older: neighbour(neighbours.older),
         newer: neighbour(neighbours.newer),
+        recent_posts,
     };
 
-    // Pick the page's chosen template (default single for a post, an unset page, or a value
-    // this theme does not declare — `template_name_for` resolves against this very engine).
-    let template = template_name_for(page.template.as_deref(), |name| theme.has_template(name));
     theme
         .render_async(&template, &ctx)
         .await
@@ -278,7 +305,15 @@ pub(super) async fn front_page(
     page: usize,
 ) -> Resolved {
     match at.build(store, custom, chrome.settings, page).await {
-        Ok(Some(front)) => match compose_front(theme, chrome, &front, at).await {
+        Ok(Some(front)) => match compose_front(
+            theme,
+            chrome,
+            &front,
+            at,
+            RecentPostsSource::uncached(store, custom),
+        )
+        .await
+        {
             Ok(html) => Resolved::Found(html),
             Err(e) => Resolved::Error(e),
         },
@@ -297,12 +332,13 @@ pub(super) async fn compose_front(
     chrome: &Chrome<'_>,
     front: &CachedFront,
     at: ListingAt,
+    recent: RecentPostsSource<'_>,
 ) -> Result<String, ResolveError> {
     match front {
         // A static front never paginates (page is always 1), so its own path (the site root)
         // is always current.
         CachedFront::Static(page) => {
-            compose_single(theme, chrome, page, true, None, Some("/")).await
+            compose_single(theme, chrome, page, true, None, Some("/"), recent).await
         }
         CachedFront::Galley { rows, total, page } => {
             compose_galley(theme, chrome, rows, *total, *page, at).await

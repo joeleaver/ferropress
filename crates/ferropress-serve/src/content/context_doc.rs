@@ -20,6 +20,9 @@ const END: &str = "<!-- context-reference:end -->";
 /// The documented name of the key of a nav location / a widget area.
 const LOCATION: &str = "<location>";
 const AREA: &str = "<area>";
+/// The documented name of a page template that opts in to `recent_posts`: it gets everything
+/// `single` does, and the rows marked with this name.
+const RECENT: &str = "recent";
 
 fn site() -> SiteCtx<'static> {
     SiteCtx {
@@ -77,7 +80,36 @@ fn meta() -> MetaCtx {
     }
 }
 
-fn single(widgets: &BTreeMap<String, Vec<WidgetCtx>>) -> serde_json::Value {
+/// A listing row, every optional field set: a listing's `posts[]` and a page template's
+/// `recent_posts[]` are both these.
+fn summary() -> PostSummary {
+    PostSummary {
+        title: "T".to_owned(),
+        url: "/t".to_owned(),
+        excerpt: "e".to_owned(),
+        body: "<p>b</p><span id=\"more\" class=\"fp-more\"></span>".to_owned(),
+        lead: "<p>b</p>".to_owned(),
+        has_more: true,
+        more_text: Some("Keep reading".to_owned()),
+        dateline: Some("January 1, 2026".to_owned()),
+        author: Some("A. Writer".to_owned()),
+        author_url: Some("/author/a-writer".to_owned()),
+        terms: chips(),
+        featured_image: Some("/media/x".to_owned()),
+        featured_image_srcset: Some("/media/x.320w 320w, /media/x 400w".to_owned()),
+        featured_image_width: Some(400),
+        featured_image_height: Some(300),
+        comments_open: true,
+        comment_count: 2,
+    }
+}
+
+/// A post or page as `single.html` and the page templates get it; `recent_posts` is set only
+/// for a page template that opts in to them.
+fn single(
+    widgets: &BTreeMap<String, Vec<WidgetCtx>>,
+    recent_posts: Option<Vec<PostSummary>>,
+) -> serde_json::Value {
     serde_json::to_value(SingleCtx {
         page_title: "T — Site".to_owned(),
         page_description: Some("d"),
@@ -111,6 +143,7 @@ fn single(widgets: &BTreeMap<String, Vec<WidgetCtx>>) -> serde_json::Value {
             title: "After".to_owned(),
             url: "/after".to_owned(),
         }),
+        recent_posts,
     })
     .expect("serializes")
 }
@@ -167,25 +200,7 @@ fn home(widgets: &BTreeMap<String, Vec<WidgetCtx>>, archive: ArchiveCtx) -> serd
             url: "/blog".to_owned(),
         }),
         pager: build_pager(2, 30, 10, "/", |n| format!("/page/{n}")),
-        posts: vec![PostSummary {
-            title: "T".to_owned(),
-            url: "/t".to_owned(),
-            excerpt: "e".to_owned(),
-            body: "<p>b</p><span id=\"more\" class=\"fp-more\"></span>".to_owned(),
-            lead: "<p>b</p>".to_owned(),
-            has_more: true,
-            more_text: Some("Keep reading".to_owned()),
-            dateline: Some("January 1, 2026".to_owned()),
-            author: Some("A. Writer".to_owned()),
-            author_url: Some("/author/a-writer".to_owned()),
-            terms: chips(),
-            featured_image: Some("/media/x".to_owned()),
-            featured_image_srcset: Some("/media/x.320w 320w, /media/x 400w".to_owned()),
-            featured_image_width: Some(400),
-            featured_image_height: Some(300),
-            comments_open: true,
-            comment_count: 2,
-        }],
+        posts: vec![summary()],
         total: 30,
     })
     .expect("serializes")
@@ -276,7 +291,7 @@ fn documented(doc: &str, template: &str) -> BTreeMap<String, String> {
             templates
                 .split(',')
                 .map(str::trim)
-                .any(|t| t == "all" || t == template)
+                .any(|t| t == "all" || t == template || (template == RECENT && t == "single"))
                 .then(|| (var.to_owned(), (*doc_type).to_owned()))
         })
         .collect()
@@ -289,7 +304,8 @@ fn the_context_reference_matches_the_real_contexts() {
     // Each template's real paths are the union over its context's shapes (a term archive and a
     // date archive fill different `archive` fields; a year archive's month is null).
     for (template, ctxs) in [
-        ("single", vec![single(&widgets)]),
+        ("single", vec![single(&widgets, None)]),
+        (RECENT, vec![single(&widgets, Some(vec![summary()]))]),
         (
             "home",
             vec![

@@ -238,6 +238,34 @@ pub(crate) fn page_template_sample_context() -> serde_json::Value {
     ctx
 }
 
+/// The `recent_posts` rows a page template that opts in to them is smoke-rendered with, beside
+/// [`page_template_sample_context`]: one post with a read-more break (`has_more`, a `lead`, its
+/// own link text) and one without, every optional field set on the first and left unset on
+/// the second, so both branches of a template's rows render at load. A template is also
+/// rendered with an empty list, a site with no posts yet.
+pub(crate) fn recent_posts_sample() -> serde_json::Value {
+    serde_json::json!([
+        {
+            "title": "Newest Post", "url": "/newest-post", "excerpt": "The newest excerpt.",
+            "body": "<p>The newest <strong>body</strong>.</p><span id=\"1-more\" class=\"fp-more\"></span><p>More.</p>",
+            "lead": "<p>The newest <strong>body</strong>.</p>",
+            "has_more": true, "more_text": "Keep reading",
+            "dateline": "January 2, 2026", "author": "A. Writer",
+            "terms": sample_terms(), "featured_image": "/media/00000000-0000-4000-8000-000000000000",
+            "featured_image_srcset": "/media/00000000-0000-4000-8000-000000000000.320w 320w, /media/00000000-0000-4000-8000-000000000000 400w",
+            "featured_image_width": 400, "featured_image_height": 300,
+            "comments_open": true
+        },
+        {
+            "title": "", "url": "/an-untitled-post", "excerpt": "",
+            "body": "<p>An untitled body.</p>", "lead": "", "has_more": false, "more_text": null,
+            "dateline": null, "author": null, "terms": [], "featured_image": null,
+            "featured_image_srcset": null, "featured_image_width": null,
+            "featured_image_height": null, "comments_open": false
+        }
+    ])
+}
+
 /// The probe context for `404.html`: the shared chrome fields of [`sample_context`] with the
 /// not-found fields `render_not_found` sets (`title`, the requested `path`, `noindex`). Shared
 /// with the external-theme contract check so both validate the same shape.

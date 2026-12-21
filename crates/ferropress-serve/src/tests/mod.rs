@@ -294,6 +294,7 @@ mod permalink_cache;
 mod posts_page;
 mod prev_next;
 mod preview_and_bylines;
+mod recent_posts;
 mod redirect_feed;
 mod responsive_images;
 mod search_feature;

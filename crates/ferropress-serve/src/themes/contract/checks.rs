@@ -11,7 +11,6 @@ use crate::templates::{
     FORM_RESULT_TEMPLATE, HOME_TEMPLATE, NOT_FOUND_TEMPLATE, PAGE_WIDE_TEMPLATE, SINGLE_TEMPLATE,
 };
 use crate::themes::not_found_sample_context;
-use crate::themes::samples::SECTIONED_BODY;
 
 /// The three endless-scroll hook attributes, as a real (boolean) markup attribute writes them.
 /// The trailing `>` tells the attribute apart from a script's own `[data-fp-rows]`-style
@@ -281,8 +280,8 @@ pub(super) fn canonical_shapes_render(theme: &ThemeUnderCheck) -> Vec<Finding> {
     let single = probes::single_with_byline();
     f.render(SINGLE_TEMPLATE, "single", &single);
     f.render(PAGE_WIDE_TEMPLATE, "page-wide", &single);
-    let page = probes::page_with_sections(SECTIONED_BODY);
     for (name, _) in &theme.page_templates {
+        let page = super::recent_posts::page_probe(theme, name);
         f.render(&file_of(name), &format!("{name} page template"), &page);
     }
 
@@ -343,7 +342,7 @@ pub(super) fn search_omitted_without_backend(theme: &ThemeUnderCheck) -> Vec<Fin
         shapes.push((
             file_of(name),
             format!("{name} page template"),
-            no_search(probes::page_with_sections(SECTIONED_BODY)),
+            no_search(super::recent_posts::page_probe(theme, name)),
         ));
     }
     shapes.push((
