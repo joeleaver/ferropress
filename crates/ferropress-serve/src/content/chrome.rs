@@ -30,12 +30,21 @@ pub struct Chrome<'a> {
     pub authors: &'a AuthorDirectory,
     pub menus: &'a MenuSet,
     pub index: &'a ContentIndex,
+    /// The approved-comment counts `comment_count` reads, composed live (see
+    /// [`crate::comment_counts`]).
+    pub comment_counts: &'a CommentCounts,
     pub taxonomies: &'a TaxonomySet,
     pub widgets: &'a WidgetBoard,
     pub features: Features,
 }
 
 impl Chrome<'_> {
+    /// The address of the archive of the author `user`, to link a byline to
+    /// ([`super::author_archive_url`]).
+    pub(crate) fn author_url(&self, user: u64) -> Option<String> {
+        super::author_archive_url(self.settings, self.authors, self.index, user)
+    }
+
     /// The rendered widget areas for the theme's `widgets.<area>` loops.
     pub(super) fn widget_areas(&self) -> &BTreeMap<String, Vec<WidgetCtx>> {
         self.widgets.areas()
@@ -52,6 +61,7 @@ pub struct ChromeSnapshot {
     pub authors: Arc<AuthorDirectory>,
     pub menus: Arc<MenuSet>,
     pub index: Arc<ContentIndex>,
+    pub comment_counts: Arc<CommentCounts>,
     pub taxonomies: Arc<TaxonomySet>,
     pub widgets: Arc<WidgetBoard>,
     pub features: Features,
@@ -64,6 +74,7 @@ impl ChromeSnapshot {
             authors: &self.authors,
             menus: &self.menus,
             index: &self.index,
+            comment_counts: &self.comment_counts,
             taxonomies: &self.taxonomies,
             widgets: &self.widgets,
             features: self.features,

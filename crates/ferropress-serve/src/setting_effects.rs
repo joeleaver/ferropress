@@ -1,7 +1,9 @@
-//! Which cached pages a `Setting` change reshapes: each predicate reads the changed row's
-//! `key` off the change's scalar snapshot.
+//! What a `Setting` change reshapes among the cached pages: each predicate reads the changed
+//! row's `key` off the change's scalar snapshot and says whether one kind of cached page
+//! must go. The regen loop ([`crate::regen`]) evicts by them; every other setting composes
+//! live in the chrome and evicts nothing.
 
-use super::super::*;
+use ferropress_core::query::Change;
 
 /// Whether a `Setting` change altered a key that reshapes the cached front page's CONTENT
 /// (which and how many entries `/` lists, and whether it is a static page or the galley).
@@ -63,6 +65,26 @@ pub(crate) fn setting_reshapes_date_archives(change: &Change) -> bool {
         Some(key) => matches!(
             key,
             "reading.posts_per_page" | "site.timezone" | "reading.date_archives"
+        ),
+        None => true,
+    }
+}
+
+/// Whether a `Setting` change altered a key that reshapes every cached AUTHOR archive and its
+/// feed: the page size (`reading.posts_per_page`), the feed's length (`reading.feed_items`),
+/// or the toggle itself (`reading.author_archives` — turned back on, it must not serve pages
+/// cached before it was turned off). The heading and the bylines compose live. Fails OPEN on
+/// an absent key, like [`setting_reshapes_pagination`].
+pub(crate) fn setting_reshapes_author_archives(change: &Change) -> bool {
+    match change
+        .fields
+        .as_ref()
+        .and_then(|f| f.get("key"))
+        .and_then(|v| v.as_str())
+    {
+        Some(key) => matches!(
+            key,
+            "reading.posts_per_page" | "reading.feed_items" | "reading.author_archives"
         ),
         None => true,
     }

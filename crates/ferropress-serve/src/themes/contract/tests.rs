@@ -182,6 +182,26 @@ fn a_date_archive_without_its_name_fails() {
 }
 
 #[test]
+fn an_author_archive_without_its_name_fails() {
+    let theme = minimal_with(
+        "home.html",
+        "{% elif archive.kind == \"author\" %}<h1>Posts by {{ archive.name }}</h1>",
+        "{% elif archive.kind == \"author\" %}<h1>Posts by one author</h1>",
+    );
+    let findings = failing(&theme, Check::ArchiveIdentity);
+    assert!(
+        findings.iter().any(|f| f.subject == "author archive name"),
+        "{findings:?}"
+    );
+    assert!(
+        !findings
+            .iter()
+            .any(|f| f.subject == "archive name" || f.subject == "date archive name"),
+        "the other archives still show their names: {findings:?}"
+    );
+}
+
+#[test]
 fn a_listing_chip_without_its_name_fails() {
     let theme = minimal_with(
         "home.html",
@@ -246,9 +266,9 @@ fn a_search_mount_without_a_backend_fails() {
         r#"<header class="site-head"><div id='fp-search'></div>"#,
     );
     let findings = failing(&theme, Check::SearchOmittedWithoutBackend);
-    // base.html frames every page shape: single, page-wide, front page, archive, the 404, the
-    // form result page and the search results page.
-    assert_eq!(findings.len(), 7, "{findings:?}");
+    // base.html frames every page shape: single, page-wide, the showcase page template, front
+    // page, archive, the 404, the form result page and the search results page.
+    assert_eq!(findings.len(), 8, "{findings:?}");
 }
 
 #[test]
@@ -293,6 +313,7 @@ fn bare_theme_declaring(page_wide: &str, declared: &[(&str, &str)]) -> ThemeUnde
             .iter()
             .map(|(name, _)| ((*name).to_owned(), (*name).to_owned()))
             .collect(),
+        recent_posts: Vec::new(),
         block_styles: Vec::new(),
         font_sizes: Vec::new(),
         colors: Vec::new(),

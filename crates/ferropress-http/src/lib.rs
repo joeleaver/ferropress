@@ -30,6 +30,7 @@ use ferropress_core::{ports::BlobStore, store::RhypeStore};
 use ferropress_serve::{Resolved, TaxonomyHandle};
 
 pub mod admin;
+mod author_links;
 mod comment_fields;
 mod error_pages;
 pub mod feed;
@@ -311,12 +312,19 @@ pub(crate) async fn serve_page(State(state): State<AppState>, req: Request) -> R
         return (status, [(axum::http::header::LOCATION, target.to)]).into_response();
     }
 
-    // A date archive ranks below the redirect table (and content), so its `/page/1` → base
-    // normalization comes only now: a redirect recorded from `{period}/page/1` wins.
+    // A date or author archive ranks below the redirect table (and content), so its
+    // `/page/1` → base normalization comes only now: a redirect recorded from
+    // `{period}/page/1` wins.
     if let Some(base) = strip_bare_page_one_suffix(&path)
-        && date_archive_owns(&state, base).await
+        && (date_archive_owns(&state, base).await || author_links::archive_owns(&state, base).await)
     {
         return page_one_to_base(&req, base);
+    }
+
+    // An author's feed ranks as the author's archive does: below the redirect table, and
+    // never served while content shadows the archive (it then resolves like any path).
+    if let Some(response) = author_links::serve_feed(&state, req.headers(), &path).await {
+        return response;
     }
 
     // The render's cache ticket is taken BEFORE the live snapshots below are read: its tag
@@ -353,6 +361,11 @@ pub(crate) async fn serve_page(State(state): State<AppState>, req: Request) -> R
                 let status =
                     StatusCode::from_u16(target.status).unwrap_or(StatusCode::MOVED_PERMANENTLY);
                 return (status, [(axum::http::header::LOCATION, target.to)]).into_response();
+            }
+            // An imported WordPress author's old address goes to the same place in the
+            // author's archive here, asked only now so it never hides anything live.
+            if let Some(response) = author_links::old_address(&state, &path, req.uri().query()) {
+                return response;
             }
             match state.media_aliases.lookup(&raw) {
                 Some(location) => (

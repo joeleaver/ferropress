@@ -58,6 +58,7 @@ async fn settings_get_returns_schema_and_defaults() {
     assert_eq!(body["values"]["reading.posts_per_page"], 10);
     assert_eq!(body["values"]["reading.search_engine_visible"], true);
     assert_eq!(body["values"]["reading.date_archives"], true);
+    assert_eq!(body["values"]["reading.author_archives"], true);
     assert_eq!(body["values"]["site.timezone"], "UTC");
     assert_eq!(body["values"]["site.title"], "");
 }
@@ -79,6 +80,7 @@ async fn settings_put_persists_and_get_reflects() {
             "reading.posts_per_page": 25,
             "reading.search_engine_visible": false,
             "reading.date_archives": false,
+            "reading.author_archives": false,
             "site.date_format": "Y-m-d",
         }),
     )
@@ -89,6 +91,7 @@ async fn settings_put_persists_and_get_reflects() {
     assert_eq!(body["values"]["reading.posts_per_page"], 25);
     assert_eq!(body["values"]["reading.search_engine_visible"], false);
     assert_eq!(body["values"]["reading.date_archives"], false);
+    assert_eq!(body["values"]["reading.author_archives"], false);
 
     // A fresh GET reads them back from the store.
     let (_, got) = do_get_settings(&state, &cookie).await;

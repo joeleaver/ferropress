@@ -188,10 +188,9 @@ where
 
     // Step 4. On a store error the claim stays, as if this start had stopped
     // here: the next start with this username finishes the job.
-    let outcome = match store
-        .create(&TypeName::from(USER_TYPE), new_user_fields(user))
-        .await
-    {
+    let mut fields = new_user_fields(user);
+    crate::author_slug::add_author_slug(store, &mut fields).await?;
+    let outcome = match store.create(&TypeName::from(USER_TYPE), fields).await {
         Ok(id) => FirstAdmin::Created(id),
         // The username or email is taken: that row is a user, so the store
         // has users now (a concurrent start with the same claim created it).

@@ -28,6 +28,8 @@
 //!   invalid result the form again, unescaped;
 //! - every search box sends `s` to the results page (`/`, by GET), and a shipped `search.html`
 //!   shows the words searched for and each result's title and link.
+//! - a page template that opts in to `recent_posts` shows at least one of them, and renders
+//!   with none.
 //!
 //! Three callers share them: the external-theme tests (`cargo test -p ferropress-serve --lib
 //! external_theme`, which `xtask theme-contract-check` runs against a theme author's own
@@ -61,6 +63,7 @@ mod font_sizes;
 mod form_result;
 mod layout;
 pub(crate) mod probes;
+mod recent_posts;
 mod search;
 #[cfg(test)]
 mod tests;
@@ -110,11 +113,14 @@ pub enum Check {
     /// sends it to `/` by GET; a shipped `search.html` renders with results, with none and
     /// with no words, and shows the words and each result's title and link.
     Search,
+    /// Every page template that opts in to `recent_posts` shows at least one listed post's
+    /// title and url, and renders with none. A theme whose templates opt in nowhere passes.
+    RecentPosts,
 }
 
 impl Check {
     /// Every check, in the order [`check`] runs them.
-    pub const ALL: [Check; 14] = [
+    pub const ALL: [Check; 15] = [
         Check::AssetUrlsResolve,
         Check::WidgetAreasRender,
         Check::PagerHooks,
@@ -129,6 +135,7 @@ impl Check {
         Check::Colors,
         Check::FormResult,
         Check::Search,
+        Check::RecentPosts,
     ];
 
     /// The check's stable name, as it is serialized (`"pager-hooks"`, …).
@@ -148,6 +155,7 @@ impl Check {
             Check::Colors => "colors",
             Check::FormResult => "form-result",
             Check::Search => "search",
+            Check::RecentPosts => "recent-posts",
         }
     }
 }
@@ -326,6 +334,8 @@ pub struct ThemeUnderCheck {
     /// The page templates the theme declares, `(name, label)` (its file is
     /// `page-<name>.html`; the built-in Full width is not listed).
     pub page_templates: Vec<(String, String)>,
+    /// The declared page templates that opt in to `recent_posts`, `(name, count)`.
+    pub recent_posts: Vec<(String, usize)>,
     /// The block styles the theme declares (`[block_styles]`).
     pub block_styles: Vec<BlockStyleOption>,
     /// The font sizes the theme declares (`[[font_sizes]]`).
@@ -395,6 +405,7 @@ impl ThemeUnderCheck {
             engine,
             widget_areas: sources.widget_areas.clone(),
             page_templates: sources.declared_page_templates(),
+            recent_posts: sources.recent_posts_templates(),
             block_styles: sources.block_styles.clone(),
             font_sizes: sources.font_sizes.clone(),
             colors: sources.colors.clone(),
@@ -451,5 +462,6 @@ fn run(theme: &ThemeUnderCheck, check: Check) -> Vec<Finding> {
         Check::Colors => colors::colors(theme),
         Check::FormResult => form_result::form_result(theme),
         Check::Search => search::search(theme),
+        Check::RecentPosts => recent_posts::recent_posts(theme),
     }
 }

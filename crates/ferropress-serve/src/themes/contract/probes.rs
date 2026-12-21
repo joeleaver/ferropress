@@ -21,7 +21,7 @@ pub(crate) fn row() -> Value {
     json!({
         "title": "A Post", "url": "/a-post", "excerpt": "", "body": "<p>A post.</p>",
         "dateline": null, "author": null, "terms": [], "featured_image": null,
-        "comments_open": true
+        "comments_open": true, "comment_count": 0
     })
 }
 
@@ -40,6 +40,7 @@ pub(crate) fn single() -> Value {
     ctx["body"] = json!("<p>Sample body.</p>");
     ctx["terms"] = json!([]);
     ctx["comments_open"] = json!(true);
+    ctx["comment_count"] = json!(0);
     ctx
 }
 
@@ -128,6 +129,11 @@ pub(crate) fn term_archive_heading(name: &str, description: Option<&str>, total:
 /// A month archive's heading in the real context's shape.
 pub(crate) fn date_archive_heading(name: &str, total: usize) -> Value {
     crate::content::sample_date_archive(name, total, 2024, Some(3), None)
+}
+
+/// An author archive's heading in the real context's shape.
+pub(crate) fn author_archive_heading(name: &str, total: usize) -> Value {
+    crate::content::sample_author_archive(name, total, "/author/contract-probe")
 }
 
 /// The listing-body probe's text and its opening tag (see [`listing_with_probe_body`]).

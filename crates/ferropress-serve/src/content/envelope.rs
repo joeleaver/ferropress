@@ -170,6 +170,10 @@ pub(crate) enum CachedFront {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct CachedHomePost {
+    /// The post's id, which its live `comment_count` is read by. Not `#[serde(default)]`: a
+    /// listing envelope baked before this field fails to deserialize and is rebuilt on first
+    /// access, rather than every row reading the count of post 0.
+    pub id: u64,
     /// The post title (galley card headline + link text).
     pub title: String,
     /// The post permalink (`"/<slug>"`).
@@ -317,6 +321,28 @@ pub(crate) struct CachedDateArchive {
     pub rows: Vec<CachedHomePost>,
     /// Every published post in the period (before slicing to one page): the heading's count and
     /// the pager's arithmetic. Never 0 — an empty period is a 404, not an empty archive.
+    pub total: usize,
+    /// The 1-based page number this envelope holds.
+    pub page: usize,
+}
+
+/// The cached, content-stable render of ONE page of an author archive (`/author/{slug}`): the
+/// author's published posts, newest first. The heading (the author's display name) is composed
+/// live from the author directory; the rows bake exactly what a term archive's rows do.
+///
+/// The author's user id is baked so a hit can be checked against the user the path resolves
+/// to now, like [`CachedTermArchive::term_id`]: a slug that passed to another account (one was
+/// deleted, another given its slug) never serves the first one's posts. `deny_unknown_fields`
+/// for the shared fail-closed self-heal.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct CachedAuthorArchive {
+    /// The `User` whose posts this archive lists.
+    pub user_id: u64,
+    /// This page's rows (the same row shape as the galley and term archives).
+    pub rows: Vec<CachedHomePost>,
+    /// Every published post of the author (before slicing to one page): the heading's count
+    /// and the pager's arithmetic. Never 0 — an author with none is a 404.
     pub total: usize,
     /// The 1-based page number this envelope holds.
     pub page: usize,

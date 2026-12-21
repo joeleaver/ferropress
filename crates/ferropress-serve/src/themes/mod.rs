@@ -142,6 +142,9 @@ struct ThemeSources {
 struct PageTemplateSource {
     name: String,
     label: String,
+    /// How many of the site's newest posts the template lists as `recent_posts`, when its
+    /// manifest entry opts in (`recent_posts = 5`); `None` lists none.
+    recent_posts: Option<usize>,
     source: String,
 }
 
@@ -177,6 +180,14 @@ impl ThemeSources {
             out.push((SEARCH_TEMPLATE.to_owned(), search.clone()));
         }
         out
+    }
+
+    /// The declared page templates that list recent posts, `(name, count)`.
+    fn recent_posts_templates(&self) -> Vec<(String, usize)> {
+        self.page_templates
+            .iter()
+            .filter_map(|t| Some((t.name.clone(), t.recent_posts?)))
+            .collect()
     }
 
     /// The page templates the theme declares, `(name, label)`.
@@ -215,9 +226,10 @@ struct ThemeManifest {
     /// (see [`settings`]). Absent → none.
     settings: Option<settings::RawSettings>,
     /// The page templates the theme adds, as a `[page_templates]` table of
-    /// `name = "Human Label"`; each needs its file `page-<name>.html` (see
-    /// [`crate::page_templates`]). Absent → only the built-in Default and Full width.
-    page_templates: Option<BTreeMap<String, String>>,
+    /// `name = "Human Label"` or `name = { label = "Human Label", recent_posts = 5 }`; each
+    /// needs its file `page-<name>.html` (see [`crate::page_templates`] and
+    /// [`page_template_load`]). Absent → only the built-in Default and Full width.
+    page_templates: Option<BTreeMap<String, toml::Value>>,
     /// The block styles the theme declares, as `[block_styles.<name>]` tables (see
     /// [`crate::block_styles`]). Absent → none.
     block_styles: Option<BTreeMap<String, block_styles::RawBlockStyle>>,
@@ -614,6 +626,9 @@ fn register_engine_within(
     theme.add_template(PAGE_WIDE_TEMPLATE.to_owned(), sources.page_wide.clone())?;
     for template in &sources.page_templates {
         theme.add_template(template.file(), template.source.clone())?;
+        if let Some(count) = template.recent_posts {
+            theme.set_recent_posts(template.file(), count);
+        }
     }
     if let Some(not_found) = &sources.not_found {
         theme.add_template(NOT_FOUND_TEMPLATE.to_owned(), not_found.clone())?;
@@ -648,6 +663,7 @@ pub(crate) mod host_retry;
 mod listing;
 pub mod live;
 mod load;
+mod page_template_load;
 pub mod preview;
 pub mod recheck;
 mod samples;
@@ -668,6 +684,8 @@ mod files_tests;
 mod host_failed_tests;
 #[cfg(test)]
 mod page_template_tests;
+#[cfg(test)]
+mod recent_posts_tests;
 #[cfg(test)]
 mod reload_tests;
 #[cfg(test)]

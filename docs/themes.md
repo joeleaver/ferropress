@@ -67,6 +67,7 @@ sidebar = "Sidebar"
 
 [page_templates]                     # optional, see "Page templates"
 chapter = "Chapter"
+showcase = { label = "Showcase", recent_posts = 4 }   # see "Recent posts on a page"
 
 [listing]                            # optional, see "Listing excerpts"
 excerpt_chars = 270
@@ -89,7 +90,7 @@ max = 10
 | `name` | The label the admin shows. Defaults to `id`. |
 | `[menus]` | The nav locations the theme renders, as `key = "Label"`. The admin assigns a menu to each; templates read it as `nav.<key>`. Absent or empty means one location, `primary`. |
 | `[widget_areas]` | The widget areas the theme renders, as `key = "Label"`. Keys use ASCII letters, digits, `-` and `_`, and may not start with `_`. Templates read an area as `widgets.<key>` (or `widgets["below-post"]` for a key with a `-`). Every page gets `widgets`, so an area may be drawn in any template core renders: `base.html` (every page), `single.html`, `page-wide.html`, a declared page template's `page-<name>.html`, `home.html` (the front page and archives), `404.html` or `form.html`. The [contract check](#checking-a-theme-against-the-contract) passes an area that at least one of them shows; one drawn in none of them (only in a partial no page includes, say) fails. Absent means none. |
-| `[page_templates]` | The theme's own page templates, as `name = "Label"`, each rendered from `page-<name>.html`. See [Page templates](#page-templates). |
+| `[page_templates]` | The theme's own page templates, as `name = "Label"`, or as a table `name = { label = "Label", recent_posts = 4 }` for one that also lists the site's newest posts, each rendered from `page-<name>.html`. See [Page templates](#page-templates) and [Recent posts on a page](#recent-posts-on-a-page). |
 | `[settings.<key>]` | An option the site owner can set in the admin, read by templates as `theme_settings.<key>`. See [Theme options](#theme-options). |
 | `[listing]` | How listings present their rows. `excerpt_chars` is the length of a row's derived excerpt. See [Listing excerpts](#listing-excerpts). |
 | `[block_styles.<name>]` | A named look an author can give a block, drawn by the theme's CSS. See [Block styles](#block-styles). |
@@ -102,7 +103,7 @@ A listing row's `post.excerpt` is the excerpt the author wrote, shown whole. Whe
 wrote none, it is derived from the post's body: its plain text, cut at a word boundary to at
 most `excerpt_chars` characters, with `…` when anything was cut. `excerpt_chars` defaults to
 155 and may be any whole number from 20 to 1000 (WordPress sites commonly showed about 270).
-It applies to every listing: the home page, the posts page, term archives and date archives. It does not
+It applies to every listing: the home page, the posts page, term archives, date archives and author archives. It does not
 change an excerpt the author wrote, nor the page's meta description (the author's excerpt, or
 else one derived from the body at 155 characters).
 
@@ -237,8 +238,8 @@ key both set and reset). Nothing is written then. The same reads and writes are 
 | `base.html` | Not rendered on its own. The others `{% extends "base.html" %}` and fill its blocks. |
 | `single.html` | A post, or a page with the default template. Also the front page when the site uses a static page as its front page (`is_home` is then `true`). |
 | `page-wide.html` | A page whose template is set to **Full width** in the editor. Same context as `single.html`. |
-| `page-<name>.html` | A page whose template is set to one the manifest declares in `[page_templates]`. Same context as `single.html`. See [Page templates](#page-templates). |
-| `home.html` | The list of latest posts and its older pages: on the front page (`/page/2`, …), or on the posts page when the site has one (`/blog`, `/blog/page/2`, …; see [The posts page](#the-posts-page)). Also every term archive (`/category/…`, `/tag/…`) and every date archive (`/2024`, `/2024/03`, `/2024/03/15`). `archive` is set only on an archive, `posts_page` only on the posts page's list. |
+| `page-<name>.html` | A page whose template is set to one the manifest declares in `[page_templates]`. Same context as `single.html`, plus `recent_posts` when its entry opts in. See [Page templates](#page-templates). |
+| `home.html` | The list of latest posts and its older pages: on the front page (`/page/2`, …), or on the posts page when the site has one (`/blog`, `/blog/page/2`, …; see [The posts page](#the-posts-page)). Also every term archive (`/category/…`, `/tag/…`), every date archive (`/2024`, `/2024/03`, `/2024/03/15`) and every author archive (`/author/ada-lovelace`). `archive` is set only on an archive, `posts_page` only on the posts page's list. |
 | `404.html` | Any URL with nothing to show. Optional: without it, core serves a plain fallback page. |
 | `form.html` | The page a visitor sees after posting a [form](#forms) without JavaScript: sent, or the form again with the errors, or why it was refused. Optional: without it, core serves a plain fallback page. |
 | `search.html` | The [search results page](#search) (`/?s=words`). Optional: without it, core serves a plain fallback page. |
@@ -287,6 +288,53 @@ API's and MCP's page answers say so with `template_unavailable: true`. A save ma
 value but not newly choose one the active theme lacks. Before an edited theme is published,
 the [validation gate](#edited-themes-serving-the-live-revision) warns about pages whose
 template the draft no longer declares.
+
+#### Recent posts on a page
+
+A page template can also list the site's newest posts after the page's own text, as the
+showcase or landing templates of many WordPress themes do. Give its `[page_templates]` entry a
+table instead of a label, with a `recent_posts` count:
+
+```toml
+[page_templates]
+chapter = "Chapter"
+showcase = { label = "Showcase", recent_posts = 4 }
+
+# the same, as a table of its own
+[page_templates.landing]
+label = "Landing"
+recent_posts = 6
+```
+
+- `label` is the label, as in the short form (blank or absent shows the name). `recent_posts`
+  is a whole number from 1 to 20. A table with neither is an ordinary page template; any
+  other key, or any other kind of value, refuses the theme with a message naming the entry.
+- A page rendered with that template gets `recent_posts`: the newest published posts, newest
+  first by publish date, at most that many (fewer on a site with fewer posts; an empty list on
+  one with none). Each entry has every field of a listing's [`posts[]`](#context-reference):
+  title, URL, excerpt, dateline, author, featured image, term chips, `comments_open`, and the
+  whole `body`, so a template can show the newest post in full or up to its
+  [read-more break](#read-more) (`lead`, `has_more`, `more_text`). As in a listing, the
+  anchor a row's body carries is prefixed with the post's id (`id="12-more"`), so it never
+  clashes with the page's own.
+- Every other template's context has no `recent_posts` at all, and nothing is read or built for
+  it: a theme pays for the list only on the pages that show it.
+- The list stays true on pre-rendered pages. It is not baked into the page: the rows for each
+  count are cached once, beside the post listing's, and composed into the page on every
+  request, as the menus are. Any post change that can change a listing (a publish, an edit, a
+  new title or publish date, an unpublish, a trash or a delete) refreshes them with the
+  listing, so the page shows the change on its next request without being rebuilt itself.
+  This holds for a page shown as the static front page and for a page's preview too.
+- Like every template, one that opts in must render when the theme loads, here with two sample
+  posts (one with a break, one untitled with none) and with an empty list. The [contract
+  check](#checking-a-theme-against-the-contract)'s `recent-posts` step renders it with probe
+  posts and fails it unless it shows the title and the URL of at least one of them. A template that
+  does not opt in is not checked, so no existing theme is affected.
+
+The example theme's `page-showcase.html` shows the page, then its newest post up to its break
+and three more as links.
+
+New in the release after 0.14.0.
 
 ### What a template may call, and how long it may run
 
@@ -339,6 +387,8 @@ template, but not one that only blows up on real content they don't render.
 | `/<taxonomy>/<term>[/<child>…]` and `…/page/2` | A term archive (`home.html`), its posts and its descendants' posts. |
 | `/<taxonomy>/<term>/feed`, `…/feed/atom` | The term archive's RSS and Atom feeds (its newest posts, as many as **Feed items**). |
 | `/2024`, `/2024/03`, `/2024/03/15` and `…/page/2` | A date archive (`home.html`): the posts published in that year, month or day, on the site timezone's calendar. Off when **Settings › Reading › Date archives** is off. Only the zero-padded spelling counts (`/2024/3` is not one), and a period with no posts is a 404. |
+| `/author/<author>` and `…/page/2` | An author archive (`home.html`): the author's published posts, newest first. `<author>` is the account's author address, made from its display name when the account is made and kept through a rename (Users shows it; *Author archives* has the one exception). Off when **Settings › Reading › Author archives** is off, and an author with no published posts is a 404. |
+| `/author/<author>/feed`, `…/feed/atom` | The author archive's RSS and Atom feeds. |
 | `/feed.xml`, `/feed.atom` | The site's RSS and Atom feeds. |
 | `/comments/feed`, `/comments/feed/atom` | The newest approved comments on published posts and pages. |
 | `/?s=words`, `/?s=words&paged=2` | The [search results](#search) for `words` (`search.html`). |
@@ -353,10 +403,30 @@ URL. When two could claim one address, the first of these wins:
 4. the posts page's list and its pages;
 5. a redirect recorded in **Redirects**;
 6. a published post or page;
-7. a date archive.
+7. a date archive;
+8. an author archive and its feeds.
 
 So a post slugged `2024`, or a page at `2024/03`, keeps its address, and the date archive there
-is simply not served; nothing has to be reserved for date archives.
+is simply not served; nothing has to be reserved for date archives. A page at
+`author/ada-lovelace` likewise keeps that address, and Ada's archive and its feeds are then not
+served.
+
+### Author archives
+
+An author archive is `home.html` with `archive.kind == "author"`: `archive.name` is the
+author's display name, `archive.feed` the author's feeds. To link a byline to it, use
+`author_url` (on a single) or `post.author_url` (on a listing row), and fall back to the bare
+name when it is null:
+
+```jinja
+{% if author_url %}<a href="{{ author_url }}" rel="author">{{ author }}</a>{% else %}{{ author }}{% endif %}
+```
+
+The address shows only what a byline already does: it is made from the display name, never
+the username or the email. It is kept through a rename, so links to it keep working, with one
+exception: an account made without a display name bylines as its username, so its first
+address is the username's slug form, and its first rename makes the address again from the new
+name. An archive's old address is then a 404.
 
 ### The posts page
 
@@ -388,7 +458,8 @@ page*, picks the **Homepage**, and picks a **Posts page** (`reading.show_on_fron
 
 Every variable a template can read, with the templates that receive it (`all` means `single`,
 the page templates, `home`, `404`, `form` and `search`; `form` is `form.html`, `search` is `search.html`; `single` here includes `page-wide` and every declared
-`page-<name>`). `a[].b` is field `b` of
+`page-<name>`; `recent` is a page template whose entry opts in to
+[recent posts](#recent-posts-on-a-page), which also gets everything `single` does). `a[].b` is field `b` of
 each item of list `a`; `<location>` and `<area>` stand for the keys your manifest declares.
 "or null" means the value may be missing; test it with `{% if … %}`.
 
@@ -444,6 +515,7 @@ custom menu link (`nav.<location>[].href`) is sent as the author wrote it.
 | `kicker` | string or null | single | A short label beside the dateline. Core leaves it null today; a theme that shows it must handle null. |
 | `dateline` | string or null | single | The publish date, formatted per the site's date settings; null when the entry has never been published (a draft preview). |
 | `author` | string or null | single | The author's display name. |
+| `author_url` | string or null | single | The author's archive (`/author/ada-lovelace`), to link the byline to; null on a page, when author archives are off, and when the author has no archive. |
 | `author_initials` | string | single | The author's initials, for an avatar placeholder; empty when there is no author. |
 | `featured_image` | string or null | single | URL of the featured image. |
 | `featured_image_srcset` | string or null | single | Its responsive `srcset` (downscaled variants and the original); null when it has none. See [Responsive images](#responsive-images). |
@@ -462,6 +534,29 @@ custom menu link (`nav.<location>[].href`) is sent as the author wrote it.
 | `newer.title` | string | single | Its title. Can be empty. |
 | `newer.url` | string | single | Its URL. |
 | `comments_open` | bool | single | The entry takes new comments. `false` once its author closed them, or while the site's comments are closed (Settings › Discussion); the comments island then lists the approved comments and says "Comments are closed" instead of showing its form. See [Closed comments](#closed-comments). |
+| `comment_count` | number | single | How many approved comments the entry has, replies included; pending, spam and trashed ones never count. Read when the page is served, so approving, unapproving, spamming or deleting a comment changes it at once, cached pages included. See [Comment counts](#comment-counts). |
+| `recent_posts` | list | recent | The site's newest published posts, newest first, at most the template's `recent_posts` count. Absent from every other template. See [Recent posts on a page](#recent-posts-on-a-page). |
+| `recent_posts[].title` | string | recent | As `posts[].title`. |
+| `recent_posts[].url` | string | recent | As `posts[].url`. |
+| `recent_posts[].excerpt` | string | recent | As `posts[].excerpt`, at the theme's `[listing]` length. |
+| `recent_posts[].body` | HTML | recent | As `posts[].body`. |
+| `recent_posts[].lead` | HTML | recent | As `posts[].lead`. |
+| `recent_posts[].has_more` | bool | recent | As `posts[].has_more`. |
+| `recent_posts[].more_text` | string or null | recent | As `posts[].more_text`. |
+| `recent_posts[].dateline` | string or null | recent | As `posts[].dateline`. |
+| `recent_posts[].author` | string or null | recent | As `posts[].author`. |
+| `recent_posts[].author_url` | string or null | recent | As `posts[].author_url`. |
+| `recent_posts[].featured_image` | string or null | recent | As `posts[].featured_image`. |
+| `recent_posts[].featured_image_srcset` | string or null | recent | As `posts[].featured_image_srcset`. |
+| `recent_posts[].featured_image_width` | number or null | recent | As `posts[].featured_image_width`. |
+| `recent_posts[].featured_image_height` | number or null | recent | As `posts[].featured_image_height`. |
+| `recent_posts[].comments_open` | bool | recent | As `posts[].comments_open`. |
+| `recent_posts[].comment_count` | number | recent | As `posts[].comment_count`. |
+| `recent_posts[].terms` | list | recent | As `posts[].terms`. |
+| `recent_posts[].terms[].name` | string | recent | As `terms[].name`. |
+| `recent_posts[].terms[].href` | string | recent | As `terms[].href`. |
+| `recent_posts[].terms[].taxonomy` | string | recent | As `terms[].taxonomy`. |
+| `recent_posts[].terms[].hierarchical` | bool | recent | As `terms[].hierarchical`. |
 | `posts` | list | home | The posts on this page of the list. |
 | `posts[].title` | string | home | The post title. Can be empty (see below). |
 | `posts[].url` | string | home | The post's URL. |
@@ -472,11 +567,13 @@ custom menu link (`nav.<location>[].href`) is sent as the author wrote it.
 | `posts[].more_text` | string or null | home | The break's own link text, when the author gave one (`<!--more Keep reading-->`); null to use the theme's words. |
 | `posts[].dateline` | string or null | home | Its formatted publish date. |
 | `posts[].author` | string or null | home | Its author's display name. |
+| `posts[].author_url` | string or null | home | As `author_url`, for that row's author. |
 | `posts[].featured_image` | string or null | home | URL of its featured image. |
 | `posts[].featured_image_srcset` | string or null | home | As `featured_image_srcset`. |
 | `posts[].featured_image_width` | number or null | home | As `featured_image_width`. |
 | `posts[].featured_image_height` | number or null | home | As `featured_image_height`. |
 | `posts[].comments_open` | bool | home | As `comments_open`, for that row's entry: `false` once its author closed comments, or while the site's are closed. |
+| `posts[].comment_count` | number | home | As `comment_count`, for that row's post. |
 | `posts[].terms` | list | home | Its categories and tags. |
 | `posts[].terms[].name` | string | home | As `terms[].name`. |
 | `posts[].terms[].href` | string | home | As `terms[].href`. |
@@ -488,18 +585,18 @@ custom menu link (`nav.<location>[].href`) is sent as the author wrote it.
 | `pager.page` | number | home | This page's number, from 1. |
 | `pager.total_pages` | number | home | How many pages the list has. |
 | `total` | number | home | How many posts this listing holds across all its pages: every published post on the front page, the archive's posts on an archive (the same as `archive.total`). |
-| `archive` | object or null | home | Set on a term archive (`/category/…`, `/tag/…`) or a date archive (`/2024`, `/2024/03`, `/2024/03/15`); null on the front page. |
-| `archive.kind` | string | home | `"term"` or `"date"`. |
-| `archive.name` | string | home | The heading: the term's name, or the period's ("2024", "March 2024", or the day in the site's date format). |
-| `archive.description` | string or null | home | The term's description; null on a date archive. |
+| `archive` | object or null | home | Set on a term archive (`/category/…`, `/tag/…`), a date archive (`/2024`, `/2024/03`, `/2024/03/15`) or an author archive (`/author/…`); null on the front page. |
+| `archive.kind` | string | home | `"term"`, `"date"` or `"author"`. |
+| `archive.name` | string | home | The heading: the term's name, the period's ("2024", "March 2024", or the day in the site's date format), or the author's display name. |
+| `archive.description` | string or null | home | The term's description; null on a date or author archive. |
 | `archive.total` | number | home | How many posts the archive lists, across all pages. |
-| `archive.taxonomy` | string or null | home | A term archive's taxonomy key (`"category"`, `"tag"`, …); null on a date archive. |
-| `archive.hierarchical` | bool | home | Whether a term archive's taxonomy is hierarchical (categories are, tags are not); false on a date archive. |
-| `archive.period` | object or null | home | A date archive's period; null on a term archive. |
+| `archive.taxonomy` | string or null | home | A term archive's taxonomy key (`"category"`, `"tag"`, …); null on a date or author archive. |
+| `archive.hierarchical` | bool | home | Whether a term archive's taxonomy is hierarchical (categories are, tags are not); false on a date or author archive. |
+| `archive.period` | object or null | home | A date archive's period; null on a term or author archive. |
 | `archive.period.year` | number | home | The year. |
 | `archive.period.month` | number or null | home | The month (1–12) on a month or day archive, else null. |
 | `archive.period.day` | number or null | home | The day of the month on a day archive, else null. |
-| `archive.feed` | object or null | home | A term archive's own feeds, to advertise in `<head>`; null on a date archive. |
+| `archive.feed` | object or null | home | A term or author archive's own feeds, to advertise in `<head>`; null on a date archive. |
 | `archive.feed.rss` | string | home | The archive's RSS feed (`/category/fiction/feed`). |
 | `archive.feed.atom` | string | home | The archive's Atom feed (`/category/fiction/feed/atom`). |
 | `posts_page` | object or null | home | Set on the list of posts when the site has a posts page (see [The posts page](#the-posts-page)): the page whose address the list is at. Null on an archive, and on a site whose list is the front page. |
@@ -1094,6 +1191,28 @@ They are filled in on every request from what is published now, as the nav menus
 publishing, unpublishing, trashing, redating, retitling or moving a post changes its
 neighbours' links at once, with no page rebuilt.
 
+## Comment counts
+
+`comment_count` on `single.html` (posts and pages) and `posts[].comment_count` on listing
+rows say how many approved comments the entry has, replies included, as WordPress's
+comment count does. Pending, spam and trashed comments never count. An imported site's
+counts are right from the start: the import brings each comment in with its WordPress
+status, and a running server counts each one as it arrives, while a server started after a
+command-line import counts them all as it starts.
+
+```jinja
+{% if comment_count %}
+  <a href="#fp-comments">{{ comment_count }} comment{{ "s" if comment_count != 1 }}</a>
+{% endif %}
+```
+
+The example theme prints it like that in the post's meta line, and on each listing row, where
+a row with none says "Leave a comment" while its comments are open.
+
+The count is read when a page is served, not baked into the cached page: a moderation decision
+changes it on the post's page and on every listing showing the post at once, and no page is
+rendered again for it, however busy the thread.
+
 ## Closed comments
 
 An author can close comments on one post or page, in its editor's Discussion section or
@@ -1437,7 +1556,8 @@ Ferropress ships a checker for the structural contract above: that every theme f
 archive hooks, that terms and archive fields reach the page, that every declared widget area reaches some page that can show it (see `[widget_areas]` in [`theme.toml`](#themetoml)), that search is not
 mounted when `features.search` is false, that a listing row's body shown as markup is not
 escaped, that every page shape renders (every declared [page template](#page-templates)
-included, with a body of several `<h2>` sections), that every literal `asset_url` reference
+included, with a body of several `<h2>` sections), that a page template opting in to
+[recent posts](#recent-posts-on-a-page) shows them (`recent-posts`), that every literal `asset_url` reference
 resolves, that a [layout](#layouts) and a spacer reach the page and the theme's
 stylesheets use their hooks, that every declared [block style](#block-styles) and
 [font size](#font-sizes) and [text colour](#text-colours) has a rule, and, when the theme ships `form.html`, that it shows every
@@ -1451,8 +1571,12 @@ filter on any documented field. For term chips it hands both a category-like chi
 (`hierarchical: true`) and a tag-like one (`hierarchical: false`), and passes when at least
 one of them shows its name and link: a theme that shows only categories
 (`terms | selectattr("hierarchical")`) passes, one that shows no chips at all fails.
-Archives are probed as both kinds: a term archive and a date archive must each show
-`archive.name` (a theme may phrase the date one differently, such as "Posts from March 2024").
+Archives are probed as every kind: a term, a date and an author archive must each show
+`archive.name` (a theme may phrase the others differently, such as "Posts from March 2024"
+or "Posts by Ada Lovelace"). Since the release after 0.14.0 that includes author archives: a
+`home.html` that names only term and date archives, with no fallback heading, now fails until
+it names an author archive too. Linking a byline to `author_url` is up to the theme; the check
+does not ask for it.
 
 Each failure names the check (such as `pager-hooks`), the template, and what in it failed
 (such as `page 1 data-fp-next`).

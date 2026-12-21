@@ -53,7 +53,10 @@ pub async fn create_user_cmd(args: CreateUserArgs) -> Result<()> {
     }
 
     let role = account.role();
-    let fields = users::new_user_fields(account.into_new_user()?);
+    let mut fields = users::new_user_fields(account.into_new_user()?);
+    ferropress_core::author_slug::add_author_slug(store.as_ref(), &mut fields)
+        .await
+        .context("choosing the author slug")?;
     let id = store
         .create(&TypeName::from(USER_TYPE), fields)
         .await

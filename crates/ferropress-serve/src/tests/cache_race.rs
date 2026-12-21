@@ -146,6 +146,7 @@ impl Race {
                     authors: &AuthorDirectory::default(),
                     menus: &crate::MenuSet::default(),
                     index: &crate::ContentIndex::default(),
+                    comment_counts: &crate::CommentCounts::default(),
                     taxonomies: &taxonomies,
                     widgets: &WidgetBoard::default(),
                     features: crate::Features::default(),

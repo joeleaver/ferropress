@@ -124,6 +124,8 @@ pub fn with_plugin_capabilities(host: PluginHost, selected: &SelectedStore) -> P
 /// every such row is dated; then the redirect-path backfill, which rewrites a
 /// redirect stored before the escaped path form in that form (see
 /// `ferropress_core::redirects`) and writes nothing once every row is; then the
+/// author slugs, which give every account without one its author archive address (see
+/// `ferropress_core::author_slug`) and write nothing once every account has one; then the
 /// typography default, which turns curled quotes on for a site with a WordPress import
 /// and no stored choice (see `ferropress_core::typography`).
 pub async fn seed_on_start(store: &dyn RhypeStore) -> Result<()> {
@@ -157,6 +159,15 @@ pub async fn seed_on_start(store: &dyn RhypeStore) -> Result<()> {
             count = paths.clashed,
             "redirects left in the decoded path form: another redirect already has their \
              source (they are still served; delete the duplicate under Redirects)"
+        );
+    }
+    let slugs = ferropress_core::author_slug::backfill_author_slugs(store)
+        .await
+        .context("giving accounts their author slugs")?;
+    if slugs.assigned > 0 {
+        tracing::info!(
+            assigned = slugs.assigned,
+            "gave accounts made before author archives their author address"
         );
     }
     // A site imported from WordPress before the typography setting existed shows its

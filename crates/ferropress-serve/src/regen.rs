@@ -4,12 +4,10 @@
 //! state when the feed reports a gap ([`FeedEvent::Resync`]).
 
 use super::*;
-
-mod setting_effects;
-
-pub(crate) use self::setting_effects::{
-    setting_change_plugin_id, setting_reshapes_date_archives, setting_reshapes_feed,
-    setting_reshapes_front, setting_reshapes_pagination, setting_reshapes_typography,
+use crate::setting_effects::{
+    setting_change_plugin_id, setting_reshapes_author_archives, setting_reshapes_date_archives,
+    setting_reshapes_feed, setting_reshapes_front, setting_reshapes_pagination,
+    setting_reshapes_typography,
 };
 
 impl ServeEngine {
@@ -281,6 +279,9 @@ impl ServeEngine {
             if setting_reshapes_date_archives(change) {
                 self.evict_date_archives(change.version).await?;
             }
+            if setting_reshapes_author_archives(change) {
+                self.evict_author_archives(change.version).await?;
+            }
             // `reading.feed_items` is the ONE `Setting` that reshapes the cached FEED's content
             // (how many entries it lists — the feed analogue of `reading.posts_per_page`
             // reshaping `/`). Every other setting composes live in the feed (title/description/
@@ -323,6 +324,12 @@ impl ServeEngine {
         // regenerating any page — the cross-entity analogue of the settings guardrail
         // above (and it avoids the guardrail-2 trap of regenerating a prolific
         // author's entire back catalogue on a single rename).
+        //
+        // The author archives are the exception: they are addressed by the author's slug,
+        // and their envelopes bake whose posts they list, so a user change that moves a slug
+        // (a new account, a slug given at start-up, a delete) evicts them all. Not gated on
+        // the handle or on whether it changed: the read path caches archives whatever THIS
+        // engine holds (the evict_front discipline), so any `User` change evicts.
         if change.type_name.as_str() == USER_TYPE {
             if let Some(authors) = &self.authors {
                 authors.apply_user_change(change);
@@ -331,6 +338,7 @@ impl ServeEngine {
                     "refreshed author directory from change feed",
                 );
             }
+            self.evict_author_archives(change.version).await?;
             return Ok(());
         }
 
@@ -403,7 +411,12 @@ impl ServeEngine {
 
         // The comments feed lists the newest approved comments: any comment change (a new one,
         // a moderation decision, an edit, a delete) can reshape it.
+        // No cached page holds a comment count: `comment_count` is composed live from the
+        // counts handle, so a moderation decision rebuilds nothing.
         if ty == COMMENT_TYPE {
+            if let Some(counts) = &self.comment_counts {
+                counts.apply_comment_change(&self.store, change).await?;
+            }
             self.evict_comments_feed(change.version).await?;
             return Ok(());
         }
@@ -437,11 +450,18 @@ impl ServeEngine {
         if let Some(index) = &self.content_index {
             let previous_href = index.current().href_of(ty, change.object_id.0);
             index.apply_content_change(change);
+            // A post's author is a link no change carries: read it now, for the count an
+            // author archive's 404 is decided by.
+            index.set_post_author(&self.store, change).await?;
             self.evict_moved_permalink(previous_href, change).await?;
         }
         // The keyword index, in place, off the same snapshot (no page holds search results).
         if let Some(search) = &self.search_index {
             search.apply_change(change);
+        }
+        // A deleted entry takes its comments with it.
+        if let Some(counts) = &self.comment_counts {
+            counts.forget_entry(change);
         }
 
         // The front page is a LISTING page this content change may also touch — a post
@@ -480,6 +500,9 @@ impl ServeEngine {
             // A post's period membership (its status and `published_at`) moves with any post
             // change, and the date archives list posts only — blunt, like the term archives.
             self.evict_date_archives(change.version).await?;
+            // And an author's archive lists their published posts, whose author is a link
+            // no change carries: blunt, like the term archives.
+            self.evict_author_archives(change.version).await?;
         }
 
         match change.kind {

@@ -85,7 +85,17 @@ pub async fn serve_path(
     match cache.get(&key).await {
         Ok(bytes) => match serde_json::from_slice::<CachedPage>(&bytes) {
             Ok(page) => {
-                return match compose_single(theme, chrome, &page, false, None, Some(path)).await {
+                return match compose_single(
+                    theme,
+                    chrome,
+                    &page,
+                    false,
+                    None,
+                    Some(path),
+                    RecentPostsSource::cached(store, custom, cache),
+                )
+                .await
+                {
                     Ok(html) => Resolved::Found(html),
                     Err(e) => Resolved::Error(e),
                 };
@@ -124,19 +134,42 @@ pub async fn serve_path(
                     tracing::warn!(%path, error = %e, "could not serialize page envelope for the cache; serving uncached render");
                 }
             }
-            match compose_single(theme, chrome, &page, false, None, Some(path)).await {
+            match compose_single(
+                theme,
+                chrome,
+                &page,
+                false,
+                None,
+                Some(path),
+                RecentPostsSource::cached(store, custom, cache),
+            )
+            .await
+            {
                 Ok(html) => Resolved::Found(html),
                 Err(e) => Resolved::Error(e),
             }
         }
-        // No post or page lives here: last, a date archive (content always wins over one).
-        Ok(None) => match date_archive::date_archive_target(chrome.settings, term_path) {
-            Some((period, page)) => {
-                date_archive::serve_date_archive(store, cache, theme, custom, chrome, period, page)
-                    .await
+        // No post or page lives here: last, a date or author archive (content always wins
+        // over one).
+        Ok(None) => {
+            if let Some((period, page)) =
+                date_archive::date_archive_target(chrome.settings, term_path)
+            {
+                return date_archive::serve_date_archive(
+                    store, cache, theme, custom, chrome, period, page,
+                )
+                .await;
             }
-            None => Resolved::NotFound,
-        },
+            match author_archive_target(chrome.settings, chrome.authors, term_path) {
+                Some(target) => {
+                    author_archive::serve_author_archive(
+                        store, cache, theme, custom, chrome, &target,
+                    )
+                    .await
+                }
+                None => Resolved::NotFound,
+            }
+        }
         Err(e) => Resolved::Error(e.into()),
     }
 }
@@ -177,7 +210,15 @@ pub(super) async fn serve_front(
     match cache.get(&key).await {
         Ok(bytes) => match serde_json::from_slice::<CachedFront>(&bytes) {
             Ok(front) => {
-                return match compose_front(theme, chrome, &front, at).await {
+                return match compose_front(
+                    theme,
+                    chrome,
+                    &front,
+                    at,
+                    RecentPostsSource::cached(store, custom, cache),
+                )
+                .await
+                {
                     Ok(html) => Resolved::Found(html),
                     Err(e) => Resolved::Error(e),
                 };
@@ -221,7 +262,15 @@ pub(super) async fn serve_front(
                     tracing::warn!(page, error = %e, "could not serialize the home envelope for the cache; serving uncached render");
                 }
             }
-            match compose_front(theme, chrome, &front, at).await {
+            match compose_front(
+                theme,
+                chrome,
+                &front,
+                at,
+                RecentPostsSource::cached(store, custom, cache),
+            )
+            .await
+            {
                 Ok(html) => Resolved::Found(html),
                 Err(e) => Resolved::Error(e),
             }

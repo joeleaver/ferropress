@@ -195,6 +195,7 @@ mod tests {
                 authors: &AuthorDirectory::default(),
                 menus: &MenuSet::default(),
                 index: &ContentIndex::default(),
+                comment_counts: &crate::CommentCounts::default(),
                 taxonomies: &TaxonomySet::default(),
                 widgets: &WidgetBoard::default(),
                 features: crate::Features::default(),

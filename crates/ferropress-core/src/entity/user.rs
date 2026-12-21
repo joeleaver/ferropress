@@ -18,6 +18,9 @@ pub struct User {
     pub uuid: String,
     /// Login / username (WP `user_login` + `user_nicename`); unique slug.
     pub slug: String,
+    /// The public name in the author archive's address (`/author/<author_slug>`), apart
+    /// from the login name; unique. See [`crate::author_slug`].
+    pub author_slug: String,
     pub display_name: String,
     /// Unique.
     pub email: String,

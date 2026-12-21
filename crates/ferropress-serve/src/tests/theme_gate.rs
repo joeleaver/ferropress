@@ -163,6 +163,7 @@ async fn seeded_site() -> Site {
         settings: Arc::new(crate::settings::load_site_settings(&store).await.unwrap()),
         authors: Arc::new(AuthorDirectory::default()),
         menus: Arc::new(crate::MenuSet::default()),
+        comment_counts: Arc::default(),
         index: Arc::new(crate::load_content_index(&store).await.unwrap()),
         taxonomies: Arc::new(crate::load_taxonomies(&store).await.unwrap()),
         widgets: Arc::new(WidgetBoard::default()),

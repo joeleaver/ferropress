@@ -40,6 +40,10 @@ pub struct UserRow {
     pub id: u64,
     pub username: String,
     pub display_name: String,
+    /// The public name in the account's author archive address, `/author/<author_slug>`
+    /// (`ferropress_core::author_slug`): made from the display name when the account was,
+    /// and kept. Empty only until start-up gives an older account one.
+    pub author_slug: String,
     pub email: String,
     pub role: Role,
     /// Whether the account has a password. One created over MCP has none until an

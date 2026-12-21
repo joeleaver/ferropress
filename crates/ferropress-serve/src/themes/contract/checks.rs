@@ -11,7 +11,6 @@ use crate::templates::{
     FORM_RESULT_TEMPLATE, HOME_TEMPLATE, NOT_FOUND_TEMPLATE, PAGE_WIDE_TEMPLATE, SEARCH_TEMPLATE,
     SINGLE_TEMPLATE,
 };
-use crate::themes::samples::SECTIONED_BODY;
 use crate::themes::{not_found_sample_context, search_sample_context};
 
 /// The three endless-scroll hook attributes, as a real (boolean) markup attribute writes them.
@@ -173,18 +172,24 @@ pub(super) fn archive_identity(theme: &ThemeUnderCheck) -> Vec<Finding> {
         }
     }
 
-    // A date archive is the same branch with a period instead of a term: its name surfaces too.
-    let mut date_archive = non_archive.clone();
-    date_archive["archive"] = probes::date_archive_heading(PROBE_NAME, 1);
-    if let Some(html) = f.render(HOME_TEMPLATE, "date archive", &date_archive)
-        && !html.contains(PROBE_NAME)
-    {
-        f.push(
-            HOME_TEMPLATE,
-            "date archive name",
-            "the injected archive.name must surface SOMEWHERE on a date archive too".to_owned(),
-            Some(&html),
-        );
+    // A date archive is the same branch with a period instead of a term, and an author
+    // archive with an author: each one's name surfaces too.
+    for (kind, heading) in [
+        ("date", probes::date_archive_heading(PROBE_NAME, 1)),
+        ("author", probes::author_archive_heading(PROBE_NAME, 1)),
+    ] {
+        let mut shape = non_archive.clone();
+        shape["archive"] = heading;
+        if let Some(html) = f.render(HOME_TEMPLATE, &format!("{kind} archive"), &shape)
+            && !html.contains(PROBE_NAME)
+        {
+            f.push(
+                HOME_TEMPLATE,
+                &format!("{kind} archive name"),
+                format!("the injected archive.name must surface SOMEWHERE on a {kind} archive too"),
+                Some(&html),
+            );
+        }
     }
 
     let mut archive_empty = non_archive;
@@ -276,8 +281,8 @@ pub(super) fn canonical_shapes_render(theme: &ThemeUnderCheck) -> Vec<Finding> {
     let single = probes::single_with_byline();
     f.render(SINGLE_TEMPLATE, "single", &single);
     f.render(PAGE_WIDE_TEMPLATE, "page-wide", &single);
-    let page = probes::page_with_sections(SECTIONED_BODY);
     for (name, _) in &theme.page_templates {
+        let page = super::recent_posts::page_probe(theme, name);
         f.render(&file_of(name), &format!("{name} page template"), &page);
     }
 
@@ -342,7 +347,7 @@ pub(super) fn chrome_shapes(theme: &ThemeUnderCheck, features: &Value) -> Vec<Sh
         shapes.push(shape(
             &file_of(name),
             &format!("{name} page template"),
-            probes::page_with_sections(SECTIONED_BODY),
+            super::recent_posts::page_probe(theme, name),
         ));
     }
     shapes.push(shape(

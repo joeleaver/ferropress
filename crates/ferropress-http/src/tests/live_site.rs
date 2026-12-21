@@ -73,6 +73,7 @@ pub(super) async fn boot_live_with_backoff(
     let site_files = SiteFileHandle::default();
     let imported_links = ImportedLinksHandle::default();
     let search_index = SearchIndexHandle::default();
+    let comment_counts = ferropress_serve::CommentCountsHandle::default();
     let menus = MenuHandle::new(load_menus(&store).await.expect("menus"));
     let content_index =
         ContentIndexHandle::new(load_content_index(&store).await.expect("content index"));
@@ -94,6 +95,7 @@ pub(super) async fn boot_live_with_backoff(
     .with_menus(menus.clone())
     .with_content_index(content_index.clone())
     .with_search_index(search_index.clone())
+    .with_comment_counts(comment_counts.clone())
     .with_taxonomies(taxonomies.clone())
     .with_widgets(widgets.clone())
     .with_resync_backoff(backoff);
@@ -109,6 +111,7 @@ pub(super) async fn boot_live_with_backoff(
         .with_menus(menus)
         .with_content_index(content_index)
         .with_search_index(search_index)
+        .with_comment_counts(comment_counts)
         .with_taxonomies(taxonomies)
         .with_widgets(widgets)
         .with_admin(AdminConfig {

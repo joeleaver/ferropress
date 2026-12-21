@@ -141,6 +141,17 @@ impl ServeEngine {
         self.cache.evict_prefix(&prefix, commit).await
     }
 
+    /// Blunt-evict the ENTIRE author-archive cache subtree ([`AUTHOR_ARCHIVE_CACHE_PREFIX`]),
+    /// the archives' feeds included, at commit `commit`. Any post change can move a post into
+    /// or out of an author's archive (its author is an eventless link, its status a scalar),
+    /// any user change can move an author slug, and the settings that move every archive's
+    /// pages or feed (posts per page, feed items, the toggle) reshape all of them; they
+    /// rebuild lazily.
+    pub(super) async fn evict_author_archives(&self, commit: u64) -> CoreResult<()> {
+        let prefix = BlobKey(AUTHOR_ARCHIVE_CACHE_PREFIX.to_owned());
+        self.cache.evict_prefix(&prefix, commit).await
+    }
+
     /// Evict the WHOLE prerender cache at commit `commit` (one floor over [`CACHE_PREFIX`]):
     /// for a change every baked body depends on, the typography setting (bodies are baked
     /// with their quotes curled or as typed), and for one whose pages can't be found out. Pages
@@ -345,7 +356,7 @@ impl ServeEngine {
             self.evict_front(commit).await?;
         }
         // A published post among the rows is in the feed and may be on any listing page:
-        // evict the feed, every later home page and every term and date archive, once each
+        // evict the feed, every later home page and every term, date and author archive, once each
         // (blunt, like a post edit's own listing eviction; they rebuild lazily on the next
         // request).
         if listed_post_bakes {
@@ -353,6 +364,7 @@ impl ServeEngine {
             self.evict_home_pagination(commit).await?;
             self.evict_term_archives(commit).await?;
             self.evict_date_archives(commit).await?;
+            self.evict_author_archives(commit).await?;
         }
         Ok(evicted)
     }

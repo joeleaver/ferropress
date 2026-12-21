@@ -85,6 +85,12 @@ may be someone else's. An author with no usable email gets `<username>@import.in
 (the `.invalid` name can never deliver mail), reported as `author_email_missing`, so
 an administrator can set the real one.
 
+An account the import makes gets its author address (its archive, `/author/<address>`) from
+its display name, as every new account does: `Ada Example` → `/author/ada-example`, with a
+`-2`, `-3`… suffix when another account has it. WordPress's own address (`/author/<nicename>`)
+is made from the login, and a site that hid its author archives may never have shown it, so it
+is not reused; it redirects instead (*Old URLs*). An adopted account keeps the address it has.
+
 ### Idempotency
 
 Every object the import creates or adopts is recorded in an `ImportRecord` keyed by
@@ -96,7 +102,7 @@ data and a stamp of the Ferropress object as the import left it:
 type ImportRecord {
     key: String @unique       # wp:example.com:post:42
     source: String @indexed   # wp:example.com
-    kind: String              # author, term, category_id, media, post, page, comment, menu, redirect
+    kind: String              # author, author_id, term, category_id, media, post, page, comment, menu, redirect
     target_type: String       # the Ferropress type written (User, Term, Media, Post, …)
     target_id: u64
     fingerprint: String       # SHA-256 of the source fields the object is made from
@@ -212,7 +218,10 @@ dropped without a word: an entry they made whose body now holds a coloured word 
 having reported `text_color_lost`. Converter 16 keeps the [read-more break](#read-more),
 which converter 15 and older removed and reported (`more_tag`): an entry they made whose
 body now holds a break counts as having reported it, and one whose only breaks this
-converter removes too (`more_dropped`, the same loss renamed) is not converted again. For a
+converter removes too (`more_dropped`, the same loss renamed) is not converted again.
+Converter 17 (the release after 0.14.0) imports a [Lightbox Block gallery](#lightbox-block-galleries),
+which converter 16 and older left out (`block_unsupported`): an entry they made whose body holds
+one counts as having reported `lightbox_lost`. For a
 version-0
 record, which kept no codes, what it reported is worked out from what each version
 changed: a body that now holds a layout or a spacer was flattened
@@ -258,7 +267,16 @@ folder the old site served from its own hosts, so links from elsewhere keep work
 `<site>.files.wordpress.com`, get no aliases: requests for them never reach the new
 site.) An old permalink's runs of `/` are read as one, as WordPress reads them.
 `/?p=123` links are rewritten wherever they appear in imported content, and answered when
-they come from elsewhere (*ID links* below). A redirect whose old path is
+they come from elsewhere (*ID links* below).
+An author's WordPress archive, `/author/<nicename>` (with `/page/<n>`, `/feed` or
+`/feed/atom` after it), 301s to the same place in the author's archive here, when nothing
+else answers that path and the author has an archive (archives on, published posts). The
+export does not carry the nicename, so this knows WordPress's default, made from the login
+(`jane.doe` → `jane-doe`); an author whose nicename was changed in WordPress is not found, and
+a redirect for it can be added in **Redirects**. A nicename that is a live author's address
+here is that author's archive. Like the old site's own archive, the redirect confirms that a
+login of that form wrote posts there, and an imported account's username is its WordPress
+login: turning author archives off stops these redirects too. A redirect whose old path is
 taken by content or by a redirect the import did not make is not created
 (`redirect_refused`); nor is an alias set that clashes with one
 (`aliases_refused`, the image is imported without them). A media item takes at most
@@ -274,6 +292,7 @@ import, a request for `/` with one of these parameters gets a 301:
 |---|---|
 | `/?p=<id>`, `/?page_id=<id>`, `/?attachment_id=<id>` | the post's or page's URL, or the image's own (as its old attachment page does); as in WordPress, any of the three finds any of them |
 | `/?cat=<id>` | the category's archive |
+| `/?author=<id>` | the author's archive (*Authors* above), while it has one |
 
 The target is looked up in the import records when the link is asked for, so it is the
 item's URL as it is now, after any later slug change. No redirect rows are made.
@@ -281,7 +300,9 @@ item's URL as it is now, after any later slug change. No redirect rows are made.
 - **Sites imported before this existed** (0.12.0 and older) need nothing for `p`, `page_id`
   and `attachment_id`: their records hold the IDs. Categories were recorded by slug only, so
   `/?cat=` answers 404 until the import is run again with the same export, which records
-  their IDs along with whatever else a re-run does (*Idempotency*).
+  their IDs along with whatever else a re-run does (*Idempotency*). Authors are the same:
+  `/?author=` needs a run of the release after 0.14.0 or later, which records author IDs
+  (`author_id` records).
 - **An ID that leads nowhere public** (never imported, or a draft, scheduled, private,
   trashed or deleted now) is the site's ordinary 404, the same for all of them, so it doesn't
   say which. WordPress answers 404 too.
@@ -296,7 +317,7 @@ item's URL as it is now, after any later slug change. No redirect rows are made.
   next.
 - **Other parameters** (`utm_source` and the like) are carried to the target; the ID
   parameters and `post_type` are not. With several ID parameters, the first of `p`,
-  `page_id`, `attachment_id`, `cat` decides; one given twice counts by its last value.
+  `page_id`, `attachment_id`, `cat`, `author` decides; one given twice counts by its last value.
 - A value that is not a whole number above 0 (`?p=abc`, `?cat=3,4`) names no ID: the
   parameter is ignored, and the front page is served as without it. A number too large to be
   an ID is a 404.
@@ -678,7 +699,8 @@ URL) and handles blocks with no HTML.
   editor nests them), quote and pullquote (citation as a final `— ` line), code
   (language from `language-x` / SyntaxHighlighter classes), preformatted, verse
   (a paragraph with line breaks), separator, image (caption, alignment, link,
-  width), gallery (columns; old and 5.9+ formats), embed, details.
+  width), gallery (columns; old and 5.9+ formats), embed, details; a plugin's
+  [Lightbox Block gallery](#lightbox-block-galleries).
 - An image, embed, table or list met inside a paragraph splits the paragraph
   around it; so does a [read-more break](#read-more) (`<!--more-->`), which is kept.
 - **Which picture an image shows**: the one the `<img>` itself names, as WordPress
@@ -690,6 +712,24 @@ URL) and handles blocks with no HTML.
   the old one: when the two disagree, the image's own is shown and the disagreement is
   reported (`image_id_mismatch`, naming both ids, or the id and the uploads file the
   image's `src` names when no attachment claims that file).
+
+### Lightbox Block galleries
+
+The Lightbox Block plugin's block (`wp:lbb/lightbox`) saves no HTML: its pictures are in
+its attributes. One whose `lightboxType` is `gallery` becomes a gallery block: one image
+per item, in order, showing the item's picture (`content`) as an image with that `src`
+would ([Content conversion](#content-conversion)), with the alt text of the attachment
+it is a file of, the item's caption under it (HTML; the plugin shows it in its popup, and
+under the picture only when set to), and a link to the full-size picture in the media
+library. The gallery has the block's desktop column count, or the plugin's 3.
+An item's `thumbnail` is never read or fetched (old blocks saved the plugin vendor's
+demo picture there). What the gallery can't hold is reported: a picture that is not an
+imported attachment (`media_unresolved`, or `external_image` for one on another site,
+which an import that [fetches images](#images-from-other-sites) fetches), each becoming a
+link after the gallery; an item that is not a picture or names none
+(`lightbox_item_dropped`); the masonry layout (`lightbox_layout_dropped`); a gallery with no pictures, and any other kind
+of lightbox (a button, a video, content), which is not imported (`block_unsupported`).
+The plugin's enlarge-on-click (its popup) is not carried over.
 
 ### Embeds
 
@@ -1099,6 +1139,9 @@ could not be imported).
 | `more_dropped` | Note | a [read-more break](#read-more) that can't be kept: a second one, one inside another block (a list, quote, layout's column, caption, heading), one in text kept plain, or one in a comment → removed |
 | `more_text_dropped` | Note | a [read-more break's](#read-more) own link text past 120 characters → the break kept, the theme's words shown in its place; the text in the report |
 | `more_noteaser_dropped` | Note | `<!--noteaser-->`, a `core/more` block's *Hide the excerpt on the full content page* → dropped: a post's page shows its whole body |
+| `lightbox_item_dropped` | Warning | an item of a [Lightbox Block gallery](#lightbox-block-galleries) that is not a picture (a video, audio, content, or no type) or names no picture → left out; the item's URL in the report, or the block's opening comment when it names none |
+| `lightbox_layout_dropped` | Note | a [Lightbox Block gallery](#lightbox-block-galleries) with the masonry layout → an even grid |
+| `lightbox_lost` | Note | never reported by this converter: what converter 16 and older did with a Lightbox Block gallery (left it out), named so a re-run converts those entries again ([Re-running after an upgrade](#re-running-after-an-upgrade)) |
 | `more_tag` | Note | never reported by this converter: what converter 15 and older did with every read-more break (removed it), named so a re-run converts those entries again ([Re-running after an upgrade](#re-running-after-an-upgrade)) |
 | `page_break_dropped` | Warning | `<!--nextpage-->` → removed; the pages become one |
 | `footnotes_as_list` | Note | block-editor footnotes → a numbered list at the end |

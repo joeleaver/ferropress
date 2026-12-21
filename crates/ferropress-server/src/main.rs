@@ -48,11 +48,11 @@ use ferropress_secrets_env::EnvSecretStore;
 use ferropress_serve::themes::live::LiveThemes;
 use ferropress_serve::themes::stored::StoredThemes;
 use ferropress_serve::{
-    AuthorsHandle, Clock, ContentIndexHandle, HookBridge, ImportedLinksHandle, MediaAliasHandle,
-    MenuHandle, RedirectHandle, ScheduledPublisher, SearchIndexHandle, ServeEngine, SettingsHandle,
-    SiteFileHandle, TaxonomyHandle, ThemeHandle, ThemeRegistry, WidgetHandle, backfill_page_paths,
-    load_author_directory, load_content_index, load_menus, load_site_settings, load_taxonomies,
-    load_widget_board,
+    AuthorsHandle, Clock, CommentCountsHandle, ContentIndexHandle, HookBridge, ImportedLinksHandle,
+    MediaAliasHandle, MenuHandle, RedirectHandle, ScheduledPublisher, SearchIndexHandle,
+    ServeEngine, SettingsHandle, SiteFileHandle, TaxonomyHandle, ThemeHandle, ThemeRegistry,
+    WidgetHandle, backfill_page_paths, load_author_directory, load_content_index, load_menus,
+    load_site_settings, load_taxonomies, load_widget_board,
 };
 
 /// The `SecretStore` key holding the admin session signing secret. When unset, the
@@ -182,6 +182,9 @@ async fn run_server(cfg: ServerConfig) -> Result<()> {
     // What the site's imports made of each WordPress ID (`/?p=42`), shared the same way and
     // loaded by `start_regen`; the regen loop applies each `ImportRecord` change to it.
     let imported_links = ImportedLinksHandle::default();
+    // Every entry's approved-comment count, shared the same way and loaded by `start_regen`;
+    // the regen loop applies each `Comment` change to it, and templates read it live.
+    let comment_counts = CommentCountsHandle::default();
 
     // Seed the live nav-menu set + content index from the store ONCE at boot. Both handles are
     // shared with the HTTP read path (`AppState`) and the regen loop (`ServeEngine`): the loop
@@ -310,6 +313,7 @@ async fn run_server(cfg: ServerConfig) -> Result<()> {
         .with_menus(menus.clone())
         .with_content_index(content_index.clone())
         .with_search_index(search_index.clone())
+        .with_comment_counts(comment_counts.clone())
         .with_taxonomies(taxonomies.clone())
         .with_widgets(widgets.clone());
     // Serve the built wasm island bundle at `/_fp/islands` (the page chrome emits
@@ -328,6 +332,7 @@ async fn run_server(cfg: ServerConfig) -> Result<()> {
         .with_menus(menus.clone())
         .with_content_index(content_index.clone())
         .with_search_index(search_index.clone())
+        .with_comment_counts(comment_counts.clone())
         .with_taxonomies(taxonomies.clone())
         .with_widgets(widgets.clone())
         .with_islands_dir(cfg.islands_dir.clone())
