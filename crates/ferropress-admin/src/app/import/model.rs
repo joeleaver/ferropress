@@ -7,7 +7,7 @@ use crate::api::{ExportCounts, ImportJob, ImportProgress, ImportResult};
 pub(super) const STEPS: [(&str, &str); 7] = [
     ("authors", "Authors"),
     ("terms", "Categories and tags"),
-    ("media", "Images"),
+    ("media", "Images and files"),
     ("entries", "Posts and pages"),
     ("comments", "Comments"),
     ("menus", "Menus"),

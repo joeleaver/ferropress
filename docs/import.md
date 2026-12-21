@@ -646,6 +646,11 @@ it at under **Site → Site files**; import again after that. Video, audio, offi
 and archives are types a site file can't have. Adding files also takes the `ManageSiteFiles`
 capability, which every Administrator has.
 
+**Nor is one outside an uploads folder.** An export says itself where its files were, and a
+file at the site's root or under a hidden folder can speak for the whole site (`/ads.txt`, a
+certificate authority's check under `/.well-known/`). A document there is
+`non_image_attachment` too, for you to upload if it belongs there.
+
 **Links.** Whenever a site file holds the path a link to the old site names, however it came
 to be there, the link becomes that path here, its query and fragment kept (`#page=3`): in
 posts and pages, menus and old attachment pages. So a standalone page (`/tool.html`) uploaded
@@ -661,8 +666,10 @@ back).
 **When it can't be.** `file_failed` says why: the file can't be read or fetched, what came
 back is a web page rather than the document (as a site that is gone often answers), the
 address is one a site file can't have (a space or accented letter in the name) or something
-else holds it, or the site has as many files as it may hold ([limits](site-files.md)). Links
-to it keep pointing at the old site. A dry run reports the last three.
+else holds it, the site has as many files as it may hold ([limits](site-files.md)), or a text
+or CSV file isn't UTF-8 (one saved by an older Excel, say: save it as UTF-8 and upload it
+under Site files). Links to it keep pointing at the old site. A dry run, which reads no file,
+reports the address and the number of files.
 
 ### Media downloads
 

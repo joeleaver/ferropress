@@ -93,22 +93,29 @@ async fn import_one<M: MediaSource>(
     let aliases = alias_paths(run, &subject, bases, att);
     let fingerprint = fingerprint_of(att, &alt, &aliases);
     let id_key = att.id.to_string();
-    let current = match run
+    // A record of a site file is of what this attachment was before its file was replaced
+    // with an image: nothing has been made of the image yet.
+    let recorded = run
         .ledger
         .record(KIND, &id_key)
         .filter(|r| r.target_type == MEDIA_TYPE)
-    {
-        Some(r) => existing(run, r.target_id).await?,
+        .map(|r| r.target_id);
+    let current = match recorded {
+        Some(id) => existing(run, id).await?,
         None => None,
     };
-    let plan = run.ledger.plan(
-        &mut run.report,
-        &subject,
-        KIND,
-        &id_key,
-        &fingerprint,
-        current.as_ref().map(|e| e.stamp.as_str()),
-    );
+    let plan = if recorded.is_none() {
+        Plan::Create
+    } else {
+        run.ledger.plan(
+            &mut run.report,
+            &subject,
+            KIND,
+            &id_key,
+            &fingerprint,
+            current.as_ref().map(|e| e.stamp.as_str()),
+        )
+    };
     let (made, did, stamp) = match plan {
         Plan::Conflict => {
             if let Some(e) = &current {

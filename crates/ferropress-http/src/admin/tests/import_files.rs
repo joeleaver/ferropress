@@ -385,3 +385,109 @@ async fn a_file_with_no_place_here_is_reported_without_fetching_it() {
     assert_eq!(source.asked.lock().unwrap().len(), 2, "the pictures only");
     assert!(count(&store, PAGE_TYPE).await > 0, "the rest is imported");
 }
+
+/// The export says where a file was, and may be made up to claim this site's domain.
+#[tokio::test]
+async fn a_file_outside_an_uploads_folder_is_for_a_person_to_place() {
+    let dir = tempfile::tempdir().unwrap();
+    let (_, state, who) = site(dir.path()).await;
+    let at = |id, path: &str| {
+        let url = format!(
+            "<wp:attachment_url><![CDATA[{OLD}{path}]]></wp:attachment_url>{}",
+            meta("_wp_attached_file", "2024/03/notes.txt")
+        );
+        item(id, "attachment", &format!("/item-{id}/"), "", &url)
+    };
+    let export = with(&[
+        at(70, "/.well-known/pki-validation/fileauth.txt"),
+        at(71, "/ads.txt"),
+        at(72, "/%2Ewell-known/security.txt"),
+    ]);
+    let source = Uploads::default();
+    let o = apply(&state, &who, &export, &source).await;
+    assert!(paths(&state, &who).await.is_empty());
+    assert_eq!(under(&o, "non_image_attachment").len(), 3);
+    assert_eq!(source.asked.lock().unwrap().len(), 2, "the pictures only");
+}
+
+#[tokio::test]
+async fn a_document_whose_address_changed_comes_in_at_the_new_one_unless_edited_here() {
+    let dir = tempfile::tempdir().unwrap();
+    let (_, state, who) = site(dir.path()).await;
+    let source = Uploads::default();
+    let before = with(&[
+        attachment(70, OLD, "2024/03/report.pdf"),
+        attachment(71, OLD, "2024/03/plan.pdf"),
+    ]);
+    apply(&state, &who, &before, &source).await;
+    let plan = "/wp-content/uploads/2024/03/plan.pdf";
+    put(&state, &who, plan, b"%PDF-1.4\nMine", true).await;
+
+    let after = with(&[
+        attachment(70, OLD, "2024/03/report-2.pdf"),
+        attachment(71, OLD, "2024/03/plan-2.pdf"),
+    ]);
+    let o = apply(&state, &who, &after, &source).await;
+    let edited = under(&o, "edited_locally");
+    assert_eq!(edited.len(), 1);
+    assert_eq!(edited[0].subject.wp_id, Some(71));
+    let new = "/wp-content/uploads/2024/03/report-2.pdf";
+    assert_eq!(paths(&state, &who).await, [plan, new, REPORT]);
+    let again = apply(&state, &who, &after, &source).await;
+    assert!(again.tally.values().all(|t| !t.wrote()));
+}
+
+/// WordPress keeps an attachment's id when its file is replaced, by one of another type too.
+#[tokio::test]
+async fn an_image_replaced_with_a_document_and_back_is_not_taken_for_deleted() {
+    let dir = tempfile::tempdir().unwrap();
+    let (store, state, who) = site(dir.path()).await;
+    let source = Uploads::default();
+    for file in ["report.png", "report.pdf", "report-2.png"] {
+        let export = with(&[attachment(70, OLD, &format!("2024/03/{file}"))]);
+        let o = apply(&state, &who, &export, &source).await;
+        assert!(under(&o, "deleted_locally").is_empty(), "{file}");
+        assert_eq!(tally(&o, "media").conflicts, 0, "{file}");
+    }
+    assert_eq!(paths(&state, &who).await, [REPORT]);
+    assert_eq!(count(&store, "Media").await, 4);
+}
+
+/// A WordPress in a folder keeps its uploads there, which a CDN's address doesn't show.
+#[tokio::test]
+async fn a_cdn_document_of_a_site_in_a_folder_goes_in_that_folder() {
+    let dir = tempfile::tempdir().unwrap();
+    let (_, state, who) = site(dir.path()).await;
+    let mut export = with(&[attachment(
+        70,
+        "https://cdn.example.net",
+        "2024/03/report.pdf",
+    )]);
+    // Only the CDN's: nothing else says where this site's uploads were.
+    export
+        .items
+        .retain(|i| i.post_type != "attachment" || i.id == 70);
+    export.base_site_url = format!("{OLD}/blog");
+    apply(&state, &who, &export, &Uploads::default()).await;
+    assert_eq!(paths(&state, &who).await, [format!("/blog{REPORT}")]);
+}
+
+#[tokio::test]
+async fn cancelling_while_a_document_downloads_adds_nothing() {
+    use super::import_cancel::{cancel, stalled_site, watch};
+    use super::import_jobs::{start, upload};
+    let dir = tempfile::tempdir().unwrap();
+    let (store, state, _, cookie) = stalled_site(dir.path()).await;
+    // The sample's first picture, had it been a PDF.
+    let xml = SAMPLE.replace("2024/03/cat-scaled.jpg", "2024/03/cat.pdf");
+    let (_, body) = upload(&state, &cookie, &xml).await;
+    let args = serde_json::json!({ "upload_id": body["upload"]["id"] });
+    let (_, body) = start(&state, &cookie, args).await;
+    let id = body["job"]["id"].as_str().unwrap().to_owned();
+    watch(&state, &cookie, &id, |j| j["progress"]["step"] == "media").await;
+    cancel(&state, &cookie, &id).await;
+    let stopped = watch(&state, &cookie, &id, |j| j["status"] != "running").await;
+    assert_eq!(stopped["status"], "cancelled", "{stopped}");
+    assert_eq!(count(&store, SITE_FILE_TYPE).await, 0);
+    assert!(!stopped.to_string().contains("file_failed"), "{stopped}");
+}

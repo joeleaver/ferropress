@@ -30,7 +30,8 @@ const FAILED: &str = "file_failed";
 /// The types an import adds as site files: documents no browser runs anything of on the
 /// site's origin. (XML is left out: a browser runs a script inside one.)
 const DOCUMENTS: [&str; 3] = ["pdf", "txt", "csv"];
-/// Where WordPress keeps uploads, for an attachment whose own address is on another host.
+/// Where WordPress keeps uploads under the folder it is installed in, for an attachment
+/// whose own address is on another host.
 const UPLOADS: &str = "/wp-content/uploads/";
 
 /// A site file as the import knows it.
@@ -114,16 +115,37 @@ impl Files {
 }
 
 /// The path attachment `att` had on the old site: its own address, or for one served from
-/// another host (a CDN), its place in the uploads folder. `None` when the export says
+/// another host (a CDN), its place in the uploads folder of the WordPress at `installed_at`. `None` when the export says
 /// neither.
-fn old_path(urls: &UrlIndex, bases: &[String], att: &AttachmentFiles) -> Option<String> {
+fn old_path(
+    urls: &UrlIndex,
+    bases: &[String],
+    installed_at: &str,
+    att: &AttachmentFiles,
+) -> Option<String> {
     if !att.url.is_empty()
         && let Some(local) = urls.site().local(&att.url)
     {
         return Some(local.path);
     }
-    let base = bases.first().map_or(UPLOADS, String::as_str);
-    (!att.attached_file.is_empty()).then(|| format!("{base}{}", att.attached_file))
+    if att.attached_file.is_empty() {
+        return None;
+    }
+    let base = bases.first().cloned().unwrap_or_else(|| {
+        let installed = urls.site().local(installed_at).map(|l| l.path);
+        let folder = installed.unwrap_or_default();
+        format!("{}{UPLOADS}", folder.trim_end_matches('/'))
+    });
+    Some(format!("{base}{}", att.attached_file))
+}
+
+/// Whether `path` is where uploads can be: in a folder, none of them hidden. The export says
+/// where a file was, and it may be made up: a file at the root or under `/.well-known/` can
+/// speak for the whole site (`/ads.txt`, `/robots.txt`, a certificate authority's check of
+/// who holds the domain), so a person must put it there.
+fn is_an_uploads_path(path: &str) -> bool {
+    let mut segments = path.split('/').skip(1);
+    path.matches('/').count() > 1 && segments.all(|s| !s.is_empty() && !s.starts_with('.'))
 }
 
 /// Why `who`'s import does not add the file at `path` as a site file, with the code it is
@@ -149,6 +171,14 @@ fn refusal(who: &AuthedUser, path: &str) -> Option<(&'static str, String)> {
         return Some((
             NOT_IMPORTED,
             "not imported: only a user who may manage site files can add one".to_owned(),
+        ));
+    }
+    if !is_an_uploads_path(path) {
+        return Some((
+            NOT_IMPORTED,
+            format!(
+                "not imported: {path} is not a place for uploads, and a file there can speak for the whole site; if it belongs there, upload it under Site files and import again"
+            ),
         ));
     }
     validate_path(path).err().map(|e| {
@@ -182,7 +212,7 @@ pub(super) async fn import_one<M: MediaSource>(
     subject: &Subject,
     bases: &[String],
 ) -> Result<(), AdminError> {
-    let Some(path) = old_path(&run.urls, bases, att) else {
+    let Some(path) = old_path(&run.urls, bases, &run.export.base_site_url, att) else {
         skip(
             run,
             subject,
@@ -193,10 +223,14 @@ pub(super) async fn import_one<M: MediaSource>(
     };
     let id_key = att.id.to_string();
     let fingerprint = Hasher::new("file").str(&path).finish();
-    let current = run
+    // A record of an image is of what this attachment was before its file was replaced with a
+    // document: nothing has been made of the document yet.
+    let record = run
         .ledger
         .record(KIND, &id_key)
-        .filter(|r| r.target_type == SITE_FILE_TYPE)
+        .filter(|r| r.target_type == SITE_FILE_TYPE);
+    let is_new = record.is_none();
+    let current = record
         .and_then(|r| run.files.by_id(r.target_id))
         .map(|(path, held)| (path.clone(), held.clone()));
 
@@ -206,20 +240,22 @@ pub(super) async fn import_one<M: MediaSource>(
     {
         return done(run, att, path, held, &fingerprint, Did::Adopted).await;
     }
-    if run.ledger.record(KIND, &id_key).is_none()
-        && let Some((code, why)) = refusal(run.who, &path)
-    {
+    if is_new && let Some((code, why)) = refusal(run.who, &path) {
         skip(run, subject, code, why);
         return Ok(());
     }
-    let plan = run.ledger.plan(
-        &mut run.report,
-        subject,
-        KIND,
-        &id_key,
-        &fingerprint,
-        current.as_ref().map(|(_, held)| held.sha256.as_str()),
-    );
+    let plan = if is_new {
+        Plan::Create
+    } else {
+        run.ledger.plan(
+            &mut run.report,
+            subject,
+            KIND,
+            &id_key,
+            &fingerprint,
+            current.as_ref().map(|(_, held)| held.sha256.as_str()),
+        )
+    };
     match (plan, current) {
         (Plan::Conflict, current) => {
             if let Some((path, _)) = current {
@@ -382,6 +418,19 @@ mod tests {
             assert_eq!(refusal(&admin, file), None, "{file}");
             let (code, _) = refusal(&user(Role::Editor), file).expect("an Editor may not");
             assert_eq!(code, NOT_IMPORTED);
+        }
+        for file in [
+            "/ads.txt",
+            "/report.pdf",
+            "//ads.txt",
+            "/.well-known/security.txt",
+            "/.well-known/pki-validation/fileauth.txt",
+            "/a/.hidden/b.txt",
+            "/a/../ads.txt",
+        ] {
+            let (code, why) = refusal(&admin, file).expect("not a place for uploads");
+            assert_eq!(code, NOT_IMPORTED);
+            assert!(why.contains("speak for the whole site"), "{file}: {why}");
         }
         for (ext, kind) in ferropress_core::site_files::KINDS {
             let refused = refusal(&admin, &format!("/a/file.{ext}"));
