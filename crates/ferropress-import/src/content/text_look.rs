@@ -20,13 +20,14 @@
 //! read from its attributes ([`Converter::container_text_look`]).
 
 use std::collections::{BTreeSet, HashSet};
+use std::rc::Rc;
 
 use ego_tree::{NodeId, NodeRef};
 use scraper::{ElementRef, Html, Node};
 
 use super::Converter;
 use super::buttons::STYLE_DROPPED;
-use super::gutenberg::GBlock;
+use super::gutenberg::{GBlock, Inner, LINK_COLOR_ATTR, preset_as_css};
 use super::html::DROPPED;
 use crate::report::{Issue, Level, MAX_DETAIL_CHARS};
 
@@ -76,7 +77,8 @@ impl Look {
     }
 
     /// Whether the colour around `el`, which has this look, stops at it: a link is drawn in
-    /// the theme's link colour, not the one it would inherit, unless it asks for that one.
+    /// the theme's link colour, or its block's ([`block_link_color`]), not the one it would
+    /// inherit, unless it asks for that one.
     pub(crate) fn stops_color(&self, el: ElementRef) -> bool {
         el.value().name() == "a" && el.value().attr("href").is_some() && !self.inherits_color
     }
@@ -142,10 +144,11 @@ impl Converter<'_, '_> {
     /// which were never drawn in it ([`Look::stops_color`]).
     pub(crate) fn text_looks(&mut self, doc: &Html, kept: &HashSet<NodeId>) {
         let mut open: Vec<Open> = Vec::new();
-        // Each step carries, by kind, the value in effect and the place that set it.
-        let mut left: Vec<(NodeRef<Node>, Around)> =
-            vec![(*doc.root_element(), Default::default())];
-        while let Some((node, mut around)) = left.pop() {
+        // Each step carries, by kind, the value in effect and the place that set it, and the
+        // block's Link colour.
+        let mut left: Vec<(NodeRef<Node>, Around, Option<Rc<str>>)> =
+            vec![(*doc.root_element(), Default::default(), None)];
+        while let Some((node, mut around, mut block_link)) = left.pop() {
             match node.value() {
                 Node::Text(t) if !t.trim().is_empty() => {
                     let colored = kept.contains(&node.id());
@@ -160,9 +163,16 @@ impl Converter<'_, '_> {
                     let Some(el) = ElementRef::wrap(node) else {
                         continue;
                     };
-                    let look = self.looks_of(el);
+                    let mut look = self.looks_of(el);
                     if look.stops_color(el) {
                         around[Kind::Color.index()] = None;
+                        if !look.set_color() && takes_link_color(el) {
+                            look.set[Kind::Color.index()] =
+                                block_link.as_deref().map(str::to_owned);
+                        }
+                    }
+                    if let Some(value) = block_link_color(el) {
+                        block_link = Some(Rc::from(value));
                     }
                     for (kind, value) in KINDS.into_iter().zip(look.set) {
                         let Some(value) = value else { continue };
@@ -185,7 +195,11 @@ impl Converter<'_, '_> {
                         });
                         *now = Some(open.len() - 1);
                     }
-                    left.extend(node.children().rev().map(|c| (c, around)));
+                    left.extend(
+                        node.children()
+                            .rev()
+                            .map(|c| (c, around, block_link.clone())),
+                    );
                 }
                 _ => {}
             }
@@ -235,7 +249,9 @@ impl Converter<'_, '_> {
                     _ => continue,
                 };
                 // The last declaration wins, as in CSS; one that changes nothing doesn't.
-                match css_value(value) {
+                let value_set =
+                    css_value(value).filter(|_| kind != Kind::Color || !inherits(value));
+                match value_set {
                     Some(v) if kind == Kind::Background && is_transparent(&v) => {
                         set[kind.index()] = None;
                     }
@@ -251,7 +267,8 @@ impl Converter<'_, '_> {
     }
 
     /// Count a container block's own text colour and font, from its attributes: what it
-    /// saved is a wrapper around its inner blocks, with no text of its own.
+    /// saved is a wrapper around its inner blocks, with no text of its own. So is its *Link*
+    /// colour, when it holds a link and the colour is another than its text's.
     pub(crate) fn container_text_look(&mut self, b: &GBlock) {
         let style = b.attrs.get("style");
         let at = |path: &[&str]| {
@@ -269,7 +286,19 @@ impl Converter<'_, '_> {
             .attr_str("fontFamily")
             .map(str::to_owned)
             .or_else(|| at(&["typography", "fontFamily"]));
-        for (kind, value) in [(Kind::Color, color), (Kind::Font, font)] {
+        let text = [
+            color.as_deref().map(preset_as_css),
+            b.attr_str("textColor")
+                .map(|slug| preset_as_css(&format!("var:preset|color|{slug}"))),
+        ];
+        let link = b
+            .link_color()
+            .filter(|l| !text.iter().flatten().any(|t| t == l) && holds_link(b));
+        for (kind, value) in [
+            (Kind::Color, color),
+            (Kind::Color, link),
+            (Kind::Font, font),
+        ] {
             if let Some(value) = value.filter(|v| !v.trim().is_empty()) {
                 self.look_lost(kind, value.trim().to_owned(), b.opener().to_owned());
             }
@@ -371,10 +400,32 @@ fn css_value(value: &str) -> Option<String> {
     }
 }
 
-/// Whether a CSS colour is the one around the element.
+/// The *Link* colour of the block whose element `el` is
+/// ([`GBlock::html_with_link_colors`]).
+pub(super) fn block_link_color(el: ElementRef) -> Option<String> {
+    el.value().attr(LINK_COLOR_ATTR).and_then(css_value)
+}
+
+/// Whether the link `el` is drawn in its block's *Link* colour: WordPress's rule for that
+/// colour leaves out links that are buttons.
+pub(super) fn takes_link_color(el: ElementRef) -> bool {
+    !el.value()
+        .classes()
+        .any(|c| matches!(c, "wp-element-button" | "wp-block-button__link"))
+}
+
+/// Whether the HTML in `b`, at any depth, has a link.
+fn holds_link(b: &GBlock) -> bool {
+    b.inner.iter().any(|piece| match piece {
+        Inner::Html(h) => h.contains("<a ") || h.contains("<A "),
+        Inner::Block(inner) => holds_link(inner),
+    })
+}
+
+/// Whether a CSS colour is the one around the element (`unset` is `inherit` for a colour).
 fn inherits(value: &str) -> bool {
     let value = value.to_ascii_lowercase().replace("!important", "");
-    matches!(value.trim(), "inherit" | "currentcolor")
+    matches!(value.trim(), "inherit" | "currentcolor" | "unset")
 }
 
 /// Whether a background colour draws nothing: the block editor writes
@@ -393,7 +444,7 @@ fn is_transparent(value: &str) -> bool {
 /// An element's start tag, for the report.
 fn opener(el: ElementRef) -> String {
     let mut tag = format!("<{}", el.value().name());
-    for (key, value) in el.value().attrs() {
+    for (key, value) in el.value().attrs().filter(|(k, _)| *k != LINK_COLOR_ATTR) {
         tag.push_str(&format!(" {key}=\"{value}\""));
     }
     tag.push('>');

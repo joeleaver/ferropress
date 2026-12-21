@@ -89,15 +89,16 @@ use super::Converted;
 ///   a gallery's `"linkTo":"lightbox"`, a Lightbox Block gallery) enlarges, where version 17
 ///   and older dropped the setting without a word, and version 17 linked a Lightbox Block
 ///   gallery's pictures to their files (see [`ENLARGE_DROPPED`]).
-/// - **19**: a link's words keep only a colour set on the `<a>` or inside it, as the old
-///   site drew them, where versions 15 to 18 put a colour from around the link on them
-///   without a word (see [`LINK_COLOR_FORCED`]).
+/// - **19**: a link's words keep only a colour set on the `<a>` or inside it, or else their
+///   block's own *Link* colour, as the old site drew them, where versions 15 to 18 put a
+///   colour from around the link on them, and dropped the *Link* colour, without a word
+///   (see [`LINK_COLOR_FORCED`]).
 pub const CONVERTER_VERSION: u64 = 19;
 
 /// What converters 15 to 18 did with a link inside coloured text: they put the text's colour
 /// on the link's words, which hid the theme's link colour. They never reported it;
-/// [`earlier_codes`] assumes it for a body in which this converter leaves such a colour off,
-/// so a re-run converts that entry again. Converters before 15 kept no colour at all.
+/// [`earlier_codes`] assumes it for a body in which this converter draws a link in another
+/// colour than the text around it, so a re-run converts that entry again. Converters before 15 kept no colour at all.
 pub const LINK_COLOR_FORCED: &str = "link_color_forced";
 
 /// What a converter before version 17 lost of a Lightbox Block gallery: all of it. It
@@ -226,7 +227,7 @@ pub struct Summary {
     pub holds_lightbox: bool,
     /// An image or gallery that enlarges on click.
     pub holds_enlarge: bool,
-    /// A link in coloured text, left in the theme's link colour.
+    /// A link that shows another colour than the text around it, or none.
     pub holds_link_in_color: bool,
 }
 
@@ -273,7 +274,7 @@ impl Summary {
             }),
             holds_more: converted.tree.more_at().is_some(),
             holds_lightbox: converted.lightbox,
-            holds_link_in_color: converted.link_color_left_off,
+            holds_link_in_color: converted.link_color_moved,
             holds_enlarge: holds(&converted.tree.blocks, &|k| {
                 matches!(
                     k,

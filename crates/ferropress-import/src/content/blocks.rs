@@ -168,11 +168,12 @@ impl Converter<'_, '_> {
         self.html_into_looking(&html, look, out);
     }
 
-    /// The HTML `b` saved, exactly as it saved it, to convert the block from: the sizes of
-    /// the blocks inside it that the HTML doesn't have are reported.
+    /// The HTML `b` saved, to convert the block from, with the *Link* colours it doesn't have
+    /// ([`GBlock::html_with_link_colors`]): the sizes of the blocks inside it that the HTML
+    /// doesn't have are reported.
     pub(super) fn html_of(&mut self, b: &GBlock) -> String {
         self.sizes_inside(b);
-        b.html()
+        b.html_with_link_colors()
     }
 
     /// A container's pieces in order: its own HTML (a cover's background image) and its

@@ -154,7 +154,7 @@ pub struct Converted {
     pub lightbox: bool,
     /// Whether a link's words were in a colour from outside the link, which they don't keep
     /// ([`text_color`]).
-    pub link_color_left_off: bool,
+    pub link_color_moved: bool,
 }
 
 /// How deep reusable blocks may nest in one another (one showing itself, directly
@@ -232,8 +232,9 @@ pub(crate) struct Converter<'c, 'a> {
     pub(crate) image_repicked: bool,
     /// Whether the body holds a Lightbox Block gallery ([`lightbox`]).
     pub(crate) lightbox: bool,
-    /// Whether a link's words were in a colour from outside the link ([`text_color`]).
-    pub(crate) link_color_left_off: bool,
+    /// Whether a link's words show another colour than the one around the link
+    /// ([`text_color`]).
+    pub(crate) link_color_moved: bool,
     /// Which text came to wear its font size.
     sizes: font_size::worn::Sizes,
     /// The colours and fonts set on text that it lost ([`text_look`]).
@@ -264,7 +265,7 @@ impl<'c, 'a> Converter<'c, 'a> {
             media_text: false,
             image_repicked: false,
             lightbox: false,
-            link_color_left_off: false,
+            link_color_moved: false,
             sizes: font_size::worn::Sizes::default(),
             lost_looks: text_look::LostLooks::default(),
             colors: text_color::Colors::default(),
@@ -283,7 +284,7 @@ impl<'c, 'a> Converter<'c, 'a> {
             media_text: self.media_text,
             image_repicked: self.image_repicked,
             lightbox: self.lightbox,
-            link_color_left_off: self.link_color_left_off,
+            link_color_moved: self.link_color_moved,
             tree: BlockTree::from_blocks(blocks),
             issues: self.issues,
             uploads: self.uploads,

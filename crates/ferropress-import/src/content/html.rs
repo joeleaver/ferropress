@@ -498,7 +498,7 @@ impl Converter<'_, '_> {
     fn text(&mut self, node: NodeRef<Node>, text: &str, style: &Style, f: &mut Flow) {
         let colored;
         let linked = style.href.is_some();
-        self.link_color_left_off |= linked && self.colors.left_off(node);
+        self.link_color_moved |= linked && self.colors.link_differs(node);
         let style = match self.colors.of(node, linked) {
             Some(color) => {
                 colored = style.with_color(Some(color.clone()));

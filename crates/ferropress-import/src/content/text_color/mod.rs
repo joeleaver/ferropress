@@ -15,7 +15,8 @@
 //! The colour in effect is the nearest one around the words, as in CSS. A link's words are
 //! the exception, also as in CSS: a theme gives links a colour of their own, which beats
 //! one a link would inherit, so a link's words keep only a colour set on the `<a>` or
-//! inside it ([`Colors::of`]). A colour is not kept
+//! inside it, or else the *Link* colour of the nearest block around it that sets one
+//! ([`super::gutenberg::LINK_COLOR_ATTR`]). A colour is not kept
 //! where a real background is in effect, on the element or around it up to the block
 //! (any colour but a transparent one, a highlight, a gradient): the two were chosen
 //! together, and the theme draws no background. A colour that can't be kept (a palette slug
@@ -34,6 +35,7 @@ use scraper::{ElementRef, Html, Node};
 
 use super::Converter;
 use super::html::DROPPED;
+use super::text_look::{block_link_color, takes_link_color};
 
 /// WordPress's default palette, as its slugs' exact colours: what a block showed for a
 /// slug the old theme didn't redefine.
@@ -74,13 +76,15 @@ pub fn matching_color<'n>(names: impl Iterator<Item = &'n str>, slug: &str) -> O
         .find(|n| !wanted.is_empty() && *n == wanted)
 }
 
-/// The colour one text node's words are drawn in.
-#[derive(Debug, Clone)]
+/// The colours one text node's words may be drawn in.
+#[derive(Debug, Clone, Default)]
 struct Drawn {
-    color: Rc<str>,
-    /// Whether it was set outside the link the words are in, so the link's words were not
-    /// drawn in it.
-    outside_link: bool,
+    /// The nearest colour around them, which plain words show.
+    around: Option<Rc<str>>,
+    /// The one they show as a link's words.
+    link: Option<Rc<str>>,
+    /// Whether they are in an `<a href>`.
+    in_link: bool,
 }
 
 /// The text colour of each text node of one document, and which document it is.
@@ -93,30 +97,35 @@ pub(crate) struct Colors {
 
 impl Colors {
     /// The colour the text node `node` keeps, when it is this document's. `linked`:
-    /// whether its words become a link's, which keep no colour from outside the link. (An
+    /// whether its words become a link's, which don't take the colour around the link. (An
     /// `<a>` whose address can't be kept leaves plain words, in the colour around them.)
     pub(crate) fn of(&self, node: NodeRef<Node>, linked: bool) -> Option<&Rc<str>> {
         if std::ptr::from_ref(node.tree()).addr() != self.tree {
             return None;
         }
-        self.by_node
-            .get(&node.id())
-            .filter(|d| !(linked && d.outside_link))
-            .map(|d| &d.color)
+        let drawn = self.by_node.get(&node.id())?;
+        let color = if linked { &drawn.link } else { &drawn.around };
+        color.as_ref()
     }
 
-    /// Whether the text node `node`'s words are a link's in a colour from outside it, which
-    /// converters 15 to 18 put on them.
-    pub(crate) fn left_off(&self, node: NodeRef<Node>) -> bool {
-        self.of(node, false).is_some() && self.of(node, true).is_none()
+    /// Whether the text node `node`'s words, a link's, show another colour than the one
+    /// around the link, which converters 15 to 18 put on them.
+    pub(crate) fn link_differs(&self, node: NodeRef<Node>) -> bool {
+        self.of(node, false) != self.of(node, true)
     }
 
-    /// Whether the text node `node` of this document loses no colour: it keeps one, or its
-    /// words are a link's, which were not drawn in it.
+    /// Whether the text node `node` of this document keeps the colour it was drawn in.
     pub(crate) fn has(&self, node: NodeId) -> bool {
-        self.by_node.contains_key(&node)
+        self.by_node.get(&node).is_some_and(|d| {
+            let color = if d.in_link { &d.link } else { &d.around };
+            color.is_some()
+        })
     }
 }
+
+/// A node to visit, the colours in effect around it, its block's *Link* colour (when it can
+/// be kept), and whether it has a background.
+type Step<'d> = (NodeRef<'d, Node>, Drawn, Option<Rc<str>>, bool);
 
 fn address(tree: &Tree<Node>) -> usize {
     std::ptr::from_ref(tree).addr()
@@ -145,14 +154,12 @@ impl Converter<'_, '_> {
     /// The colour each text node of `doc` keeps (see the module docs).
     pub(crate) fn text_colors(&self, doc: &Html) -> Colors {
         let mut by_node = HashMap::new();
-        // Each step carries the colour in effect and whether there is a background.
-        let mut left: Vec<(NodeRef<Node>, Option<Drawn>, bool)> =
-            vec![(*doc.root_element(), None, false)];
-        while let Some((node, mut color, mut background)) = left.pop() {
+        let mut left: Vec<Step> = vec![(*doc.root_element(), Drawn::default(), None, false)];
+        while let Some((node, mut drawn, mut block_link, mut background)) = left.pop() {
             match node.value() {
                 Node::Text(t) if !t.trim().is_empty() => {
-                    if let Some(c) = color.as_ref().filter(|_| !background) {
-                        by_node.insert(node.id(), c.clone());
+                    if !background && (drawn.around.is_some() || drawn.link.is_some()) {
+                        by_node.insert(node.id(), drawn);
                     }
                 }
                 Node::Element(e) if DROPPED.contains(&e.name()) => {}
@@ -162,14 +169,15 @@ impl Converter<'_, '_> {
                     };
                     let look = self.looks_of(el);
                     if look.set_color() {
-                        color = look.kept.as_deref().map(|c| Drawn {
-                            color: Rc::from(c),
-                            outside_link: false,
-                        });
-                    } else if look.stops_color(el)
-                        && let Some(c) = &mut color
-                    {
-                        c.outside_link = true;
+                        let kept: Option<Rc<str>> = look.kept.as_deref().map(Rc::from);
+                        drawn.around.clone_from(&kept);
+                        drawn.link = kept;
+                    } else if look.stops_color(el) {
+                        drawn.link = block_link.clone().filter(|_| takes_link_color(el));
+                        drawn.in_link = true;
+                    }
+                    if let Some(value) = block_link_color(el) {
+                        block_link = self.css_color(&value).map(Rc::from);
                     }
                     if let Some(back) = look.background() {
                         background = !back.is_empty();
@@ -180,7 +188,7 @@ impl Converter<'_, '_> {
                     left.extend(
                         node.children()
                             .rev()
-                            .map(|c| (c, color.clone(), background)),
+                            .map(|c| (c, drawn.clone(), block_link.clone(), background)),
                     );
                 }
                 _ => {}

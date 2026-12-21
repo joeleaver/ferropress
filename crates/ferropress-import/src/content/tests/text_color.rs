@@ -388,3 +388,131 @@ fn a_body_whose_link_took_the_texts_colour_is_converted_again_after_an_upgrade()
         );
     }
 }
+
+/// A paragraph with these colour attributes, saved with `class`, holding `html`.
+fn block_p(attrs: &str, class: &str, html: &str) -> String {
+    format!(
+        "<!-- wp:paragraph {{{attrs}}} --><p class=\"{class}\">{html}</p><!-- /wp:paragraph -->"
+    )
+}
+
+const ACCENT_LINKS: &str = r#""elements":{"link":{"color":{"text":"var:preset|color|accent"}}}"#;
+
+#[test]
+fn a_blocks_own_link_colour_is_on_its_links() {
+    // As the editor writes it when a text colour is picked while the two are the same.
+    let out = convert(&block_p(
+        &format!(r#""textColor":"accent","style":{{{ACCENT_LINKS}}}"#),
+        "has-accent-color has-text-color has-link-color",
+        "see <a href=\"/x\">this</a> and <a href=\"/y\" style=\"color:#0f0\">that</a>",
+    ));
+    assert_eq!(
+        colored(&out.tree.blocks),
+        [
+            pair("see", Some("accent")),
+            pair("this", Some("accent")),
+            pair("and", Some("accent")),
+            pair("that", Some("#00ff00")),
+        ]
+    );
+    assert_eq!(lost_note(&out), None, "{:?}", out.issues);
+    // Converters 15 to 18 did the same with it, so there is nothing to convert again.
+    assert!(!earlier_codes(18, &Summary::of(&out), None).contains(LINK_COLOR_FORCED));
+
+    // A colour of the links' own, and nothing on the words around them.
+    let out = convert(&block_p(
+        r##""style":{"elements":{"link":{"color":{"text":"#f00"}}}}"##,
+        "has-link-color",
+        "see <a href=\"/x\">this</a>",
+    ));
+    assert_eq!(
+        colored(&out.tree.blocks),
+        [pair("see", None), pair("this", Some("#ff0000"))]
+    );
+    // They dropped that one.
+    assert!(earlier_codes(18, &Summary::of(&out), None).contains(LINK_COLOR_FORCED));
+}
+
+#[test]
+fn a_link_colour_reaches_the_links_of_a_block_inside_another() {
+    let inner = block_p(
+        r##""style":{"elements":{"link":{"color":{"text":"#f00"}}}}"##,
+        "has-link-color",
+        "<a href=\"/x\">inner</a>",
+    );
+    let out = convert(&format!(
+        "<!-- wp:quote {{\"style\":{{{ACCENT_LINKS}}}}} --><blockquote class=\"wp-block-quote\">{inner}\
+         <!-- wp:paragraph --><p><a href=\"/y\">outer</a></p><!-- /wp:paragraph --></blockquote>\
+         <!-- /wp:quote --><!-- wp:paragraph --><p><a href=\"/z\">after</a></p><!-- /wp:paragraph -->"
+    ));
+    assert_eq!(
+        colored(&out.tree.blocks),
+        [
+            pair("inner", Some("#ff0000")),
+            pair("outer", Some("accent")),
+            pair("after", None),
+        ]
+    );
+}
+
+#[test]
+fn a_link_colour_that_cant_be_kept_is_reported() {
+    // An unknown one, one that would break out of its attribute, and one on a background.
+    for (value, class) in [
+        ("var:preset|color|brand", "has-link-color"),
+        (r#"red\" onclick=\"x"#, "has-link-color"),
+        ("#fff", "has-black-background-color has-background"),
+    ] {
+        let out = convert(&block_p(
+            &format!(r#""style":{{"elements":{{"link":{{"color":{{"text":"{value}"}}}}}}}}"#),
+            class,
+            "see <a href=\"/x\">this</a>",
+        ));
+        assert_eq!(
+            colored(&out.tree.blocks).last(),
+            Some(&pair("this", None)),
+            "{value}"
+        );
+        let note = lost_note(&out).expect("reported");
+        assert!(note.contains("text colour in 1 place"), "{value}: {note}");
+        let details = format!("{:?}", out.issues);
+        assert!(!details.contains("data-fp"), "{details}");
+    }
+    // With no link in it, nothing was drawn in it.
+    let out = convert(&block_p(
+        r#""style":{"elements":{"link":{"color":{"text":"var:preset|color|brand"}}}}"#,
+        "has-link-color",
+        "no link",
+    ));
+    assert_eq!(lost_note(&out), None);
+}
+
+#[test]
+fn a_containers_link_colour_is_reported_when_it_holds_a_link() {
+    let group = |style: &str, html: &str| {
+        convert(&format!(
+            "<!-- wp:group {{{style}}} --><div class=\"wp-block-group\"><!-- wp:paragraph -->\
+             <p>{html}</p><!-- /wp:paragraph --></div><!-- /wp:group -->"
+        ))
+    };
+    let links = format!(r#""style":{{{ACCENT_LINKS}}}"#);
+    let out = group(&links, "see <a href=\"/x\">this</a>");
+    assert_eq!(
+        colored(&out.tree.blocks),
+        [pair("see", None), pair("this", None)]
+    );
+    let note = lost_note(&out).expect("reported");
+    assert!(note.contains("text colour in 1 place"), "{note}");
+    assert_eq!(lost_note(&group(&links, "no link")), None);
+    // The same as its text colour: one loss, not two.
+    let both = format!(r#""textColor":"accent",{links}"#);
+    let out = group(&both, "see <a href=\"/x\">this</a>");
+    let note = lost_note(&out).expect("reported");
+    assert!(note.contains("text colour in 1 place (accent)"), "{note}");
+}
+
+#[test]
+fn unset_on_a_link_asks_for_the_colour_around_it() {
+    let out = convert("<p style=\"color:#555\"><a href=\"/x\" style=\"color:unset\">go</a></p>");
+    assert_eq!(colored(&out.tree.blocks), [pair("go", Some("#555555"))]);
+}

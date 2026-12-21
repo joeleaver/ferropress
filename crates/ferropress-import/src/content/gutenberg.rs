@@ -57,6 +57,55 @@ impl GBlock {
         }
     }
 
+    /// [`Self::html`] to convert the block from: each block's own *Link* colour, which
+    /// WordPress draws with a rule it writes when it shows the page and the saved HTML
+    /// doesn't have, stands on that block's element as [`LINK_COLOR_ATTR`].
+    pub(crate) fn html_with_link_colors(&self) -> String {
+        let mut out = String::new();
+        self.push_html_with_link_colors(&mut out);
+        out
+    }
+
+    fn push_html_with_link_colors(&self, out: &mut String) {
+        let mut color = self.link_color();
+        for piece in &self.inner {
+            match piece {
+                Inner::Html(h) => match color.as_ref().zip(first_tag_name_end(h)) {
+                    Some((value, at)) => {
+                        out.push_str(&h[..at]);
+                        out.push_str(&format!(" {LINK_COLOR_ATTR}=\"{value}\""));
+                        out.push_str(&h[at..]);
+                        color = None;
+                    }
+                    None => out.push_str(h),
+                },
+                Inner::Block(b) => b.push_html_with_link_colors(out),
+            }
+        }
+    }
+
+    /// The colour the block sets for the links in it (`style.elements.link.color.text`, the
+    /// editor's *Link* colour), as CSS. The editor sets it along with the text colour while
+    /// the two are the same.
+    pub(crate) fn link_color(&self) -> Option<String> {
+        let value = ["style", "elements", "link", "color", "text"]
+            .iter()
+            .try_fold(&self.attrs, |v, k| v.get(k))?
+            .as_str()?
+            .trim();
+        // It goes into an attribute, so a character no colour has becomes one that is safe
+        // there, and the value stays no colour (and is reported).
+        let value: String = preset_as_css(value)
+            .chars()
+            .map(|c| match c {
+                c if c.is_alphanumeric() => c,
+                '#' | '(' | ')' | ',' | '.' | '%' | '/' | '-' | '_' | ' ' => c,
+                _ => '?',
+            })
+            .collect();
+        (!value.is_empty()).then_some(value)
+    }
+
     /// The inner blocks.
     pub fn blocks(&self) -> impl Iterator<Item = &GBlock> {
         self.inner.iter().filter_map(|i| match i {
@@ -97,6 +146,28 @@ impl GBlock {
     pub fn opener(&self) -> &str {
         &self.opener
     }
+}
+
+/// The attribute [`GBlock::html_with_link_colors`] adds.
+pub(crate) const LINK_COLOR_ATTR: &str = "data-fp-link-color";
+
+/// A block attribute's colour as CSS: `var:preset|color|accent` is how WordPress writes
+/// `var(--wp--preset--color--accent)` there.
+pub(crate) fn preset_as_css(value: &str) -> String {
+    match value.strip_prefix("var:preset|color|") {
+        Some(slug) => format!("var(--wp--preset--color--{slug})"),
+        None => value.to_owned(),
+    }
+}
+
+/// Where the name of the first start tag in `html` ends.
+fn first_tag_name_end(html: &str) -> Option<usize> {
+    let name = html
+        .match_indices('<')
+        .map(|(i, _)| i + 1)
+        .find(|i| html[*i..].starts_with(|c: char| c.is_ascii_alphabetic()))?;
+    let len = html[name..].find(|c: char| c.is_whitespace() || matches!(c, '>' | '/'))?;
+    Some(name + len)
 }
 
 /// Whether a body is block-editor markup.
