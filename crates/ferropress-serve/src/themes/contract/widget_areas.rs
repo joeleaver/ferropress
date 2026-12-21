@@ -217,6 +217,23 @@ mod tests {
         passes(&theme);
     }
 
+    /// The page an opted-in template renders with has its `recent_posts`, as the server's
+    /// does, so a template that needs the list (`length` refuses an undefined value) can draw
+    /// an area.
+    #[test]
+    fn an_area_drawn_by_a_template_listing_recent_posts_passes() {
+        let drawing = page_drawing("promo").replace(
+            "{% block main %}",
+            "{% block main %}{% if recent_posts | length > 1 %}<h3>More</h3>{% endif %}",
+        );
+        let theme = example_with(
+            "promo = \"Promo\"\n",
+            "landing = { label = \"Landing\", recent_posts = 2 }\n",
+            &[("page-landing.html", &drawing)],
+        );
+        passes(&theme);
+    }
+
     #[test]
     fn an_area_drawn_nowhere_fails_naming_every_template_tried() {
         let theme = example_with(
