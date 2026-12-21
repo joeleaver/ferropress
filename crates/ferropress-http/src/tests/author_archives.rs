@@ -220,6 +220,8 @@ async fn the_archive_follows_renames_reassignments_unpublishing_and_the_toggle()
     let site = boot_live_over(tmp.path(), store).await;
     let (status, _, _) = site.visit("/author/ada-lovelace").await;
     assert_eq!(status, StatusCode::OK, "cached once before the changes");
+    let (_, _, xml) = site.visit("/author/grace-hopper/feed").await;
+    assert_eq!(rss_titles(&xml), vec!["Cobol"], "the feed cached too");
 
     // A rename shows at once in the heading; the address stays.
     let patch = HashMap::from([(
@@ -247,6 +249,12 @@ async fn the_archive_follows_renames_reassignments_unpublishing_and_the_toggle()
         status == StatusCode::NOT_FOUND
     })
     .await;
+    site.visit_until(
+        "/author/grace-hopper/feed",
+        "the feed's two posts",
+        |status, xml| status == StatusCode::OK && rss_titles(xml) == vec!["Cobol", "Engine"],
+    )
+    .await;
     let (_, _, single) = site.visit("/engine").await;
     assert!(
         single.contains(&escaped("/author/grace-hopper")),
@@ -265,6 +273,12 @@ async fn the_archive_follows_renames_reassignments_unpublishing_and_the_toggle()
     site.visit_until("/author/grace-hopper", "one post", |status, body| {
         status == StatusCode::OK && listed_posts(body) == vec![row("engine", "Engine")]
     })
+    .await;
+    site.visit_until(
+        "/author/grace-hopper/feed",
+        "the feed's one post",
+        |status, xml| status == StatusCode::OK && rss_titles(xml) == vec!["Engine"],
+    )
     .await;
 
     // Off: no archive, no feed, and no byline link.

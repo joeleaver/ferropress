@@ -14,6 +14,12 @@
 //! WordPress keeps a user's nicename). Accounts made before the field existed get one at
 //! start-up ([`backfill_author_slugs`]).
 //!
+//! One exception keeps the login out of addresses. An account made without a display name
+//! is given its username as one, so its first slug is the login's slug form. That tells a
+//! visitor nothing while the byline shows the same name, but kept after a rename it would
+//! publish the login for good. So a rename re-makes a slug that is the login's slug form,
+//! or the bare fallback a name with no letters gets ([`slug_after_rename`]).
+//!
 //! Unique (`@unique` in the schema): the first of `base`, `base-2`, `base-3`… no other
 //! account holds ([`free_author_slug`]).
 
@@ -125,6 +131,48 @@ pub async fn add_author_slug(store: &dyn RhypeStore, fields: &mut FieldMap) -> R
     Ok(())
 }
 
+/// The author slug the account `user` takes when renamed to `display_name`, if it changes:
+/// only when its slug is still a placeholder, the slug form of its login (`User.slug`,
+/// given while the display name defaulted to the username) or the fallback (`author`), each
+/// with or without a `-N` suffix. Every other slug is kept, so links to it keep working.
+/// `None` when the slug stays.
+pub async fn slug_after_rename(
+    store: &dyn RhypeStore,
+    user: &Object,
+    display_name: &str,
+) -> Result<Option<String>> {
+    let current = author_slug_of(user);
+    let login_base = match user.get("slug") {
+        Some(Value::String(login)) => Some(author_slug_base(login)),
+        _ => None,
+    };
+    let placeholder = current.is_none_or(|slug| {
+        [Some(FALLBACK.to_owned()), login_base]
+            .into_iter()
+            .flatten()
+            .any(|base| is_from_base(slug, &base))
+    });
+    if !placeholder {
+        return Ok(None);
+    }
+    let base = author_slug_base(display_name);
+    if current.is_some_and(|slug| is_from_base(slug, &base)) {
+        return Ok(None);
+    }
+    free_author_slug(store, &base, Some(user.id))
+        .await
+        .map(Some)
+}
+
+/// Whether `slug` is `base` or `base-N`, as [`free_author_slug`] makes them.
+fn is_from_base(slug: &str, base: &str) -> bool {
+    slug == base
+        || slug
+            .strip_prefix(base)
+            .and_then(|rest| rest.strip_prefix('-'))
+            .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+}
+
 /// What [`backfill_author_slugs`] did.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct SlugBackfill {
@@ -181,6 +229,17 @@ pub async fn backfill_author_slugs(store: &dyn RhypeStore) -> Result<SlugBackfil
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_slug_is_from_its_base_with_or_without_a_number() {
+        assert!(is_from_base("joe", "joe"));
+        assert!(is_from_base("joe-2", "joe"));
+        assert!(is_from_base("joe-12", "joe"));
+        assert!(!is_from_base("joe-", "joe"));
+        assert!(!is_from_base("joe-leaver", "joe"));
+        assert!(!is_from_base("joel", "joe"));
+        assert!(!is_from_base("jo", "joe"));
+    }
 
     #[test]
     fn the_base_is_the_display_names_slug_form() {

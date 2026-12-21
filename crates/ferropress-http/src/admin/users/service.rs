@@ -145,6 +145,11 @@ pub async fn update(
         }
     }
     if let Some(name) = display_name {
+        if let Some(slug) =
+            author_slug::slug_after_rename(state.store.as_ref(), &current, &name).await?
+        {
+            patch.insert(AUTHOR_SLUG_FIELD.to_owned(), Value::String(slug));
+        }
         let bio = str_field(&current, "bio").unwrap_or_default();
         patch.insert(
             "plaintext".to_owned(),

@@ -202,7 +202,7 @@ pub(super) async fn compose_author_archive(
     slug: &str,
     archive: &CachedAuthorArchive,
 ) -> Result<String, ResolveError> {
-    let base_href = format!("/{AUTHOR_BASE}/{slug}");
+    let base_href = author_href(slug);
     let heading = ArchiveCtx {
         kind: ArchiveKind::Author,
         // An author with no display name has no byline; their archive is headed by the slug.

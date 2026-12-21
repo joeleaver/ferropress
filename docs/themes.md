@@ -338,7 +338,7 @@ template, but not one that only blows up on real content they don't render.
 | `/<taxonomy>/<term>[/<child>…]` and `…/page/2` | A term archive (`home.html`), its posts and its descendants' posts. |
 | `/<taxonomy>/<term>/feed`, `…/feed/atom` | The term archive's RSS and Atom feeds (its newest posts, as many as **Feed items**). |
 | `/2024`, `/2024/03`, `/2024/03/15` and `…/page/2` | A date archive (`home.html`): the posts published in that year, month or day, on the site timezone's calendar. Off when **Settings › Reading › Date archives** is off. Only the zero-padded spelling counts (`/2024/3` is not one), and a period with no posts is a 404. |
-| `/author/<author>` and `…/page/2` | An author archive (`home.html`): the author's published posts, newest first. `<author>` is the account's author address, made from its display name when the account is made and kept through a rename (Users shows it). Off when **Settings › Reading › Author archives** is off, and an author with no published posts is a 404. |
+| `/author/<author>` and `…/page/2` | An author archive (`home.html`): the author's published posts, newest first. `<author>` is the account's author address, made from its display name when the account is made and kept through a rename (Users shows it; *Author archives* has the one exception). Off when **Settings › Reading › Author archives** is off, and an author with no published posts is a 404. |
 | `/author/<author>/feed`, `…/feed/atom` | The author archive's RSS and Atom feeds. |
 | `/feed.xml`, `/feed.atom` | The site's RSS and Atom feeds. |
 | `/comments/feed`, `/comments/feed/atom` | The newest approved comments on published posts and pages. |
@@ -373,7 +373,10 @@ name when it is null:
 ```
 
 The address shows only what a byline already does: it is made from the display name, never
-the username or the email.
+the username or the email. It is kept through a rename, so links to it keep working, with one
+exception: an account made without a display name bylines as its username, so its first
+address is the username's slug form, and its first rename makes the address again from the new
+name. An archive's old address is then a 404.
 
 ### The posts page
 
@@ -1444,7 +1447,9 @@ one of them shows its name and link: a theme that shows only categories
 (`terms | selectattr("hierarchical")`) passes, one that shows no chips at all fails.
 Archives are probed as every kind: a term, a date and an author archive must each show
 `archive.name` (a theme may phrase the others differently, such as "Posts from March 2024"
-or "Posts by Ada Lovelace"). Linking a byline to `author_url` is up to the theme; the check
+or "Posts by Ada Lovelace"). Since the release after 0.14.0 that includes author archives: a
+`home.html` that names only term and date archives, with no fallback heading, now fails until
+it names an author archive too. Linking a byline to `author_url` is up to the theme; the check
 does not ask for it.
 
 Each failure names the check (such as `pager-hooks`), the template, and what in it failed

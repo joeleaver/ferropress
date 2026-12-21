@@ -271,7 +271,9 @@ else answers that path and the author has an archive (archives on, published pos
 export does not carry the nicename, so this knows WordPress's default, made from the login
 (`jane.doe` → `jane-doe`); an author whose nicename was changed in WordPress is not found, and
 a redirect for it can be added in **Redirects**. A nicename that is a live author's address
-here is that author's archive. A redirect whose old path is
+here is that author's archive. Like the old site's own archive, the redirect confirms that a
+login of that form wrote posts there, and an imported account's username is its WordPress
+login: turning author archives off stops these redirects too. A redirect whose old path is
 taken by content or by a redirect the import did not make is not created
 (`redirect_refused`); nor is an alias set that clashes with one
 (`aliases_refused`, the image is imported without them). A media item takes at most

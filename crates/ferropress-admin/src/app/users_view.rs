@@ -223,7 +223,7 @@ fn account_fields(screen: UsersScreen, new: bool) -> NodeHandle {
                             {move || screen.form.with(|f| author_address(&f.author_slug))}
                         }
                         p { class: "setrow__help",
-                            "Their posts are listed here when they have published any. Made from the display name when the account was made; a rename keeps it."
+                            "Their posts are listed here when they have published any. Made from the display name; a rename keeps it, unless it is still made from the username."
                         }
                     }
                 }
