@@ -277,7 +277,7 @@ fn parse(query: &str) -> Option<Link> {
         (Some(feed), named) => {
             // The site's own feed is not the one of a search, a tag or several categories.
             if named.is_none()
-                && (search || params.narrowed || values.iter().flatten().any(names_some))
+                && (search || params.narrowed || values.iter().flatten().any(|v| names_some(v)))
             {
                 return None;
             }
@@ -321,7 +321,7 @@ fn date(value: &[u8]) -> Option<Named> {
 
 /// Whether an ID parameter's value that is no single ID still picks something in WordPress:
 /// `3,4` and `-3` do, while `abc` and `0` are as good as not there.
-fn names_some(value: &Cow<'_, [u8]>) -> bool {
+fn names_some(value: &[u8]) -> bool {
     value.iter().any(|b| matches!(b, b'1'..=b'9'))
 }
 
