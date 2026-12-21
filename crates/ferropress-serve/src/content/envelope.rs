@@ -20,7 +20,7 @@ use super::*;
 ///   frame there too).
 /// * 6 (0.14.0): a read-more break is its anchor
 ///   (`<span id="more" class="fp-more">`), and a listing row bakes its lead.
-/// * 7 (the release after 0.15.0): the body is unchanged, but the summary baked beside it
+/// * 7 (0.16.0): the body is unchanged, but the summary baked beside it
 ///   ([`CachedPage::summary`], [`CachedHomePost::summary_head`]) leaves out pictures' alt
 ///   texts and captions.
 pub(crate) const BODY_FORMAT: u32 = 7;

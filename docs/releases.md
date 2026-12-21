@@ -438,8 +438,29 @@ so this upgrade, like every one, can't be rolled back.
   - A page template that opts into `recent_posts` fails unless it shows the title and URL of at
     least one of them. Templates that don't opt in aren't checked.
 
-**Changed in the release after 0.15.0:**
+**Changed in 0.16.0:** the store schema doesn't change, but this upgrade, like every one, can't
+be rolled back.
 
+- **Imports work when the old site is gone.** The admin's Import screen and MCP
+  (`add_import_archive`, then `import_wordpress` with `uploads_archive_id`) take a zip, tar.gz or
+  tar of the old site's `wp-content/uploads`, up to 4 GiB, sent in parts. It is held on the disk
+  that keeps the site's images until the import finishes, so leave room for it
+  ([`docs/import.md`](import.md#an-uploads-archive), *An uploads archive*).
+- **Imports bring documents along.** PDF, text and CSV attachments become site files at their old
+  addresses, when the person importing may manage site files, and links to any file the site
+  serves become local. HTML, scripts, SVG and XML are reported, never added. Re-running an import
+  does this for a site already imported ([`docs/import.md`](import.md#files), *Files*).
+- **Comments work on a static front page.** At `/` they were neither listed nor accepted, and the
+  form showed even with comments closed. No theme change is needed
+  ([`docs/islands.md`](islands.md)).
+- **Comment dates follow the site's settings.** They were the UTC date, so an evening comment
+  could show the next day's; they now use the site's timezone and date format.
+- **Search results are listing rows.** An excerpt is cut to the theme's `[listing] excerpt_chars`
+  instead of always 155 characters, and each result has `author`, `author_url`, `terms`,
+  `featured_image`, `comments_open` and `comment_count`. MCP and `/api/search` keep 155
+  ([Search](themes.md#search)).
+- **The Search widget has a placeholder.** Its field now shows "Search", in existing widgets too.
+  The widget's Placeholder setting changes it; empty removes it.
 - **WordPress date links redirect.** On an imported site, `/?m=2016`, `/?m=201601` and
   `/?m=20160104` go to that year's, month's or day's archive, with no re-import. A date without
   one is a 404. Both showed the front page before ([`docs/import.md`](import.md), *ID links*).
@@ -469,6 +490,12 @@ so this upgrade, like every one, can't be rolled back.
   ([`docs/import.md`](import.md), *Text colour*).
 - **Pages render again.** Pages and listings cached before the upgrade are rendered once more on
   their next request or regeneration.
+- **Theme contract check:**
+  - `theme-contract-check` now runs its `form-result`, `search` and `recent-posts` steps on your
+    themes. It skipped them before, so a theme that passed on 0.15.0 may now fail one: run it
+    before upgrading ([Checking a theme against the contract](themes.md#checking-a-theme-against-the-contract)).
+  - The `search` step also checks each result's byline and terms, but only in a theme whose
+    `search.html` reads those new fields.
 
 ## Pointing the server at the archive's directories
 

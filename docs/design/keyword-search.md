@@ -43,7 +43,7 @@ Three choices were open: a stored index (new types in the store), a store query 
 
 **Memory on a large site.** The index keeps no text: per entry its title, address, the
 author's excerpt or else the start of its prose (at most 1,001 characters, the most a theme's
-`[listing] excerpt_chars` can cut; 155 before the release after 0.15.0, so up to about 10 MB
+`[listing] excerpt_chars` can cut; 155 before 0.16.0, so up to about 10 MB
 more on a site of ten thousand entries), its publish date and whether it takes comments, and per distinct word a list of (entry, count in
 title, count in text). Ten thousand posts of a thousand words each, about 300 distinct words
 each, is about 3 million postings at about 12 bytes, so 40 to 60 MB. A site of a few hundred
@@ -75,7 +75,7 @@ search.query        the words as typed (trimmed, cut to 200 characters)
 search.total        how many entries match
 search.listed       how many of them the pages list (at most 100)
 search.results[]    title, url, excerpt, dateline, kind ("post" or "page"), and since the
-                    release after 0.15.0 a listing row's author, author_url, terms,
+                    0.16.0 a listing row's author, author_url, terms,
                     featured_image (and its srcset, width, height), comments_open and
                     comment_count
 search.pager        page, total_pages, newer, older; absent on a single page
