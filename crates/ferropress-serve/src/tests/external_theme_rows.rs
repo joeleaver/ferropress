@@ -1,16 +1,12 @@
-//! The external-theme contract for a listing row's full body (`posts[].body`), run through
-//! [`crate::themes::contract`]: showing it is the theme's choice, but a theme that shows it as
-//! markup must write it unescaped. Plus the guard that keeps that check from being vacuous.
+//! The guard that keeps the external-theme contract for a listing row's full body
+//! (`posts[].body`, [`crate::themes::contract::Check::ListingBodyUnescaped`]) from being
+//! vacuous: showing a body is the theme's choice, but a theme that shows it as markup must
+//! write it unescaped, and `external_theme_passes_every_contract_check` checks that.
 
-use super::external_theme::{assert_every_theme_passes, themes_under_check};
-use crate::themes::contract::{Check, probes};
+use super::external_theme::themes_under_check;
+use crate::themes::contract::probes;
 
-#[test]
-fn an_external_theme_that_shows_a_listing_body_writes_it_unescaped() {
-    assert_every_theme_passes(Check::ListingBodyUnescaped);
-}
-
-/// The example theme (always checked first) shows its newest posts in full, so the check above
+/// The example theme (always checked first) shows its newest posts in full, so that check
 /// is never vacuous: it always covers at least one theme that writes a body.
 #[test]
 fn the_example_theme_shows_its_newest_posts_in_full() {
