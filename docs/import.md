@@ -315,7 +315,8 @@ item's URL as it is now, after any later slug change. No redirect rows are made.
   trashed or deleted now) is the site's ordinary 404, the same for all of them, so it doesn't
   say which. WordPress answers 404 too.
 - **A date without an archive** is that 404 too: no post published then, no such date
-  (`?m=201613`), digits that are not a year, month or day (`?m=20161`), date archives switched
+  (`?m=201613`), digits that are not a year, month or day (`?m=20161`; WordPress would read
+  the year off it, and an hour off ten digits), date archives switched
   off, or a post or page whose own address is the archive's (`/2016`). Nothing is recorded for
   dates, so sites imported before this existed need nothing.
 - **An image** is public here when a published post or page uses it, as its featured image or
@@ -329,8 +330,9 @@ item's URL as it is now, after any later slug change. No redirect rows are made.
   next.
 - **Other parameters** (`utm_source` and the like) are carried to the target; the ID
   parameters, `m` and `post_type` are not. With several of them, the first of `p`, `page_id`,
-  `attachment_id`, `m`, `cat`, `author` decides, WordPress's own order; one given twice counts
-  by its last value. WordPress would list only category 3's posts at `/?m=201601&cat=3`; here
+  `attachment_id`, `m`, `cat`, `author` decides (in WordPress too an item comes before a date,
+  and a date before a category or an author); one given twice counts by its last value.
+  WordPress would list only category 3's posts at `/?m=201601&cat=3`; here
   it is the whole month.
 - A value that is not a whole number above 0 (`?p=abc`, `?cat=3,4`) names no ID: the
   parameter is ignored, and the front page is served as without it. A number too large to be

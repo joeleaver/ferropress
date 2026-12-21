@@ -8,7 +8,8 @@
 //! only on a site that holds a WordPress import; every other request goes on as if this module
 //! were not here. The lookup reads the in-memory tables the regen loop keeps
 //! ([`ferropress_serve::ImportedLinks`], the content index, the taxonomy set), plus, for an
-//! attachment, reads by id of the image and of what uses it.
+//! attachment, reads by id of the image and of what uses it, and for a period with posts, the
+//! check that no post or page has its archive's address.
 //!
 //! An ID that leads nowhere public is the site's ordinary 404, the same for one that never
 //! existed and for a draft's, so the answer says nothing about which it was. An image is
@@ -40,7 +41,7 @@ const LINK_PARAMS: [&str; 6] = ["p", "page_id", "attachment_id", DATE_PARAM, "ca
 /// The parameter that names a year, month or day.
 const DATE_PARAM: &str = "m";
 /// The type WordPress writes beside an ID. Like [`LINK_PARAMS`] it is about the item rather
-/// than the visit, so none of them is carried to the target (as WordPress drops them).
+/// than the visit, so none of them is carried to the target.
 const TYPE_PARAM: &str = "post_type";
 
 /// What a query names. The three ID kinds are WordPress's ID sequences; an ID is `None` for a
