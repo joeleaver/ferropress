@@ -103,7 +103,7 @@ max = 10
 A listing row's `post.excerpt` is the excerpt the author wrote, shown whole. When the author
 wrote none, it is derived from the post's body: its plain text, cut at a word boundary to at
 most `excerpt_chars` characters, with `…` when anything was cut. Pictures' alt texts and
-captions are left out of it (since the release after 0.15.0); a body with no other words shows
+captions are left out of it (since 0.16.0); a body with no other words shows
 its first caption, else its first alt text. `excerpt_chars` defaults to
 155 and may be any whole number from 20 to 1000 (WordPress sites commonly showed about 270).
 It applies to every listing: the home page, the posts page, term archives, date archives and
@@ -513,7 +513,7 @@ page*, picks the **Homepage**, and picks a **Posts page** (`reading.show_on_fron
 
 #### The posts page's menu item
 
-New in the release after 0.15.0. While a visitor reads a post, no menu item links to that very
+New in 0.16.0. While a visitor reads a post, no menu item links to that very
 page, so none is `aria_current`; `nav.<location>[].current_parent` marks the posts page's item
 there, so a theme can highlight "Blog", as WordPress themes do with `current_page_parent`:
 
@@ -1371,7 +1371,7 @@ neighbours' links at once, with no page rebuilt.
 
 ## The current year
 
-New in the release after 0.15.0. `site.current_year` is the year it is now, in the site's
+New in 0.16.0. `site.current_year` is the year it is now, in the site's
 timezone (**Settings › General**), on every page and preview:
 
 ```jinja
@@ -1526,7 +1526,7 @@ title and link, and something for no results (`search.total == 0`) and for no wo
 (`search.query == ""`). Pages hold the site's **Posts per page** results (at most 50), and only
 the best 100 are listed. A theme without `search.html` gets core's plain page.
 
-Since the release after 0.15.0, a result carries what a listing row (`posts[]`) carries where it
+Since 0.16.0, a result carries what a listing row (`posts[]`) carries where it
 applies to its kind, so a theme can reuse its row markup: the byline (`author`, `author_url`),
 a post's `terms` (a page has none), the featured image, `comments_open` and `comment_count`.
 Its derived excerpt is cut to the theme's [`[listing] excerpt_chars`](#listing-excerpts), as a

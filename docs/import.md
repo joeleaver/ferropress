@@ -226,7 +226,7 @@ one counts as having reported `lightbox_lost`. Converter 18 (also 0.15.0) keeps
 [enlarge on click](#enlarge-on-click) on images and galleries, which converter 17 and older
 dropped without a word (17 linked a Lightbox Block gallery's pictures to their files instead):
 an entry they made whose body now holds a picture or gallery that enlarges counts as having
-reported `enlarge_dropped`. Converter 19 (the release after 0.15.0) gives a link's words
+reported `enlarge_dropped`. Converter 19 (0.16.0) gives a link's words
 their own [colour](#text-colour), or none, where converters 15 to 18 put the colour of the text
 around the link on them and dropped a block's *Link* colour, and reads `unset`, and `revert`
 on anything but a link, as the colour around the element, where those took them for none: an entry they made in which some
@@ -304,7 +304,7 @@ a site with a WordPress import, a request for `/` with one of these parameters g
 | `/?p=<id>`, `/?page_id=<id>`, `/?attachment_id=<id>` | the post's or page's URL, or the image's or [file's](#files) own (as its old attachment page does); as in WordPress, any of the three finds any of them |
 | `/?cat=<id>` | the category's archive |
 | `/?author=<id>` | the author's archive (*Authors* above), while it has one |
-| `/?m=<yyyy>`, `/?m=<yyyymm>`, `/?m=<yyyymmdd>` | the date archive, `/2016`, `/2016/01` or `/2016/01/04` (the release after 0.15.0) |
+| `/?m=<yyyy>`, `/?m=<yyyymm>`, `/?m=<yyyymmdd>` | the date archive, `/2016`, `/2016/01` or `/2016/01/04` (0.16.0) |
 
 The target is looked up in the import records when the link is asked for, so it is the
 item's URL as it is now, after any later slug change. No redirect rows are made.
@@ -349,7 +349,7 @@ item's URL as it is now, after any later slug change. No redirect rows are made.
 ### Feed links
 
 WordPress's plain feed addresses go to the feed that carries the same thing here, so a
-reader subscribed to one keeps getting posts (the release after 0.15.0). On a site with a
+reader subscribed to one keeps getting posts (0.16.0). On a site with a
 WordPress import, a request for `/` with `feed` gets one 301, straight to the feed:
 
 | Link | Goes to |
@@ -621,8 +621,8 @@ counterpart.
 ### An uploads archive
 
 An export names its images by their addresses on the old site. When that site is gone, the
-admin and MCP take an archive of its `wp-content/uploads` folder beside the export (the
-release after 0.15.0), as the command line takes the folder itself with `--uploads-dir`: a
+admin and MCP take an archive of its `wp-content/uploads` folder beside the export (since
+0.16.0), as the command line takes the folder itself with `--uploads-dir`: a
 **zip**, a **tar.gz** or a plain tar. The folder may be the archive's top (year folders, or
 the files of a site that keeps none), `uploads/`, `wp-content/uploads/`, or a
 `wp-content/uploads/` further down in a backup of the whole site. Files are matched as
@@ -678,7 +678,7 @@ letter) or an encrypted file is refused whole; a link in it is never followed.
 A WordPress media library also holds files that are not images. The import brings the ones
 that are plain documents, **PDF, text (`.txt`) and CSV**, in as [site files](site-files.md)
 at the address they had (`/wp-content/uploads/2024/03/report.pdf`; one a CDN served goes
-where WordPress kept it), and makes links to them local (the release after 0.15.0).
+where WordPress kept it), and makes links to them local (0.16.0).
 
 **No other type is added.** A site file runs on this site's own address, with the reach a
 theme's scripts have, so an HTML page, a script, a stylesheet, an SVG or an XML file from an
@@ -1069,7 +1069,7 @@ holds ([Text colours](themes.md#text-colours)):
 What the words are drawn in is the nearest colour around them, as in a browser: a paragraph's
 or heading's own colour is on all its words, unless some set their own, or are a link's.
 
-**A link's words** (converter 19, the release after 0.15.0) keep a colour set on the `<a>` or
+**A link's words** (converter 19, 0.16.0) keep a colour set on the `<a>` or
 inside it, or else their block's *Link* colour, and never one merely around the link. A theme
 gives links a colour of their own, which beats one from around them, so in
 `<span style="color:#555">see <a href="/x">this</a></span>` the old site drew "see" in `#555`
