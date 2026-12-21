@@ -175,6 +175,7 @@ mod tests {
                 align: None,
                 href: None,
                 width: None,
+                enlarge: false,
             },
             Vec::new(),
         );

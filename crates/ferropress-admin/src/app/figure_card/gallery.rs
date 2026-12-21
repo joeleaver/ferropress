@@ -1,6 +1,6 @@
 //! The gallery card: its images in the gallery's columns, each with its caption and
 //! buttons to move it earlier or later or take it out, an Add tile, and a bar with
-//! the columns choice and Remove gallery.
+//! enlarge on click, the columns choice and Remove gallery.
 
 use std::rc::Rc;
 
@@ -10,7 +10,8 @@ use rinch::prelude::*;
 use rinch_web::NodeViewCtx;
 
 use super::model::{
-    GalleryEdit, ImageEdit, column_choices, columns_value, edit_gallery, image_view,
+    GalleryEdit, ImageEdit, column_choices, columns_value, edit_gallery, gallery_enlarges,
+    image_view,
 };
 use super::style_menu::{BlockStyles, card_style};
 use super::{apply, current};
@@ -77,14 +78,15 @@ pub(super) fn gallery_card(ctx: NodeViewCtx, picker: Picker, styles: BlockStyles
     };
     let read_only = ctx.read_only;
     let selected = ctx.selected;
-    let (c1, c2, c3, c4, c5) = (
+    let (c1, c2, c3, c4, c5, c6) = (
+        ctx.clone(),
         ctx.clone(),
         ctx.clone(),
         ctx.clone(),
         ctx.clone(),
         ctx.clone(),
     );
-    let (e_add, e_cols) = (edit.clone(), edit.clone());
+    let (e_add, e_cols, e_enlarge) = (edit.clone(), edit.clone(), edit.clone());
     let set_columns = move |v: String| e_cols(GalleryEdit::Columns(v));
 
     let add = move || {
@@ -130,6 +132,16 @@ pub(super) fn gallery_card(ctx: NodeViewCtx, picker: Picker, styles: BlockStyles
             div { class: "figcard__bar",
                 span { {move || count_label(tiles(current(&c3).as_ref()).len())} }
                 {style_menu}
+                label { class: "figcard__check",
+                    title: "Opens each picture full size in an overlay, with next and previous",
+                    input {
+                        r#type: "checkbox",
+                        checked: {move || current(&c6).is_some_and(|b| gallery_enlarges(&b))},
+                        disabled: {move || read_only.get()},
+                        oninput: move |v: String| e_enlarge(GalleryEdit::Enlarge(v == "true")),
+                    }
+                    "Enlarge on click"
+                }
                 span { class: "figcard__spacer" }
                 label { class: "figcard__columns", "Columns"
                     select {
