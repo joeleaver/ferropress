@@ -1727,7 +1727,8 @@ stylesheets use their hooks, that every declared [block style](#block-styles) an
 [font size](#font-sizes) and [text colour](#text-colours) has a rule, and, when the theme ships `form.html`, that it shows every
 [form](#forms) result's message and, on an invalid one, the form unescaped (`form-result`),
 and that every search box sends `s` to `/` by GET and a shipped `search.html` shows the words
-searched for and each result's title and link (`search`; see [Search](#search)).
+searched for and each result's title and link, and the byline and terms when it reads them
+(`search`; see [Search](#search)).
 It asserts nothing about your copy, class names or styling.
 
 The values it injects have the same shape as the real context, so a theme may branch or
