@@ -129,13 +129,20 @@ terms = false
 ```
 
 It changes nothing that is served: rows still carry their terms, and the single page is checked
-as before. It changes what the check holds the rows to. Instead of a chip, a row must render
-exactly the same with terms as without them, on the front page, a term archive and a date
-archive. A theme
-that declares `terms = false` but still reads a row's terms anywhere (in `home.html`, in a
-template it includes or a macro it imports, or only to set a class) fails `term-chips` and is
-told to show none or drop the declaration. `terms` must be `true` or `false`; absent means
-`true`.
+as before. It changes what the check holds the rows to, in two ways:
+
+- `home.html`, and every template it pulls in by name with `{% include %}`, `{% import %}` or
+  `{% from … import %}`, must not mention `terms` in template code at all: not as
+  `post.terms`, not as `post["terms"]`, not in a branch that is off by default. HTML text and
+  comments don't count.
+- The listing must render exactly the same with terms on its rows as without them. The check
+  renders the first and second page of the front page, a term archive and a date archive,
+  each with twelve rows of several kinds (with a read-more break, with an excerpt, with a
+  featured image) and one to three chips a row.
+
+A theme that declares `terms = false` but still reads a row's terms fails `term-chips`, and
+the failure says to show none or drop the declaration. `terms` must be `true` or `false`;
+absent means `true`.
 
 ## Theme options
 

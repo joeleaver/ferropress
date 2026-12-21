@@ -65,6 +65,9 @@ mod layout;
 pub(crate) mod probes;
 mod recent_posts;
 mod term_chips;
+mod term_chips_scan;
+#[cfg(test)]
+mod term_chips_tests;
 #[cfg(test)]
 mod tests;
 mod widget_areas;
