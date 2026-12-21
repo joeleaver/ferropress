@@ -922,7 +922,7 @@ tab) opens the overlay at the end of `<body>`:
 ```html
 <dialog class="fp-lightbox" aria-modal="true" aria-label="A harbour at dawn" aria-describedby="fp-lightbox-caption" open>
   <button type="button" class="fp-lightbox__close" aria-label="Close">×</button>
-  <p class="fp-lightbox__count" aria-live="polite">Image 2 of 5</p>
+  <p class="fp-lightbox__count" aria-live="polite">Image 2 of 5<span class="fp-lightbox__alt">: A harbour at dawn</span></p>
   <figure class="fp-lightbox__figure">
     <img class="fp-lightbox__img" src="/media/<id>" srcset="…" sizes="100vw" alt="A harbour at dawn">
     <figcaption class="fp-lightbox__caption" id="fp-lightbox-caption">The harbour at dawn</figcaption>
@@ -933,11 +933,12 @@ tab) opens the overlay at the end of `<body>`:
 ```
 
 - It shows the full-size file, letting the browser pick from the picture's own `srcset` at the
-  screen's width, and a copy of the picture's caption (links in it work).
+  screen's width, and a copy of the picture's caption (links in it work; its ids are left off).
 - In a gallery, previous and next (and the arrow keys) step through the gallery's enlarging
   pictures, wrapping round at the ends, and `fp-lightbox__count` says which one is shown; screen
-  readers hear it as it changes. A lone picture has no count and no previous or next (they are
-  `hidden`).
+  readers hear it as it changes, with the picture's alt text (in `fp-lightbox__alt`, which core's
+  look hides from sight). A lone picture has no count (it is `hidden` and empty) and no previous or
+  next (they are taken out of the overlay).
 - It closes on Escape, the close button, or a click outside the picture (on the overlay itself or
   the figure around the picture), and gives the focus back to the link that opened it. While it
   is open it is a modal dialog: the page behind is inert and Tab wraps between its own controls.
@@ -952,6 +953,7 @@ fitted to the screen, a short fade only when the visitor hasn't asked for reduce
 rule of it inside `:where()`, so it weighs nothing: any rule of yours for `.fp-enlarge`,
 `.fp-lightbox`, `.fp-lightbox__figure`, `.fp-lightbox__img`, `.fp-lightbox__caption`,
 `.fp-lightbox__count`, `.fp-lightbox__close`, `.fp-lightbox__prev` or `.fp-lightbox__next` wins.
+If you style `.fp-lightbox__alt`, keep it out of sight but read (it is only for screen readers).
 Write the overlay's rules unscoped (not under your body wrapper): the dialog is a child of
 `<body>`. If you add movement, keep it inside `@media (prefers-reduced-motion: no-preference)`.
 The example theme draws it in its own paper and ink. Core sends no `Content-Security-Policy`; if

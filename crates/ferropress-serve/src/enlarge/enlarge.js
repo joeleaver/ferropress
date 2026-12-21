@@ -58,6 +58,10 @@ const STYLE = `
 :where(.fp-lightbox__prev) { left: .75rem; top: calc(50% - 1.375rem); }
 :where(.fp-lightbox__next) { right: .75rem; top: calc(50% - 1.375rem); }
 :where(.fp-lightbox [hidden]) { display: none; }
+:where(.fp-lightbox__alt) {
+  position: absolute; width: 1px; height: 1px; overflow: hidden;
+  clip-path: inset(50%); white-space: nowrap;
+}
 @media (max-width: 40rem) {
   :where(.fp-lightbox) { padding: 3.5rem .75rem 4.5rem; }
   :where(.fp-lightbox__prev, .fp-lightbox__next) { top: auto; bottom: .75rem; }
@@ -185,9 +189,7 @@ function show(index) {
   ui.img.src = link.href;
 
   const figcaption = link.closest("figure")?.querySelector(":scope > figcaption");
-  ui.caption.replaceChildren(
-    ...(figcaption ? [...figcaption.childNodes].map((n) => n.cloneNode(true)) : []),
-  );
+  ui.caption.replaceChildren(...(figcaption ? [...figcaption.childNodes].map(copy) : []));
   const captioned = ui.caption.textContent.trim() !== "";
   ui.caption.hidden = !captioned;
 
@@ -197,11 +199,30 @@ function show(index) {
   if (captioned) ui.dialog.setAttribute("aria-describedby", ui.caption.id);
   else ui.dialog.removeAttribute("aria-describedby");
 
+  // Previous and next are in the overlay only while there is a picture to step to, so no
+  // theme rule can show (or Tab reach) them for a picture alone.
   const many = group.length > 1;
-  ui.prev.hidden = !many;
-  ui.next.hidden = !many;
+  if (many) ui.dialog.append(ui.prev, ui.next);
+  else {
+    ui.prev.remove();
+    ui.next.remove();
+  }
   ui.count.hidden = !many;
-  ui.count.textContent = many ? `Image ${at + 1} of ${group.length}` : "";
+  // Read out on each step: where it is, and what it shows (the dialog's new name isn't
+  // announced). The alt text is for screen readers only; the count shows the position.
+  const said = alt.trim() ? el("span", "fp-lightbox__alt") : null;
+  if (said) said.textContent = `: ${alt.trim()}`;
+  ui.count.replaceChildren(...(many ? [`Image ${at + 1} of ${group.length}`, ...(said ? [said] : [])] : []));
+}
+
+// A copy of a caption node for the overlay, without ids, so none is on the page twice.
+function copy(node) {
+  const clone = node.cloneNode(true);
+  if (clone.nodeType === Node.ELEMENT_NODE) {
+    clone.removeAttribute("id");
+    for (const inner of clone.querySelectorAll("[id]")) inner.removeAttribute("id");
+  }
+  return clone;
 }
 
 function step(by) {
