@@ -29,16 +29,21 @@ pub(super) fn minimal_with(file: &str, from: &str, to: &str) -> ThemeUnderCheck 
 
 /// [`minimal_with`], with several `(from, to)` replacements applied in order.
 fn minimal_with_edits(file: &str, edits: &[(&str, &str)]) -> ThemeUnderCheck {
+    let edits: Vec<_> = edits.iter().map(|&(from, to)| (file, from, to)).collect();
+    minimal_with_files(&edits)
+}
+
+/// [`minimal_with`], with `(file, from, to)` replacements in several files, in order.
+pub(super) fn minimal_with_files(edits: &[(&str, &str, &str)]) -> ThemeUnderCheck {
     let tmp = tempfile::tempdir().expect("tempdir");
     let dest = tmp.path().join("minimal");
     copy_dir(&example_theme_dir(), &dest);
-    let path = dest.join(file);
-    let mut source = std::fs::read_to_string(&path).unwrap();
-    for (from, to) in edits {
+    for (file, from, to) in edits {
+        let path = dest.join(file);
+        let source = std::fs::read_to_string(&path).unwrap();
         assert!(source.contains(from), "{file} must contain {from:?}");
-        source = source.replace(from, to);
+        std::fs::write(&path, source.replace(from, to)).unwrap();
     }
-    std::fs::write(&path, source).unwrap();
     let registry = ThemeRegistry::load_dir(tmp.path());
     ThemeUnderCheck::from_registry(&registry, "minimal")
         .expect("the edited example theme must still load, so the contract check is what fails")
@@ -294,6 +299,7 @@ fn bare_theme_declaring(page_wide: &str, declared: &[(&str, &str)]) -> ThemeUnde
             .map(|(name, _)| ((*name).to_owned(), (*name).to_owned()))
             .collect(),
         recent_posts: Vec::new(),
+        listing_terms: true,
         block_styles: Vec::new(),
         font_sizes: Vec::new(),
         colors: Vec::new(),

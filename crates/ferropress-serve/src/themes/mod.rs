@@ -11,7 +11,8 @@
 //! a cache-busting URL (see [`assets`]; templates reach them with `asset_url("css/site.css")`).
 //! The manifest may also declare the theme's own options (`[settings]`, see [`settings`]),
 //! which templates read as `theme_settings.<key>`, and how its listings present their rows
-//! (`[listing]`, see [`listing`]: the length of a row's derived excerpt).
+//! (`[listing]`, see [`listing`]: the length of a row's derived excerpt, and whether rows
+//! show terms).
 //!
 //! The manifest may also declare page templates of its own (`[page_templates]`, see
 //! [`crate::page_templates`]): each is one more template file `page-<name>.html`, which a Page
@@ -124,7 +125,8 @@ struct ThemeSources {
     /// `theme_settings.<key>`.
     settings: ThemeSettings,
     /// How the theme's listings present their rows (`[listing]`): the derived excerpt's
-    /// length, carried on every engine built from these sources.
+    /// length, carried on every engine built from these sources, and whether rows show terms,
+    /// which the contract check reads.
     listing: ListingOptions,
     /// The tree hash of the files these sources were loaded from (section 2.1 of the
     /// theme-editing design), so a stored live revision whose tree equals a theme's folder is

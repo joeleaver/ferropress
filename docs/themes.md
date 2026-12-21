@@ -71,6 +71,7 @@ showcase = { label = "Showcase", recent_posts = 4 }   # see "Recent posts on a p
 
 [listing]                            # optional, see "Listing excerpts"
 excerpt_chars = 270
+terms = false                        # optional, see "Terms on listing rows"
 
 [block_styles.card]                  # optional, see "Block styles"
 label = "Card"
@@ -92,7 +93,7 @@ max = 10
 | `[widget_areas]` | The widget areas the theme renders, as `key = "Label"`. Keys use ASCII letters, digits, `-` and `_`, and may not start with `_`. Templates read an area as `widgets.<key>` (or `widgets["below-post"]` for a key with a `-`). Every page gets `widgets`, so an area may be drawn in any template core renders: `base.html` (every page), `single.html`, `page-wide.html`, a declared page template's `page-<name>.html`, `home.html` (the front page and archives), `404.html` or `form.html`. The [contract check](#checking-a-theme-against-the-contract) passes an area that at least one of them shows; one drawn in none of them (only in a partial no page includes, say) fails. Absent means none. |
 | `[page_templates]` | The theme's own page templates, as `name = "Label"`, or as a table `name = { label = "Label", recent_posts = 4 }` for one that also lists the site's newest posts, each rendered from `page-<name>.html`. See [Page templates](#page-templates) and [Recent posts on a page](#recent-posts-on-a-page). |
 | `[settings.<key>]` | An option the site owner can set in the admin, read by templates as `theme_settings.<key>`. See [Theme options](#theme-options). |
-| `[listing]` | How listings present their rows. `excerpt_chars` is the length of a row's derived excerpt. See [Listing excerpts](#listing-excerpts). |
+| `[listing]` | How listings present their rows. `excerpt_chars` is the length of a row's derived excerpt. See [Listing excerpts](#listing-excerpts). `terms = false` says rows show no terms. See [Terms on listing rows](#terms-on-listing-rows). |
 | `[block_styles.<name>]` | A named look an author can give a block, drawn by the theme's CSS. See [Block styles](#block-styles). |
 | `[[font_sizes]]` | A named text size an author can give a paragraph or heading, drawn by the theme's CSS. See [Font sizes](#font-sizes). |
 | `[[colors]]` | A named text colour an author can give words, drawn by the theme's CSS. See [Text colours](#text-colours). |
@@ -114,6 +115,27 @@ mistake in `theme.toml`.
 Switching to a theme with a different length rebuilds nothing: listings are cached with the
 start of each post's text, and the excerpt is cut to the active theme's length when the page is
 served.
+
+### Terms on listing rows
+
+Every listing row carries its post's terms (`posts[].terms`), and by default a theme shows
+them: the [contract check](#checking-a-theme-against-the-contract) requires a row to show at
+least one chip's name and link. Some themes show no categories or tags on their listings at
+all, as many WordPress themes' archives and blog pages do. A theme like that says so:
+
+```toml
+[listing]
+terms = false
+```
+
+It changes nothing that is served: rows still carry their terms, and the single page is checked
+as before. It changes what the check holds the rows to. Instead of a chip, a row must render
+exactly the same with terms as without them, on the front page, a term archive and a date
+archive. A theme
+that declares `terms = false` but still reads a row's terms anywhere (in `home.html`, in a
+template it includes or a macro it imports, or only to set a class) fails `term-chips` and is
+told to show none or drop the declaration. `terms` must be `true` or `false`; absent means
+`true`.
 
 ## Theme options
 
@@ -1491,7 +1513,10 @@ The values it injects have the same shape as the real context, so a theme may br
 filter on any documented field. For term chips it hands both a category-like chip
 (`hierarchical: true`) and a tag-like one (`hierarchical: false`), and passes when at least
 one of them shows its name and link: a theme that shows only categories
-(`terms | selectattr("hierarchical")`) passes, one that shows no chips at all fails.
+(`terms | selectattr("hierarchical")`) passes, one that shows no chips at all fails. A theme
+whose listing rows show no terms declares `[listing] terms = false`, and its rows must then
+show nothing that depends on their terms (see [Terms on listing rows](#terms-on-listing-rows));
+its single page must still show a chip.
 Archives are probed as both kinds: a term archive and a date archive must each show
 `archive.name` (a theme may phrase the date one differently, such as "Posts from March 2024").
 

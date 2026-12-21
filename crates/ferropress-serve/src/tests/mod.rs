@@ -305,6 +305,7 @@ mod term_archives;
 mod terms;
 mod theme_gate;
 mod theme_gate_host;
+mod theme_gate_terms;
 mod typography;
 mod video_embeds;
 mod widgets;
