@@ -840,7 +840,7 @@ again only with `--reconvert`.
 
 ### Text colour
 
-The colour words are drawn in is kept (converter 15, the release after 0.13.0), on the runs of
+The colour words are drawn in is kept (converter 15, 0.14.0), on the runs of
 the paragraph, heading, quote or picture caption they become, as one of two values a body
 holds ([Text colours](themes.md#text-colours)):
 
@@ -879,7 +879,7 @@ an entry edited in Ferropress since is left alone.
 ### Read more
 
 WordPress's read-more break, `<!--more-->` or the block editor's *More* block, is kept
-(converter 16, the release after 0.13.0) as the body's [read-more
+(converter 16, 0.14.0) as the body's [read-more
 break](themes.md#read-more): a listing shows the post up to it, and the post's page shows
 the whole body with an anchor there for "Continue reading" to land on. It is not the
 excerpt, which stays the post's own, as in WordPress.

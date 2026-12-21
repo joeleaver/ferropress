@@ -14,11 +14,11 @@ use super::*;
 ///   where it was a link to the card's URL.
 /// * 3 (0.13.0): a body is baked with the site's typography setting (quotes and dashes
 ///   curled, or as typed), and a feed item records its body format too.
-/// * 4 (the release after 0.13.0): an embedded form is its markup, where it was nothing.
-/// * 5 (the release after 0.13.0): a YouTube video's embed is its player's frame, where it
+/// * 4 (0.14.0): an embedded form is its markup, where it was nothing.
+/// * 5 (0.14.0): a YouTube video's embed is its player's frame, where it
 ///   was a link to the video; in a feed, every embed is its link (a Kindle card was its
 ///   frame there too).
-/// * 6 (the release after 0.13.0): a read-more break is its anchor
+/// * 6 (0.14.0): a read-more break is its anchor
 ///   (`<span id="more" class="fp-more">`), and a listing row bakes its lead.
 pub(crate) const BODY_FORMAT: u32 = 6;
 

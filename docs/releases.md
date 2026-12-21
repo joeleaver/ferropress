@@ -352,6 +352,45 @@ so this upgrade, like every one, can't be rolled back.
   that declares some. A theme without a rule for `data-width` shows a wide layout as wide as the
   text.
 
+**Changed in 0.14.0:** the store schema grows (see [`docs/remote-store.md`](remote-store.md)),
+so this upgrade, like every one, can't be rolled back. Content saved by 0.14.0 (read-more
+breaks, text colours, closed comments) doesn't load in 0.13.0.
+
+- **A back-relation on `Form` and a field on `Post` and `Page`.** `Form.usages` and
+  `comments_open` are added by the embedded store when it opens. A remote server needs them
+  added before this build connects. Upgrade every instance sharing a store before closing
+  comments anywhere: an older one ignores the setting and keeps taking comments.
+- **Upgrade every instance, and reload open admin tabs, before using what is new in content**:
+  read-more breaks, text colours and the comments setting. An older instance, or an admin tab
+  opened before the upgrade, drops them without a word when it saves a post that has them.
+- **Comments can be closed** on one post or page (its settings, or MCP), or on the whole site
+  (**Settings › Discussion › Allow comments**). Closed entries keep showing approved comments
+  under "Comments are closed" and refuse new ones. Themes get `comments_open` on `single` and
+  `posts[]`. The example theme now shows "Leave a comment" on open rows.
+- **Read more:** a post can have one read-more break. Listings get `posts[].lead`,
+  `posts[].has_more` and `posts[].more_text`, and the post's page has a `#more` anchor
+  ([Read more](themes.md#read-more)).
+- **Text colours:** the editor's colour menu offers the colours a theme declares (`[[colors]]`
+  in `theme.toml`; [Text colours](themes.md#text-colours)). The contract check's new step
+  applies only to a theme that declares some. Imported exact colours are kept as they are.
+- **Previous and next posts:** `single.html` gets `older` and `newer` (`{title, url}` or null).
+  The Archives widget, a "(no title)" fallback and the tag cloud's sizes come with it.
+- **YouTube videos play in the page**, from `youtube-nocookie.com`, keeping a start time. In
+  feeds every embed, Kindle cards included, is now its link.
+- **Forms are rendered and take posts**, but nothing makes or edits a form yet: the admin and MCP
+  come in a later release. Forms take posts only when `FERROPRESS_ADMIN_SECRET` is set; without
+  it they show closed. Behind a proxy, pass `--trusted-proxy`
+  ([`docs/form-webhooks.md`](form-webhooks.md), *Operating the server*).
+- **Re-running an import converts more**: text colour, read-more breaks (split mid-paragraph
+  where WordPress put them), closed comments, captions whose image id doesn't match, and Divi
+  pages with leftover markers. Its converter version is now 16, so a re-run converts again the
+  entries an older one carried over less well, and leaves alone the ones edited since
+  ([`docs/import.md`](import.md), *Re-running after an upgrade*).
+- **Pages render again.** Pages and listings cached before the upgrade are rendered once more on
+  their next request or regeneration.
+- **Themes need no change.** The contract check now also passes a widget area drawn only in
+  `404.html` or a page template.
+
 ## Pointing the server at the archive's directories
 
 The defaults for these settings are paths inside a source checkout
