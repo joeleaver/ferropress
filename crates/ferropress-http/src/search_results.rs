@@ -52,25 +52,32 @@ fn parse(query: &str) -> Option<Params> {
     })
 }
 
-/// Answer a request for the site root with `query`, or `None` when it is no search.
+/// Answer a request for the site root with `query`, or `None` when it is no search. Every
+/// answer, its 404, 500 and 503 included, is marked never to be stored: a cache that leaves
+/// the query out of its key would otherwise hand it to a visitor asking for the front page.
 pub(crate) async fn respond(state: &AppState, query: &str, raw_path: &str) -> Option<Response> {
     let params = parse(query)?;
+    Some(uncached(answer(state, params, raw_path).await))
+}
+
+/// The answer to a results page request.
+async fn answer(state: &AppState, params: Params, raw_path: &str) -> Response {
     let Some(page) = params.page else {
-        return Some(error_pages::page_not_found(state, raw_path).await);
+        return error_pages::page_not_found(state, raw_path).await;
     };
     let query = Query::parse(&params.words);
     let ranked = match state.search_index.search(&query).await {
         Ok(ranked) => ranked,
-        Err(SearchError::Busy) => return Some(busy(state)),
+        Err(SearchError::Busy) => return busy(state),
         Err(SearchError::Failed(cause)) => {
             tracing::error!(%cause, "keyword search failed");
-            return Some(error_pages::page_server_error(state));
+            return error_pages::page_server_error(state);
         }
     };
     let snapshot = state.chrome();
     let chrome = snapshot.chrome();
     if page > search_page_count(chrome.settings, &ranked) {
-        return Some(error_pages::page_not_found(state, raw_path).await);
+        return error_pages::page_not_found(state, raw_path).await;
     }
     let html = state
         .theme
@@ -84,7 +91,7 @@ pub(crate) async fn respond(state: &AppState, query: &str, raw_path: &str) -> Op
             },
         )
         .await;
-    Some(uncached((StatusCode::OK, Html(html)).into_response()))
+    (StatusCode::OK, Html(html)).into_response()
 }
 
 /// The 503 for a server answering as many searches as it will at once.
@@ -94,7 +101,7 @@ fn busy(state: &AppState) -> Response {
         "Search is busy",
         "Too many searches are running right now. Please try again in a moment.",
     );
-    let mut response = uncached((StatusCode::SERVICE_UNAVAILABLE, Html(html)).into_response());
+    let mut response = (StatusCode::SERVICE_UNAVAILABLE, Html(html)).into_response();
     response.headers_mut().insert(
         header::RETRY_AFTER,
         HeaderValue::from(ferropress_serve::search::QUEUE_WAIT.as_secs()),

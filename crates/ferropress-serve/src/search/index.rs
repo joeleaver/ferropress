@@ -93,6 +93,23 @@ pub struct KeywordIndex {
     pub(super) total_text_words: u64,
 }
 
+/// A change to one entry, worked out with no lock held (tokenizing a long post is the slow
+/// part), then applied under the write lock by [`KeywordIndex::install`].
+#[derive(Debug)]
+pub(crate) struct Prepared {
+    key: EntryKey,
+    /// The entry to index, or `None` to take it out (unpublished, no permalink, deleted).
+    entry: Option<PreparedEntry>,
+}
+
+/// A published entry, ready to index.
+#[derive(Debug)]
+struct PreparedEntry {
+    shown: EntryShown,
+    text_words: u32,
+    uses: BTreeMap<String, Uses>,
+}
+
 /// The fields of a content object the index reads, from a scanned object or a change's
 /// snapshot alike.
 pub(super) struct Fields<'a> {
@@ -125,25 +142,24 @@ impl KeywordIndex {
             published_at: obj.get("published_at").and_then(Value::as_datetime),
         };
         let key = EntryKey { kind, id: obj.id.0 };
-        self.put(key, type_name, &fields);
+        self.install(Prepared {
+            key,
+            entry: prepare(type_name, &fields),
+        });
     }
 
-    /// Apply one `Post`/`Page` change, read off its full scalar snapshot with no store read:
-    /// a published entry is (re)indexed, anything else is taken out. Other types are ignored.
-    pub(crate) fn apply_change(&mut self, change: &Change) {
+    /// What one `Post`/`Page` change does to the index, read off its full scalar snapshot
+    /// with no store read and without the index: a published entry is (re)indexed, anything
+    /// else taken out. `None` for a type the index ignores.
+    pub(crate) fn prepare_change(change: &Change) -> Option<Prepared> {
         let type_name = change.type_name.as_str();
-        let Some(kind) = EntryKind::of(type_name) else {
-            return;
-        };
+        let kind = EntryKind::of(type_name)?;
         let key = EntryKey {
             kind,
             id: change.object_id.0,
         };
         let snapshot = match (&change.kind, change.fields.as_ref()) {
-            (ChangeKind::Delete, _) | (_, None) => {
-                self.remove(key);
-                return;
-            }
+            (ChangeKind::Delete, _) | (_, None) => return Some(Prepared { key, entry: None }),
             (_, Some(fields)) => fields,
         };
         let string = |field: &str| {
@@ -161,38 +177,24 @@ impl KeywordIndex {
             string: &string,
             published_at,
         };
-        self.put(key, type_name, &fields);
+        Some(Prepared {
+            key,
+            entry: prepare(type_name, &fields),
+        })
     }
 
-    /// Set `key`'s entry from `fields`: indexed when published with a permalink, else removed.
-    fn put(&mut self, key: EntryKey, type_name: &str, fields: &Fields<'_>) {
+    /// Set the prepared entry: take out what `key` held, then index the new entry, if any.
+    pub(crate) fn install(&mut self, prepared: Prepared) {
+        let Prepared { key, entry } = prepared;
         self.remove(key);
-        if (fields.string)("status").as_deref() != Some(Status::Published.as_str()) {
-            return;
-        }
-        let Some(path) = href_from_fields(type_name, |f| (fields.string)(f)) else {
+        let Some(PreparedEntry {
+            shown,
+            text_words,
+            uses,
+        }) = entry
+        else {
             return;
         };
-        let title = (fields.string)("title").unwrap_or_default();
-        let text = (fields.string)("plaintext").unwrap_or_default();
-        let excerpt = (fields.string)("excerpt").unwrap_or_default();
-        let summary = if excerpt.trim().is_empty() {
-            derive_summary(&text, SUMMARY_MAX_CHARS)
-        } else {
-            excerpt.trim().to_owned()
-        };
-
-        let mut uses: BTreeMap<String, Uses> = BTreeMap::new();
-        for word in words(&title) {
-            let u = uses.entry(word).or_default();
-            u.title = u.title.saturating_add(1);
-        }
-        let text_words = words(&text);
-        let text_len = u32::try_from(text_words.len()).unwrap_or(u32::MAX);
-        for word in text_words {
-            let u = uses.entry(word).or_default();
-            u.text = u.text.saturating_add(1);
-        }
         let mut held = Vec::with_capacity(uses.len());
         for (word, u) in uses {
             let shared = match self.words.get_key_value(word.as_str()) {
@@ -205,17 +207,12 @@ impl KeywordIndex {
                 .insert(key, u);
             held.push(shared);
         }
-        self.total_text_words += u64::from(text_len);
+        self.total_text_words += u64::from(text_words);
         self.entries.insert(
             key,
             Entry {
-                shown: EntryShown {
-                    title,
-                    path,
-                    summary,
-                    published_at: fields.published_at,
-                },
-                text_words: text_len,
+                shown,
+                text_words,
                 words: held.into_boxed_slice(),
             },
         );
@@ -241,4 +238,41 @@ impl KeywordIndex {
     pub fn shown(&self, key: EntryKey) -> Option<&EntryShown> {
         self.entries.get(&key).map(|entry| &entry.shown)
     }
+}
+
+/// The entry `fields` index as: `None` unless published with a permalink.
+fn prepare(type_name: &str, fields: &Fields<'_>) -> Option<PreparedEntry> {
+    if (fields.string)("status").as_deref() != Some(Status::Published.as_str()) {
+        return None;
+    }
+    let path = href_from_fields(type_name, |f| (fields.string)(f))?;
+    let title = (fields.string)("title").unwrap_or_default();
+    let text = (fields.string)("plaintext").unwrap_or_default();
+    let excerpt = (fields.string)("excerpt").unwrap_or_default();
+    let summary = if excerpt.trim().is_empty() {
+        derive_summary(&text, SUMMARY_MAX_CHARS)
+    } else {
+        excerpt.trim().to_owned()
+    };
+    let mut uses: BTreeMap<String, Uses> = BTreeMap::new();
+    for word in words(&title) {
+        let u = uses.entry(word).or_default();
+        u.title = u.title.saturating_add(1);
+    }
+    let text_words = words(&text);
+    let text_len = u32::try_from(text_words.len()).unwrap_or(u32::MAX);
+    for word in text_words {
+        let u = uses.entry(word).or_default();
+        u.text = u.text.saturating_add(1);
+    }
+    Some(PreparedEntry {
+        shown: EntryShown {
+            title,
+            path,
+            summary,
+            published_at: fields.published_at,
+        },
+        text_words: text_len,
+        uses,
+    })
 }

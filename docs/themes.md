@@ -516,6 +516,7 @@ custom menu link (`nav.<location>[].href`) is sent as the author wrote it.
 | `search` | object | search | The search on the [results page](#search). |
 | `search.query` | string | search | The words searched for, as the visitor typed them (cut to 200 characters); empty when the page is opened with no words. Put it back in the box's `value`. |
 | `search.total` | number | search | How many published posts and pages match, across all pages. Only the best 100 are listed. |
+| `search.listed` | number | search | How many of `search.total` the pages list: all of them, or the best 100. Say so when it is fewer. |
 | `search.results` | list | search | This page's results, best first. Empty when nothing matches (or there are no words). |
 | `search.results[].title` | string | search | The entry's title. Can be empty. |
 | `search.results[].url` | string | search | Its URL. |

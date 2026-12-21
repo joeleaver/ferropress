@@ -355,3 +355,21 @@ async fn the_index_loads_only_published_entries_from_the_store() {
     assert_eq!(ranked.total, 1);
     assert_eq!(ranked.hits[0].shown.path, "/hello");
 }
+
+#[test]
+fn the_front_page_is_linked_at_the_root_and_nothing_else_is() {
+    let hit = |kind, id| Hit {
+        key: EntryKey { kind, id },
+        shown: EntryShown {
+            title: "Home".to_owned(),
+            path: "/home".to_owned(),
+            summary: String::new(),
+            published_at: None,
+        },
+    };
+    assert_eq!(hit(EntryKind::Page, 7).public_path(Some(7)), "/");
+    assert_eq!(hit(EntryKind::Page, 7).public_path(Some(8)), "/home");
+    assert_eq!(hit(EntryKind::Page, 7).public_path(None), "/home");
+    // A post with the front page's id is another entry.
+    assert_eq!(hit(EntryKind::Post, 7).public_path(Some(7)), "/home");
+}

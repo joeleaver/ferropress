@@ -9,7 +9,7 @@
 
 use super::*;
 use crate::Chrome;
-use crate::search::{EntryKind, Query, Ranked};
+use crate::search::{Query, Ranked};
 use crate::templates::SEARCH_TEMPLATE;
 
 /// The query parameter the results page reads the words from (WordPress's).
@@ -57,6 +57,8 @@ pub fn search_href(query: &str, page: usize) -> String {
 pub(super) struct SearchCtx {
     query: String,
     total: usize,
+    /// How many of the `total` the pages list: the best [`crate::search::MAX_RESULTS`].
+    listed: usize,
     results: Vec<SearchResultCtx>,
     pager: Option<SearchPagerCtx>,
 }
@@ -95,16 +97,9 @@ impl SearchCtx {
             .take(per_page)
             .map(|hit| {
                 let shown = &hit.shown;
-                let path = if hit.key.kind == EntryKind::Page
-                    && settings.front_page_id == Some(hit.key.id)
-                {
-                    "/"
-                } else {
-                    shown.path.as_str()
-                };
                 SearchResultCtx {
                     title: typography.text(&shown.title),
-                    url: encode_path(path),
+                    url: encode_path(hit.public_path(settings.front_page_id)),
                     excerpt: typography.text(&shown.summary),
                     dateline: shown.published_at.map(|ms| {
                         datefmt::format_datetime(ms, &settings.date_format, &settings.timezone)
@@ -123,6 +118,7 @@ impl SearchCtx {
         SearchCtx {
             query: text.clone(),
             total: page.ranked.total,
+            listed: page.ranked.hits.len(),
             results,
             pager,
         }
@@ -245,7 +241,7 @@ pub(super) fn doc_probe(
 /// `n` made-up results, every field set, alternating posts and pages.
 #[cfg(test)]
 fn sample_ranked(n: u64) -> Ranked {
-    use crate::search::{EntryKey, EntryShown, Hit};
+    use crate::search::{EntryKey, EntryKind, EntryShown, Hit};
     Ranked {
         total: usize::try_from(n).expect("small"),
         hits: (1..=n)
@@ -299,6 +295,7 @@ pub(crate) fn search_fallback(settings: &SiteSettings, page: SearchPage<'_>) -> 
         (true, _) => "Type a word or two to search the site.".to_owned(),
         (false, 0) => "Nothing matched. Try different or fewer words.".to_owned(),
         (false, 1) => "1 result".to_owned(),
+        (false, n) if ctx.listed < n => format!("{n} results; the best {} are listed", ctx.listed),
         (false, n) => format!("{n} results"),
     };
     let pager = match &ctx.pager {
@@ -358,4 +355,38 @@ pub(crate) fn search_fallback(settings: &SiteSettings, page: SearchPage<'_>) -> 
 </html>
 "#
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// `total` matches, of which the first `listed` are kept, as the index caps them.
+    fn capped(total: usize, listed: u64) -> Ranked {
+        Ranked {
+            total,
+            ..sample_ranked(listed)
+        }
+    }
+
+    #[test]
+    fn the_fallback_says_when_fewer_are_listed_than_match() {
+        let query = Query::parse("garden");
+        let settings = SiteSettings::default();
+        let page = |ranked| SearchPage {
+            query: &query,
+            ranked,
+            page: 1,
+        };
+        let many = capped(150, 100);
+        let html = search_fallback(&settings, page(&many));
+        assert!(
+            html.contains("150 results; the best 100 are listed"),
+            "{html}"
+        );
+        let few = capped(12, 12);
+        let html = search_fallback(&settings, page(&few));
+        assert!(html.contains("12 results"), "{html}");
+        assert!(!html.contains("listed"), "{html}");
+    }
 }

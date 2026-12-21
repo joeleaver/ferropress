@@ -139,6 +139,7 @@ async fn keyword(state: &AppState, text: &str, k: usize) -> Result<Vec<SearchHit
         Err(SearchError::Busy) => return Err(ApiError::Busy),
         Err(SearchError::Failed(cause)) => return Err(ApiError::Fault(cause)),
     };
+    let front_page_id = state.settings.current().front_page_id;
     Ok(ranked
         .hits
         .into_iter()
@@ -147,7 +148,7 @@ async fn keyword(state: &AppState, text: &str, k: usize) -> Result<Vec<SearchHit
             id: hit.key.id,
             kind: hit.key.kind.as_str(),
             slug: hit.shown.path.trim_start_matches('/').to_owned(),
-            url: ferropress_core::encode_path(&hit.shown.path),
+            url: ferropress_core::encode_path(hit.public_path(front_page_id)),
             title: hit.shown.title,
             excerpt: hit.shown.summary,
             mode: Mode::Keyword,

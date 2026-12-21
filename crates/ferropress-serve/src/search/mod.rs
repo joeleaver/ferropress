@@ -97,12 +97,12 @@ impl SearchIndexHandle {
         *self.index.write() = next;
     }
 
-    /// Apply one change from the feed (see [`KeywordIndex::apply_change`]). Only `Post` and
-    /// `Page` changes take the write lock.
+    /// Apply one change from the feed: a published `Post` or `Page` is (re)indexed, anything
+    /// else of those types taken out, other types ignored. The entry is worked out first, so
+    /// the write lock is held only to swap it in, never while a long post is tokenized.
     pub fn apply_change(&self, change: &Change) {
-        let ty = change.type_name.as_str();
-        if ty == POST_TYPE || ty == PAGE_TYPE {
-            self.index.write().apply_change(change);
+        if let Some(prepared) = KeywordIndex::prepare_change(change) {
+            self.index.write().install(prepared);
         }
     }
 

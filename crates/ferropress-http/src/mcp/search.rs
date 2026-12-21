@@ -52,7 +52,8 @@ struct Result {
     kind: &'static str,
     id: u64,
     title: String,
-    /// Its public path (`/hello-world`, `/about/team`), percent-encoded.
+    /// Its public path (`/hello-world`, `/about/team`; `/` for the front page),
+    /// percent-encoded.
     url: String,
     /// Its excerpt, else the start of its text.
     excerpt: String,
@@ -95,6 +96,7 @@ impl FerropressMcp {
                 return Err(ErrorData::internal_error("the search failed", None));
             }
         };
+        let front_page_id = self.state.settings.current().front_page_id;
         let results = ranked
             .hits
             .into_iter()
@@ -102,7 +104,7 @@ impl FerropressMcp {
             .map(|hit| Result {
                 kind: hit.key.kind.as_str(),
                 id: hit.key.id,
-                url: ferropress_core::encode_path(&hit.shown.path),
+                url: ferropress_core::encode_path(hit.public_path(front_page_id)),
                 title: hit.shown.title,
                 excerpt: hit.shown.summary,
                 published_at: hit.shown.published_at.and_then(datetime_to_rfc3339),

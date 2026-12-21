@@ -211,6 +211,32 @@ fn every_not_yet_names_its_unit_and_every_never_says_why() {
     }
 }
 
+/// Each [`VISITOR_PARITY`] entry is a real public route: a request with sample words
+/// answers 200, through the router a visitor reaches. A new entry needs its sample here.
+#[tokio::test]
+async fn every_visitor_entry_is_really_served() {
+    let dir = tempfile::tempdir().unwrap();
+    let (_store, state) = boot(dir.path());
+    let sample = |path: &str| match path {
+        "/?s=" => "/?s=garden",
+        "/api/search" => "/api/search?q=garden",
+        other => panic!("give {other} a sample request in this test"),
+    };
+    for entry in VISITOR_PARITY {
+        let resp = router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .method(entry.method)
+                    .uri(sample(entry.path))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), StatusCode::OK, "{entry:?}");
+    }
+}
+
 /// The scanner's reading against the router: each scanned method + path is routed
 /// (an unauthenticated request is refused by the route itself, not 404/405 from the
 /// fallbacks).

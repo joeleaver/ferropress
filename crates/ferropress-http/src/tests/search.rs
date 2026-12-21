@@ -201,8 +201,11 @@ async fn no_results_no_words_and_pages_past_the_last() {
         "/?s=leeks&paged=0",
         "/?s=leeks&paged=two",
     ] {
-        let (status, _, _) = fetch(&site, path).await;
+        let (status, headers, _) = fetch(&site, path).await;
         assert_eq!(status, StatusCode::NOT_FOUND, "{path}");
+        // No cache may keep it: one that drops the query would answer the front page with it.
+        assert_eq!(headers[header::CACHE_CONTROL], "no-store", "{path}");
+        assert_eq!(headers["x-robots-tag"], "noindex", "{path}");
     }
     let (status, _, _) = fetch(&site, "/?s=leeks&paged=1").await;
     assert_eq!(status, StatusCode::OK);

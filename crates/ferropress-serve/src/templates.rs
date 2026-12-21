@@ -433,7 +433,7 @@ pub const SEARCH_SRC: &str = r##"{% extends "base.html" %}
 {% block main %}
     <article>
       <header class="article__head">
-        <span class="slugline"><b>Search</b><span class="dot"></span>{% if search.query %}{{ search.total }} {% if search.total == 1 %}result{% else %}results{% endif %}{% else %}The whole site{% endif %}</span>
+        <span class="slugline"><b>Search</b><span class="dot"></span>{% if search.query %}{{ search.total }} {% if search.total == 1 %}result{% else %}results{% endif %}{% if search.listed < search.total %} &middot; best {{ search.listed }} listed{% endif %}{% else %}The whole site{% endif %}</span>
         <h1 class="article__title">{{ title }}</h1>
       </header>
       <div class="proof-body">

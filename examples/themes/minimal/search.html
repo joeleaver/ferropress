@@ -11,7 +11,7 @@
   {% elif search.total == 0 %}
   <p class="meta">Nothing matches &ldquo;{{ search.query }}&rdquo;. Try fewer or different words.</p>
   {% else %}
-  <p class="meta">{{ search.total }} {% if search.total == 1 %}match{% else %}matches{% endif %}{% if search.total > 100 %}; the best 100 are listed{% endif %}.</p>
+  <p class="meta">{{ search.total }} {% if search.total == 1 %}match{% else %}matches{% endif %}{% if search.listed < search.total %}; the best {{ search.listed }} are listed{% endif %}.</p>
   <ol class="posts search-results">
     {% for result in search.results %}
     <li>

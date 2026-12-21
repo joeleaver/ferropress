@@ -33,6 +33,7 @@ use ferropress_core::{POST_TYPE, SETTING_TYPE, Status, TAXONOMY_TYPE, TERM_TYPE}
 use ferropress_render::NoCustomBlocks;
 use ferropress_store_embedded::EmbeddedStore;
 
+use crate::search::{Query, SearchIndexHandle};
 use crate::settings::{SettingsHandle, load_site_settings};
 use crate::taxonomies::{TaxonomyHandle, load_taxonomies};
 use crate::{RegenFeed, ServeEngine, cache_key};
@@ -258,6 +259,7 @@ async fn boot_with_gap(
     TaxonomyHandle,
     ObjectId,
     ObjectId,
+    SearchIndexHandle,
 ) {
     let gap = GapStore::open();
     let store: Arc<dyn RhypeStore> = gap.clone();
@@ -277,6 +279,8 @@ async fn boot_with_gap(
     .await;
     let settings = SettingsHandle::new(load_site_settings(&store).await.expect("settings"));
     let taxonomies = TaxonomyHandle::new(load_taxonomies(&store).await.expect("taxonomies"));
+    // Loaded by `start_regen`, as in the server.
+    let search = SearchIndexHandle::default();
     let engine = ServeEngine::new(
         Arc::clone(&store),
         Arc::clone(&blobs),
@@ -284,6 +288,7 @@ async fn boot_with_gap(
     )
     .with_settings(settings.clone())
     .with_taxonomies(taxonomies.clone())
+    .with_search_index(search.clone())
     .with_resync_backoff(FAST_BACKOFF);
     let engine = Arc::new(engine);
     // Subscribed before the post is written, so its change is on the feed.
@@ -295,13 +300,14 @@ async fn boot_with_gap(
         async || blobs.exists(&cache_key("/hello")).await.expect("exists"),
     )
     .await;
-    (gap, store, blobs, settings, taxonomies, title, tags)
+    (gap, store, blobs, settings, taxonomies, title, tags, search)
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn resync_rebuilds_every_handle_and_drops_the_cache_after_a_gap() {
     let dir = tempfile::tempdir().expect("tempdir");
-    let (gap, store, blobs, settings, taxonomies, title, tags) = boot_with_gap(dir.path()).await;
+    let (gap, store, blobs, settings, taxonomies, title, tags, _search) =
+        boot_with_gap(dir.path()).await;
 
     // Open the gap: these writes never reach the loop as changes.
     gap.dropping.store(true, Ordering::SeqCst);
@@ -325,9 +331,51 @@ async fn resync_rebuilds_every_handle_and_drops_the_cache_after_a_gap() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn resync_rebuilds_the_search_index_after_a_gap() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let (gap, store, _blobs, _settings, _taxonomies, _title, _tags, search) =
+        boot_with_gap(dir.path()).await;
+    let found = |words: &str| {
+        search
+            .rank_now(&Query::parse(words))
+            .hits
+            .into_iter()
+            .map(|hit| hit.shown.path)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(found("before gap"), ["/hello"], "indexed off the live feed");
+
+    // In the gap: the post is unpublished and another published; neither change reaches
+    // the loop.
+    gap.dropping.store(true, Ordering::SeqCst);
+    let hello = store
+        .scan(&TypeName::from(POST_TYPE))
+        .await
+        .expect("scan")
+        .into_iter()
+        .find(|post| post.get("slug") == Some(&s("hello")))
+        .expect("the seeded post")
+        .id;
+    let mut patch: HashMap<String, Value> = HashMap::new();
+    patch.insert("status".to_owned(), s(Status::Draft.as_str()));
+    store
+        .update(&TypeName::from(POST_TYPE), hello, patch)
+        .await
+        .expect("unpublish");
+    seed_post(&store, "after").await;
+    seed_setting(&store, GAP_END_KEY, "true").await;
+
+    eventually("the resync rebuilt the search index", async || {
+        found("before gap") == ["/after"]
+    })
+    .await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn resync_retries_until_the_store_reads_succeed() {
     let dir = tempfile::tempdir().expect("tempdir");
-    let (gap, store, _blobs, _settings, taxonomies, _title, tags) = boot_with_gap(dir.path()).await;
+    let (gap, store, _blobs, _settings, taxonomies, _title, tags, _search) =
+        boot_with_gap(dir.path()).await;
 
     gap.dropping.store(true, Ordering::SeqCst);
     let term = seed_term(&store, tags, "retry").await;

@@ -66,6 +66,19 @@ pub struct Hit {
     pub shown: EntryShown,
 }
 
+impl Hit {
+    /// Where a visitor finds the entry, unencoded: `/` for the page shown as the front page
+    /// (`front_page_id`, the live setting), which is served there, else its own path. Every
+    /// surface that links a result (the results page, `/api/search`, MCP) uses this.
+    pub fn public_path(&self, front_page_id: Option<u64>) -> &str {
+        if self.key.kind == super::index::EntryKind::Page && front_page_id == Some(self.key.id) {
+            "/"
+        } else {
+            &self.shown.path
+        }
+    }
+}
+
 /// A query's answer: how many entries match, and the best [`MAX_RESULTS`] of them in order.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Ranked {
