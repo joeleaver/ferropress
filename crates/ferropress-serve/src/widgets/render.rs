@@ -454,17 +454,28 @@ fn page_list(
 
 /// A search box: a plain GET form to the keyword results page (`/?s=…`), as WordPress's
 /// Search widget is, so it works without JavaScript and on every store
-/// (`docs/design/keyword-search.md`).
-pub(crate) fn search(_: &WidgetConfig, _: &Sources) -> Option<String> {
-    Some(
+/// (`docs/design/keyword-search.md`). The field shows the configured `placeholder`; a
+/// config saved before that setting existed has no key and gets the default, and an empty
+/// value leaves the attribute off.
+pub(crate) fn search(config: &WidgetConfig, _: &Sources) -> Option<String> {
+    let placeholder = config
+        .get("placeholder")
+        .and_then(JsonValue::as_str)
+        .unwrap_or(super::specs::SEARCH_PLACEHOLDER_DEFAULT);
+    let placeholder = if placeholder.trim().is_empty() {
+        String::new()
+    } else {
+        format!(r#" placeholder="{}""#, escape_html(placeholder))
+    };
+    Some(format!(
         concat!(
             r#"<form class="fp-widget-search" role="search" action="/" method="get" data-fp-widget="search">"#,
-            r#"<input class="fp-widget-search__input" type="search" name="s" aria-label="Search">"#,
+            r#"<input class="fp-widget-search__input" type="search" name="s" aria-label="Search"{placeholder}>"#,
             r#"<button class="fp-widget-search__button" type="submit">Search</button>"#,
             "</form>",
-        )
-        .to_owned(),
-    )
+        ),
+        placeholder = placeholder
+    ))
 }
 
 /// The classic Meta links: sign in, and the site's two feeds.

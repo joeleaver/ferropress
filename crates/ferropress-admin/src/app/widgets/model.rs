@@ -201,7 +201,7 @@ pub(super) fn placed_count(areas: &[api::WidgetAreaRow], widgets: &[api::WidgetR
     format!("{shown} on the site")
 }
 
-/// A widget's stored settings as the form's starting values.
+/// A widget's stored settings as a map (anything but an object is none).
 pub(super) fn config_map(config: &Value) -> Map<String, Value> {
     match config {
         Value::Object(map) => map.clone(),
@@ -209,18 +209,31 @@ pub(super) fn config_map(config: &Value) -> Map<String, Value> {
     }
 }
 
+/// The values the editor opens with: the kind's schema defaults overlaid with the stored
+/// settings. A setting added to a kind after a widget was saved is absent from its row;
+/// the site renders it with the default, so the form shows that default too, rather than
+/// an empty field that a save would store. An unknown kind (no schema) opens as stored.
+pub(super) fn opened_config(kind: Option<&api::WidgetKind>, config: &Value) -> Map<String, Value> {
+    let mut opened = kind.map(|k| k.schema.defaults()).unwrap_or_default();
+    opened.extend(config_map(config));
+    opened
+}
+
 /// The update a save sends, or `None` when the title and settings are as opened.
 ///
 /// `base` is the row as it was when the editor opened — never a later refresh of it
 /// (a reorder or refetch updates rows while the editor stays open). Its `rev` is the
 /// precondition, so a save over someone else's newer save is refused rather than
-/// silently overwriting it.
+/// silently overwriting it. `kind` is its kind, whose defaults the editor opened with
+/// ([`opened_config`]), so a form left as opened is no change.
 pub(super) fn update_body<'a>(
     base: &api::WidgetRow,
+    kind: Option<&api::WidgetKind>,
     title: &'a str,
     config: &'a Map<String, Value>,
 ) -> Option<api::UpdateWidgetBody<'a>> {
-    (title != base.title || *config != config_map(&base.config)).then_some(api::UpdateWidgetBody {
+    let unchanged = title == base.title && *config == opened_config(kind, &base.config);
+    (!unchanged).then_some(api::UpdateWidgetBody {
         expected_rev: base.rev,
         title,
         config,
@@ -426,12 +439,55 @@ mod tests {
             ..w(1, "sidebar", 0)
         };
         let same = config_map(&base.config);
-        assert_eq!(update_body(&base, "Old", &same), None);
-        let body = update_body(&base, "New", &same).expect("title changed");
+        assert_eq!(update_body(&base, None, "Old", &same), None);
+        let body = update_body(&base, None, "New", &same).expect("title changed");
         assert_eq!(body.expected_rev, 4);
         assert_eq!(body.title, "New");
         let changed = config_map(&json!({"n": 2}));
-        let body = update_body(&base, "Old", &changed).expect("config changed");
+        let body = update_body(&base, None, "Old", &changed).expect("config changed");
         assert_eq!((body.expected_rev, body.config), (4, &changed));
+    }
+
+    /// A Search widget with a placeholder setting, as the server's registry ships it.
+    fn search_kind() -> api::WidgetKind {
+        serde_json::from_value(json!({
+            "id": "search", "label": "Search", "description": "A search box.",
+            "schema": {"sections": [{"id": "search", "title": "", "fields": [{
+                "key": "placeholder", "label": "Placeholder", "default": "Search",
+                "widget": {"type": "text", "format": "plain"}
+            }]}]}
+        }))
+        .expect("a kind as the server sends it")
+    }
+
+    #[test]
+    fn the_editor_opens_with_defaults_under_what_is_stored() {
+        let kind = search_kind();
+        // Saved before the setting existed: the form shows the default the site renders.
+        let opened = opened_config(Some(&kind), &json!({}));
+        assert_eq!(Value::Object(opened), json!({"placeholder": "Search"}));
+        // A stored value, an empty one included, wins over the default.
+        let opened = opened_config(Some(&kind), &json!({"placeholder": ""}));
+        assert_eq!(Value::Object(opened), json!({"placeholder": ""}));
+        let opened = opened_config(Some(&kind), &json!({"placeholder": "Find"}));
+        assert_eq!(Value::Object(opened), json!({"placeholder": "Find"}));
+        // An unknown kind opens as stored.
+        let opened = opened_config(None, &json!({"n": 1}));
+        assert_eq!(Value::Object(opened), json!({"n": 1}));
+    }
+
+    #[test]
+    fn a_form_left_with_its_filled_in_default_is_no_change() {
+        let kind = search_kind();
+        let base = api::WidgetRow {
+            kind: "search".to_owned(),
+            config: json!({}),
+            ..w(1, "sidebar", 0)
+        };
+        let opened = opened_config(Some(&kind), &base.config);
+        assert_eq!(update_body(&base, Some(&kind), "", &opened), None);
+        let cleared = config_map(&json!({"placeholder": ""}));
+        let body = update_body(&base, Some(&kind), "", &cleared).expect("cleared is a change");
+        assert_eq!(body.config, &cleared);
     }
 }

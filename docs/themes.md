@@ -1395,7 +1395,18 @@ A search box is a plain form; it works without JavaScript:
 
 It must send `s` to `/` by GET: the contract checker fails a form with a field named `s` that
 posts, or sends it anywhere else. The Search widget renders the same form
-(`form.fp-widget-search`, with `.fp-widget-search__input` and `.fp-widget-search__button`).
+(`form.fp-widget-search`, with `.fp-widget-search__input` and `.fp-widget-search__button`):
+
+```html
+<form class="fp-widget-search" role="search" action="/" method="get" data-fp-widget="search">
+  <input class="fp-widget-search__input" type="search" name="s" aria-label="Search" placeholder="Search">
+  <button class="fp-widget-search__button" type="submit">Search</button>
+</form>
+```
+
+The field's `placeholder` is the widget's **Placeholder** setting (in the admin's widget editor,
+or `config.placeholder` through MCP), `Search` unless changed; a widget left empty there has no
+`placeholder` attribute. Style it with `.fp-widget-search__input::placeholder`.
 
 **The results page** (`search.html`) receives the shared chrome fields, `title` (its heading)
 and `search` ([Context reference](#context-reference)): the words, how many entries match, this

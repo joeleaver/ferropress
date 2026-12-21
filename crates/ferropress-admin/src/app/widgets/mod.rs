@@ -25,8 +25,8 @@ use wasm_bindgen_futures::spawn_local;
 use super::reports::Reports;
 use super::{AuthCtx, Load, View, api, confirm};
 use model::{
-    Step, config_map, first_area, kind_label, move_body, step_body, update_body, widget_name,
-    widget_outcome,
+    Step, first_area, kind_label, kind_of, move_body, opened_config, step_body, update_body,
+    widget_name, widget_outcome,
 };
 
 pub(super) use view::widgets_view;
@@ -201,8 +201,10 @@ impl WidgetsScreen {
     fn seed_editor(self, row: &api::WidgetRow) {
         self.edit_title.set(row.title.clone());
         self.edit_area.set(row.area.clone());
-        self.edit_values
-            .set(Some(FormValues::new(config_map(&row.config))));
+        self.edit_values.set(Some(FormValues::new(opened_config(
+            kind_of(&self.kinds.get(), &row.kind),
+            &row.config,
+        ))));
         self.dirty.set(false);
         self.edit_base.set(Some(row.clone()));
         self.open_id.set(Some(row.id));
@@ -382,12 +384,13 @@ impl WidgetsScreen {
             return;
         }
         let title = self.edit_title.get().trim().to_owned();
-        let name = widget_name(&self.kinds.get(), &base);
+        let kinds = self.kinds.get();
+        let name = widget_name(&kinds, &base);
         let visit = self.visit.get();
         let config = values.snapshot();
         let to_area = self.edit_area.get();
         spawn_local(async move {
-            if let Some(body) = update_body(&base, &title, &config) {
+            if let Some(body) = update_body(&base, kind_of(&kinds, &base.kind), &title, &config) {
                 let result = api::update_widget(id, &body).await;
                 if !self.busy.is_alive() {
                     return;
