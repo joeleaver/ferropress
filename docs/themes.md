@@ -365,7 +365,7 @@ recent_posts = 6
 The example theme's `page-showcase.html` shows the page, then its newest post up to its break
 and three more as links.
 
-New in the release after 0.14.0.
+New in 0.15.0.
 
 ### What a template may call, and how long it may run
 
@@ -973,7 +973,7 @@ the original, whatever size the image is shown at.
 
 ### Enlarge on click
 
-New in the release after 0.14.0. An image or a gallery can **enlarge on click**: clicking the
+New in 0.15.0. An image or a gallery can **enlarge on click**: clicking the
 picture opens it full size in an overlay, as WordPress's "enlarge on click" and lightbox plugins
 do. The author turns it on per block (the editor's "Enlarge on click", MCP's `enlarge`); an import
 carries WordPress's setting over ([Importing](import.md#enlarge-on-click)). Core renders it
@@ -1374,7 +1374,7 @@ included; nothing is rebuilt.
 
 ### Search
 
-New in the release after 0.14.0. Every site answers keyword search, on every store, the
+New in 0.15.0. Every site answers keyword search, on every store, the
 embedded one included: core keeps an index of the published posts' and pages' titles and text,
 current as they change, and serves the results at **`/?s=words`** (`&paged=2` for the next
 page), the address WordPress uses, so old search links keep working. Words match whole or by
@@ -1712,7 +1712,7 @@ show nothing that depends on their terms (see [Terms on listing rows](#terms-on-
 its single page must still show a chip.
 Archives are probed as every kind: a term, a date and an author archive must each show
 `archive.name` (a theme may phrase the others differently, such as "Posts from March 2024"
-or "Posts by Ada Lovelace"). Since the release after 0.14.0 that includes author archives: a
+or "Posts by Ada Lovelace"). Since 0.15.0 that includes author archives: a
 `home.html` that names only term and date archives, with no fallback heading, now fails until
 it names an author archive too. Linking a byline to `author_url` is up to the theme; the check
 does not ask for it.

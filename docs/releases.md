@@ -391,6 +391,53 @@ breaks, text colours, closed comments) doesn't load in 0.13.0.
 - **Themes need no change.** The contract check now also passes a widget area drawn only in
   `404.html` or a page template.
 
+**Changed in 0.15.0:** the store schema grows (see [`docs/remote-store.md`](remote-store.md)),
+so this upgrade, like every one, can't be rolled back.
+
+- **A field on `User`.** `author_slug` (the author's address) is added by the embedded store
+  when it opens; a remote server needs it added before this build connects. Each start-up gives
+  every account without one an address made from its display name. Upgrade every instance
+  sharing a store together: an older one makes accounts without an address until the next
+  start-up fills it in.
+- **Keyword search on every store**, at `/?s=words`, WordPress's address, so old search links
+  keep working ([Search](themes.md#search)). Every word must match, whole or by its start, case
+  and accents ignored; title matches rank first. `features.search` is now `true` on every
+  server, and the new `features.semantic_search` says the store also ranks by meaning. A theme
+  may add `search.html`; without it core serves a plain results page. MCP `search_content`
+  gives agents the same search. A search box a theme hid behind `features.search` now shows on
+  every site, the embedded store included.
+- **Author archives:** `/author/<name>/` lists an author's published posts, with RSS and Atom
+  feeds. Users shows each author's address. Themes get `author_url` and `posts[].author_url`
+  to link bylines; **Settings › Reading › Author archives** turns them off.
+- **Comment feeds per post and page:** `<post>/feed/` (and `…/feed/atom`) serves that entry's
+  approved comments, as WordPress did, still on entries with comments closed. An entry's feed
+  outranks a recorded redirect, and a redirect from one can no longer be created.
+- **Enlarge on click:** an image or gallery can open full size in an overlay (the editor's
+  "Enlarge on click", MCP's `enlarge`). Core renders it inside `body`, so themes need no change.
+- **Comment counts:** `single` gets `comment_count`, read when the page is served, so approving
+  or deleting a comment changes it at once, cached pages included
+  ([Comment counts](themes.md#comment-counts)).
+- **Recent posts on a page template:** a `[page_templates]` entry written as
+  `name = { label = "…", recent_posts = N }` (1 to 20) gives that template the site's newest
+  posts ([Recent posts on a page](themes.md#recent-posts-on-a-page)).
+- **Re-running an import converts more:** Lightbox Block galleries now import (as a three-column
+  gallery that enlarges on click), and WordPress's "enlarge on click" is kept on images and
+  galleries. Its converter version is now 18, so a re-run converts those entries again and
+  leaves alone the ones edited since ([`docs/import.md`](import.md), *Re-running after an
+  upgrade*).
+- **Theme contract check:**
+  - A listing's archive heading is now also checked on an author archive. A `home.html` that
+    names only term and date archives, with no fallback heading, fails until it names an author
+    archive too ([Checking a theme against the contract](themes.md#checking-a-theme-against-the-contract)).
+  - A theme whose listing rows show no terms can declare `[listing] terms = false`. Its rows
+    are then checked to show none, instead of being required to show them
+    ([Terms on listing rows](themes.md#terms-on-listing-rows)).
+  - New `search` step: a form with a field named `s` must send it to `/` by GET, and a
+    `search.html`, if the theme has one, must show the searched words and each result's title
+    and link ([Search](themes.md#search)). A box that posts, or sends `s` to `/search`, fails.
+  - A page template that opts into `recent_posts` fails unless it shows the title and URL of at
+    least one of them. Templates that don't opt in aren't checked.
+
 ## Pointing the server at the archive's directories
 
 The defaults for these settings are paths inside a source checkout

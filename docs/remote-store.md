@@ -172,7 +172,7 @@ refuses to connect and prints the diff. The module docs of
   open, so no row changes. An older instance still running during a rolling upgrade
   ignores the field and keeps accepting comments on closed entries, so upgrade every
   instance sharing the store before closing comments anywhere.
-- **The release after 0.14.0:** a new field on `User`, `author_slug: String @unique`: the
+- **0.15.0:** a new field on `User`, `author_slug: String @unique`: the
   author's address, `/author/<author_slug>`. Rows written before have none; every start-up
   gives each account without one an address made from its display name, so no manual row
   change is needed. An older instance still running during a rolling upgrade creates
