@@ -208,6 +208,8 @@ mod themes_preview;
 mod import_access;
 /// The services an import writes through: author override, `private` first, comment create/edit.
 pub(crate) mod import_apply;
+/// The Import API: uploads, jobs, only Administrators may start and see them.
+pub(crate) mod import_archives;
 /// Re-runs by another Administrator update the imported authors' posts.
 mod import_authorship;
 /// Cancelling an import, and the busy answer naming the running one.
@@ -227,7 +229,6 @@ mod import_font_sizes;
 mod import_forms;
 /// The importer's guards: deleted authors, refused media hosts.
 mod import_hardening;
-/// The Import API: uploads, jobs, only Administrators may start and see them.
 mod import_jobs;
 mod import_media_text;
 /// WordPress page templates on import: mapped to the theme's own, or reported.

@@ -407,6 +407,13 @@ impl AppState {
         }
     }
 
+    /// Keep the uploads archives of imports in `dir` while they are used, as unnamed
+    /// temporary files: the folder of the media files, whose disk has room for them.
+    pub fn with_import_spool_dir(mut self, dir: PathBuf) -> Self {
+        self.imports = self.imports.with_spool_dir(dir);
+        self
+    }
+
     /// Serve the wasm island bundle from `dir` (the `dist/` output of
     /// `cargo xtask build-islands`) at `/_fp/islands`.
     pub fn with_islands_dir(mut self, dir: PathBuf) -> Self {

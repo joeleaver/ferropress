@@ -8,6 +8,7 @@ use rinch::prelude::*;
 
 use super::super::media_upload::human_size;
 use super::ImportScreen;
+use super::archive::archive_row;
 use super::model::{self, LEVELS, ROLES, STEPS};
 use crate::api::{ImportJob, ImportResult};
 
@@ -80,6 +81,11 @@ impl ImportScreen {
             let j = j.as_ref().filter(|j| j.status != "running")?;
             Some((j.clone(), j.result.clone()?))
         })
+    }
+
+    /// Whether nothing can be started now: a job runs, or the archive is on its way.
+    fn held_back(self) -> bool {
+        self.running() || self.blocked() || self.archive.sending()
     }
 
     /// Whether the last import (not a dry run) went through: a cancelled one did not.
@@ -184,6 +190,7 @@ fn controls(screen: ImportScreen) -> NodeHandle {
     rsx! {
         div {
             if upload.with(Option::is_some) {
+                {archive_row(__scope, screen)}
                 div { class: "imp__opts",
                     div { class: "imp__opt",
                         label {
@@ -268,19 +275,21 @@ fn controls(screen: ImportScreen) -> NodeHandle {
                     button {
                         class: {move || if tried.get() { "btn btn--ghost" } else { "btn btn--primary" }},
                         r#type: "button",
-                        disabled: {move || screen.running() || screen.blocked()},
+                        disabled: {move || screen.held_back()},
                         onclick: move || screen.run(true),
                         {move || if tried.get() { "Dry run again" } else { "Dry run" }}
                     }
                     button {
                         class: "btn btn--primary",
                         r#type: "button",
-                        disabled: {move || screen.running() || screen.blocked() || !tried.get()},
+                        disabled: {move || screen.held_back() || !tried.get()},
                         onclick: move || screen.run(false),
                         "Import"
                     }
                     span { class: "imp__go-note",
-                        {move || if tried.get() {
+                        {move || if screen.archive.sending() {
+                            "The uploads archive is on its way: wait for it, or cancel it."
+                        } else if tried.get() {
                             "The dry run\u{2019}s report is below: importing does what it shows."
                         } else {
                             "Start with a dry run: it changes nothing."

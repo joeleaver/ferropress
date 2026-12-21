@@ -195,6 +195,22 @@ pub const ADMIN_PARITY: &[Entry] = &[
         "/admin/api/import/uploads",
         Tools(&["import_wordpress"]),
     ),
+    // An uploads archive too: add_import_archive announces it and sends its parts.
+    e(
+        "POST",
+        "/admin/api/import/archives",
+        Tools(&["add_import_archive"]),
+    ),
+    e(
+        "PUT",
+        "/admin/api/import/archives/{id}",
+        Tools(&["add_import_archive"]),
+    ),
+    e(
+        "DELETE",
+        "/admin/api/import/archives/{id}",
+        Tools(&["delete_import_archive"]),
+    ),
     e(
         "GET",
         "/admin/api/import/jobs",

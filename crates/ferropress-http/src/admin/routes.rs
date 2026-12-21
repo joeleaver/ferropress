@@ -99,6 +99,13 @@ pub fn api_routes() -> Router<AppState> {
             "/admin/api/import/uploads",
             post(import::upload).layer(DefaultBodyLimit::max(import::MAX_EXPORT_BYTES + (1 << 20))),
         )
+        .route("/admin/api/import/archives", post(import::begin_archive))
+        .route(
+            "/admin/api/import/archives/{id}",
+            put(import::add_to_archive)
+                .delete(import::delete_archive)
+                .layer(DefaultBodyLimit::max(import::MAX_PART_BYTES)),
+        )
         .route(
             "/admin/api/import/jobs",
             get(import::list).post(import::start),

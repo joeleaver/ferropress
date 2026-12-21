@@ -36,6 +36,20 @@ pub struct ImportUpload {
     pub counts: ExportCounts,
 }
 
+/// An archive of the old site's uploads folder on the server, whole or partly sent.
+#[derive(Clone, PartialEq, Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct ImportArchive {
+    pub id: String,
+    pub name: String,
+    pub size: u64,
+    /// Where the next part starts.
+    pub received: u64,
+    /// Whether an import can read files from it.
+    pub ready: bool,
+    pub files: Option<usize>,
+}
+
 /// How far a job has got.
 #[derive(Clone, PartialEq, Debug, Default, Deserialize)]
 #[serde(default)]
@@ -115,6 +129,8 @@ pub struct ImportJob {
     /// Who cancelled it: while it is still `running`, it is stopping.
     pub cancelled_by: Option<String>,
     pub upload: ImportUpload,
+    /// The uploads archive it reads files from, if it was given one.
+    pub uploads_archive: Option<ImportArchive>,
     pub dry_run: bool,
     pub overwrite: bool,
     /// Whether it converts every unchanged post and page again.
@@ -147,6 +163,20 @@ pub struct StartImport {
     /// when none is named.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub posts_page: Option<String>,
+    /// The archive to read the old site's files from; left out when there is none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub uploads_archive_id: Option<String>,
+}
+
+#[derive(Serialize)]
+struct BeginArchive<'a> {
+    name: &'a str,
+    size: u64,
+}
+
+#[derive(Deserialize)]
+struct ArchiveResponse {
+    archive: ImportArchive,
 }
 
 #[derive(Deserialize)]
@@ -186,6 +216,75 @@ pub async fn upload_export(file: &web_sys::File) -> Result<ImportUpload, SaveErr
         .await
         .map(|r| r.upload)
         .map_err(|e| SaveError::unattributed(e.to_string()))
+}
+
+/// `POST /admin/api/import/archives` — announce an archive; its parts follow.
+pub async fn begin_import_archive(name: &str, size: u64) -> Result<ImportArchive, SaveError> {
+    super::send_save::<_, ArchiveResponse>(
+        Request::post("/admin/api/import/archives"),
+        &BeginArchive { name, size },
+    )
+    .await
+    .map(|r| r.archive)
+}
+
+/// Why a part of an archive did not arrive.
+#[derive(Clone, PartialEq, Debug)]
+pub enum PartError {
+    /// The request was lost or the server (or a proxy before it) stumbled: the same
+    /// part may be sent again.
+    Lost(String),
+    /// The server said no; so it would again.
+    Refused(SaveError),
+}
+
+/// Whether a part answered with `status` is worth sending again.
+fn worth_retrying(status: u16) -> bool {
+    matches!(status, 408 | 429 | 500..=599)
+}
+
+/// `PUT /admin/api/import/archives/{id}?offset=` — the archive's part from `offset`.
+pub async fn send_import_archive_part(
+    id: &str,
+    offset: u64,
+    part: &web_sys::Blob,
+) -> Result<ImportArchive, PartError> {
+    let url = format!(
+        "/admin/api/import/archives/{}?offset={offset}",
+        encode_query(id)
+    );
+    let resp = Request::put(&url)
+        .credentials(RequestCredentials::SameOrigin)
+        .header("Content-Type", "application/octet-stream")
+        .body(part.clone())
+        .map_err(|e| PartError::Refused(SaveError::unattributed(e.to_string())))?
+        .send()
+        .await
+        .map_err(|_| PartError::Lost(NETWORK_ERROR.to_owned()))?;
+    if worth_retrying(resp.status()) {
+        return Err(PartError::Lost(super::error_message(resp).await));
+    }
+    if !resp.ok() {
+        return Err(PartError::Refused(super::classify_save(resp).await));
+    }
+    resp.json::<ArchiveResponse>()
+        .await
+        .map(|r| r.archive)
+        .map_err(|e| PartError::Lost(e.to_string()))
+}
+
+/// `DELETE /admin/api/import/archives/{id}`.
+pub async fn delete_import_archive(id: &str) -> Result<(), ApiError> {
+    let url = format!("/admin/api/import/archives/{}", encode_query(id));
+    let resp = Request::delete(&url)
+        .credentials(RequestCredentials::SameOrigin)
+        .send()
+        .await
+        .map_err(|_| ApiError::Message(NETWORK_ERROR.to_owned()))?;
+    if !resp.ok() {
+        return Err(classify(resp).await);
+    }
+    Ok(())
 }
 
 /// Why a job was not started.
@@ -385,6 +484,7 @@ mod tests {
             fetch_external_images: true,
             author_role: "author".to_owned(),
             posts_page: None,
+            uploads_archive_id: None,
         };
         assert_eq!(
             serde_json::to_value(&body).unwrap(),
@@ -393,8 +493,21 @@ mod tests {
         );
         let body = StartImport {
             posts_page: Some("blog".to_owned()),
+            uploads_archive_id: Some("a1".to_owned()),
             ..body
         };
-        assert_eq!(serde_json::to_value(&body).unwrap()["posts_page"], "blog");
+        let json = serde_json::to_value(&body).unwrap();
+        assert_eq!(json["posts_page"], "blog");
+        assert_eq!(json["uploads_archive_id"], "a1");
+    }
+
+    #[test]
+    fn only_a_stumble_is_worth_sending_a_part_again() {
+        for status in [408, 429, 500, 502, 503, 504] {
+            assert!(worth_retrying(status), "{status}");
+        }
+        for status in [200, 400, 401, 403, 404, 409, 413] {
+            assert!(!worth_retrying(status), "{status}");
+        }
     }
 }

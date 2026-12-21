@@ -6,7 +6,7 @@ use ferropress_import::report::{Finding, Level};
 use ferropress_import::wxr::Export;
 use serde::{Deserialize, Serialize};
 
-use super::{Job, JobState};
+use super::{ArchiveInfo, Job, JobState};
 use crate::admin::AuthedUser;
 use crate::import::progress::ProgressSnapshot;
 use crate::import::{Options, Tally};
@@ -112,6 +112,8 @@ pub struct JobView {
     /// anything out.
     pub cancelled_by: Option<String>,
     pub upload: UploadInfo,
+    /// The uploads archive it reads files from, if it was given one.
+    pub uploads_archive: Option<ArchiveInfo>,
     pub dry_run: bool,
     pub overwrite: bool,
     /// Whether it converts every unchanged post and page again.
@@ -166,6 +168,7 @@ pub(super) struct JobInfo {
     id: String,
     started_by: String,
     upload: UploadInfo,
+    pub(super) uploads_archive: Option<ArchiveInfo>,
     dry_run: bool,
     overwrite: bool,
     reconvert: bool,
@@ -181,6 +184,7 @@ impl JobInfo {
         id: &str,
         who: &AuthedUser,
         upload: UploadInfo,
+        uploads_archive: Option<ArchiveInfo>,
         opts: &Options,
         now: i64,
     ) -> Self {
@@ -188,6 +192,7 @@ impl JobInfo {
             id: id.to_owned(),
             started_by: who.username.clone(),
             upload,
+            uploads_archive,
             dry_run: opts.dry_run,
             overwrite: opts.overwrite,
             reconvert: opts.reconvert,
@@ -221,6 +226,7 @@ impl Job {
             started_by: i.started_by.clone(),
             cancelled_by: self.stop.by().filter(|_| status != "done"),
             upload: i.upload.clone(),
+            uploads_archive: i.uploads_archive.clone(),
             dry_run: i.dry_run,
             overwrite: i.overwrite,
             reconvert: i.reconvert,

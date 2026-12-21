@@ -126,6 +126,17 @@ async fn import_one<M: MediaSource>(
             (e.made, did, run.ledger.recorded_stamp(KIND, &id_key))
         }
         Plan::Create if run.ledger.dry_run() => {
+            if source.holds(file) == Some(false) {
+                run.push(
+                    Level::Warning,
+                    "media_not_in_archive",
+                    &subject,
+                    format!(
+                        "{file} is not in the uploads archive; the import will try to fetch it from {}",
+                        att.url
+                    ),
+                );
+            }
             let id = run.placeholder();
             let made = MediaRef {
                 id,

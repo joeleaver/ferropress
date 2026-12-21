@@ -48,7 +48,12 @@ pub(super) async fn start(
 }
 
 /// Wait for job `id` to finish (through the jobs, as MCP does), then read it over HTTP.
-async fn finished(state: &AppState, cookie: &str, id: &str, query: &str) -> serde_json::Value {
+pub(super) async fn finished(
+    state: &AppState,
+    cookie: &str,
+    id: &str,
+    query: &str,
+) -> serde_json::Value {
     // Every Administrator sees every job.
     let watcher = crate::admin::AuthedUser {
         id: ferropress_core::value::ObjectId(0),

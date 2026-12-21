@@ -10,6 +10,7 @@
 //! [`ImportRecord`](ferropress_core::import_records::ImportRecord) makes a re-run
 //! write only what changed ([`ledger`]).
 
+mod archive;
 mod authors;
 mod comment_records;
 mod comments;
@@ -110,6 +111,12 @@ pub trait MediaSource {
     /// uploads file, which is right for a source that always downloads.
     async fn fetch_external(&self, url: &str, limit: usize) -> Result<Vec<u8>, String> {
         self.fetch("", url, limit).await
+    }
+
+    /// Whether the uploads this source was given hold `file`; `None` when it was given
+    /// none, and every file comes from its URL. A dry run reports the ones missing.
+    fn holds(&self, _file: &str) -> Option<bool> {
+        None
     }
 }
 

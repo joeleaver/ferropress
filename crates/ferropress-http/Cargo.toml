@@ -70,7 +70,18 @@ url = { workspace = true }
 # every connection through a resolver that refuses non-public addresses (`import::fetch`).
 ureq = { workspace = true }
 
+# An uploads archive given to an import: kept in an unnamed temporary file, its entries
+# inflated one at a time (`import::archive`), its names compared composed (NFC).
+tempfile = { workspace = true }
+flate2 = { workspace = true }
+tar = { workspace = true }
+unicode-normalization = { workspace = true }
+
 [dev-dependencies]
+# Moving the clock: the test of what is dropped after an hour.
+tokio = { workspace = true, features = ["test-util"] }
+# Zip writer for the uploads archive tests.
+zip = { workspace = true }
 # `time::macros::datetime!` for the importer's date tests.
 time = { workspace = true, features = ["macros"] }
 # `ManualScheduler`: the scheduled-publish tests fire schedules by hand, never sleep.
@@ -89,9 +100,8 @@ ferropress-imaging = { workspace = true, features = ["fixtures"] }
 # (serde_json is already a normal dep, used by the test to build the block data.)
 ferropress-plugin-host = { workspace = true }
 # `tower::ServiceExt::oneshot` feeds a synthetic request through the router with
-# no socket; tempfile gives each test run an isolated store/blob dir.
+# no socket.
 tower = { workspace = true }
-tempfile = { workspace = true }
 # The session tests hand-sign a legacy-shaped token (no session generation) to
 # prove such cookies are refused; ferropress-auth only mints the current shape.
 hmac = { workspace = true }

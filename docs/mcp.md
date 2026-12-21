@@ -289,7 +289,7 @@ since you read it.
 | Comments | `list_comments`, `comment_counts`, `moderate_comment` (approve, unapprove, spam, trash, restore), `delete_comment` (only from the trash) |
 | Redirects | `list_redirects`, `create_redirect`, `update_redirect`, `delete_redirect` (administrators) |
 | Site files (Administrators: `ManageSiteFiles`) | `upload_site_file` (`path`, the file as `text` or `data_base64`, `replace` to overwrite the file already there), `list_site_files`, `delete_site_file`: files served exactly as uploaded at a path of their own (see [Site files](site-files.md)) |
-| WordPress import (Administrators: `import_content`) | `import_wordpress` (an export as `content`, `content_base64` or the `upload_id` an earlier call answered; `dry_run`, `overwrite`, `reconvert`, `fetch_external_images`, `author_role`, `posts_page`: the old site's posts page path, made the posts page once imported), `get_import_job`, `list_import_jobs`, `cancel_import_job` (see [WordPress import](#wordpress-import)) |
+| WordPress import (Administrators: `import_content`) | `import_wordpress` (an export as `content`, `content_base64` or the `upload_id` an earlier call answered; `dry_run`, `overwrite`, `reconvert`, `fetch_external_images`, `author_role`, `posts_page`: the old site's posts page path, made the posts page once imported; `uploads_archive_id`: an archive of the old site's uploads folder to read images from), `add_import_archive`, `delete_import_archive`, `get_import_job`, `list_import_jobs`, `cancel_import_job` (see [WordPress import](#wordpress-import)) |
 | Users (Administrators) | `list_users`, `create_user`, `update_user` (role, display name, email), `delete_user` (giving their posts and pages to another user) |
 | Widgets | `list_widgets`, `create_widget`, `update_widget`, `delete_widget`, `reorder_widgets` (order within an area, and moves between areas) |
 | Themes (Administrators: `ManageThemes`) | `list_themes`, `list_theme_files`, `read_theme_file`, `write_theme_files`, `discard_theme_draft`, `reset_theme_files`, `resolve_theme_conflicts`, `validate_theme`, `preview_theme`, `publish_theme`, `list_theme_revisions`, `get_theme_revision`, `diff_theme`, `revert_theme`, `rebase_theme`, `get_theme_conflicts`, `export_theme_changes`, `import_theme`, `fork_theme`, `get_theme_lineage`, `delete_theme`, `restore_theme`, `list_deleted_themes`: edit a theme's templates, stylesheets, scripts, images and fonts in a draft, check it with the validation gate, render a page with it before it is live, publish it live as a new revision, read and diff the history, revert, bring a draft up to date with a deploy and resolve its conflicts, export the live edits as a patch for the theme's git repo or as a zip, import a theme from a zip, and fork a theme (the built-in included) into a new one stored on the site and follow its lineage, and delete and restore a theme stored on the site (see [Themes](#themes-and-what-an-administrators-token-can-do)) |
@@ -399,6 +399,46 @@ count), and a page of the findings (50 unless `findings_limit` says otherwise, a
 most 500; page with `findings_offset`, or ask for one `level`). Jobs are kept in memory for an
 hour after they end, and every Administrator sees every job (`list_import_jobs`).
 
+**When the old site is gone**, its images can't be downloaded. `add_import_archive` takes a zip or
+tar.gz of its `wp-content/uploads` folder, up to 4 GiB, and `import_wordpress` reads images from it
+(`uploads_archive_id`, for the dry run and the import). One of up to 16 MiB goes in one call, as
+`data_base64` alone. A larger one is announced with its `size`, then sent in parts of up to
+16 MiB, each with the `archive_id` and the `offset` it starts at, until `archive.ready`. No agent
+should write gigabytes of base64 itself: have it run a script that makes the calls, such as
+
+```python
+import base64, json, os, sys, urllib.request
+
+url, token, path = sys.argv[1], os.environ["FERROPRESS_TOKEN"], sys.argv[2]
+
+def call(**arguments):
+    body = {"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+            "params": {"name": "add_import_archive", "arguments": arguments}}
+    request = urllib.request.Request(url, json.dumps(body).encode(), {
+        "Authorization": f"Bearer {token}", "Content-Type": "application/json",
+        "Accept": "application/json, text/event-stream"})
+    text = urllib.request.urlopen(request).read().decode()
+    if not text.startswith("{"):  # an event stream: its last data line is the answer
+        text = [l[5:] for l in text.splitlines() if l.startswith("data:")][-1]
+    result = json.loads(text)["result"]
+    if result.get("isError"):
+        sys.exit(json.dumps(result["structuredContent"]))
+    return result["structuredContent"]["archive"]
+
+archive = call(size=os.path.getsize(path), file_name=os.path.basename(path))
+with open(path, "rb") as f:
+    while not archive["ready"]:
+        f.seek(archive["received"])
+        part = base64.b64encode(f.read(8 << 20)).decode()
+        archive = call(archive_id=archive["id"], offset=archive["received"], data_base64=part)
+print(archive["id"], archive["files"], "files")
+```
+
+run as `FERROPRESS_TOKEN=… python3 send_uploads.py https://example.com/mcp uploads.zip`. You hold
+one archive at a time; it is dropped when an import with it finishes, an hour after its last use,
+or by `delete_import_archive`. Limits and what is refused:
+[docs/import.md](import.md#an-uploads-archive).
+
 One import runs at a time on a site. Another meanwhile is refused as a `conflict` whose
 `running_job` is the job running (whose it is, its export, its progress), and whose `upload_id`
 runs this export later without sending it again. Wait for that job with `get_import_job`, or stop
@@ -411,7 +451,7 @@ step); a job that has already ended is a `conflict`. See
 
 Only an Administrator's token may import, as in WordPress ([docs/import.md](import.md#who-may-import)):
 an import makes accounts, categories, menus and redirects and writes posts in every author's name.
-For any other role all four tools stay listed in `tools/list` (as every role-gated tool does) and
+For any other role all six tools stay listed in `tools/list` (as every role-gated tool does) and
 are refused with `{"error": "forbidden", "message": "only Administrators can import a WordPress
 export"}` before the export is read. Images come only from public addresses (never the
 server's own network). Running the same export again changes only what changed in it; what was

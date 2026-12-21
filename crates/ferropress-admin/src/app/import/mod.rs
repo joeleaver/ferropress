@@ -9,6 +9,9 @@
 //! the screen reads its progress about once a second and, when it ends, its report:
 //! the tally per kind of object and the findings, a page at a time, by level.
 //!
+//! A site that no longer serves its files is imported with an archive of its uploads
+//! folder beside the export ([`archive`]).
+//!
 //! A job runs on the server whatever the screen does: leaving and coming back finds
 //! it again (`open` reads the user's jobs). The screen reads a running job only while
 //! it shows: each visit's reads stop when the user leaves, and the next visit starts
@@ -18,6 +21,7 @@
 //! then ends `cancelled` with the report of what it did. Pure rules and words live in
 //! [`model`]; the markup in [`view`].
 
+mod archive;
 mod model;
 mod view;
 
@@ -28,6 +32,7 @@ use wasm_bindgen_futures::spawn_local;
 use super::media_upload::open_file_picker;
 use super::{AuthCtx, View, api};
 use crate::api::{Finding, ImportJob, ImportUpload, SaveError, StartError, StartImport};
+use archive::ArchiveSlot;
 
 pub(super) use view::import_view;
 
@@ -43,6 +48,8 @@ const POLL_MS: u32 = 1000;
 pub(super) struct ImportScreen {
     /// The export on the server, once read.
     upload: Signal<Option<ImportUpload>>,
+    /// The archive of the old site's uploads folder, if one was added.
+    archive: ArchiveSlot,
     /// The file being sent, by name, while it is.
     sending: Signal<Option<String>>,
     /// The last job started on this upload (running, or ended).
@@ -89,6 +96,7 @@ impl ImportScreen {
     pub(super) fn new(view: Signal<View>, auth: AuthCtx) -> Self {
         ImportScreen {
             upload: Signal::new(None),
+            archive: ArchiveSlot::new(auth),
             sending: Signal::new(None),
             job: Signal::new(None),
             tried: Signal::new(false),
@@ -151,6 +159,7 @@ impl ImportScreen {
                     if model::is_mine(&job, me.as_deref()) {
                         self.start_over();
                         self.upload.set(Some(job.upload.clone()));
+                        self.archive.show(job.uploads_archive.clone());
                         self.follow(job);
                     } else {
                         self.watch_busy(job);
@@ -253,6 +262,7 @@ impl ImportScreen {
 
     fn send(self, file: web_sys::File) {
         self.start_over();
+        self.archive.remove();
         self.sending.set(Some(file.name()));
         let generation = self.generation.get();
         spawn_local(async move {
@@ -271,7 +281,7 @@ impl ImportScreen {
 
     /// Run the upload: a dry run, or the import.
     fn run(self, dry_run: bool) {
-        if self.running() || self.blocked() {
+        if self.running() || self.blocked() || self.archive.sending() {
             return;
         }
         let Some(upload_id) = self.upload.with(|u| u.as_ref().map(|u| u.id.clone())) else {
@@ -285,6 +295,7 @@ impl ImportScreen {
             fetch_external_images: self.fetch_external.get(),
             author_role: self.author_role.get(),
             posts_page: Some(self.posts_page.get().trim().to_owned()).filter(|p| !p.is_empty()),
+            uploads_archive_id: self.archive.id(),
         };
         self.generation.update(|g| *g += 1);
         self.starting.set(true);
@@ -304,7 +315,15 @@ impl ImportScreen {
                 // Someone else's import is running: show it, with what to do.
                 Err(StartError::Busy { running, .. }) => self.watch_busy(*running),
                 Err(StartError::Refused(SaveError::Unauthorized)) => self.auth.session_expired(),
-                Err(StartError::Refused(SaveError::Rejected(r))) => self.error.set(Some(r.message)),
+                Err(StartError::Refused(SaveError::Rejected(r))) => {
+                    if r.field.as_deref() == Some("uploads_archive_id") {
+                        // Dropped after an hour unused, say: it is to be added again.
+                        self.archive.lost(r.message);
+                        self.tried.set(false);
+                    } else {
+                        self.error.set(Some(r.message));
+                    }
+                }
             }
         });
     }
@@ -446,6 +465,13 @@ impl ImportScreen {
     /// tab of the most serious level it has. Only a dry run that finished vouches for
     /// the import: a cancelled one saw only part of the export.
     fn ended(self) {
+        if self
+            .job
+            .with(|j| j.as_ref().is_some_and(|j| !j.dry_run && j.status == "done"))
+        {
+            // The server drops an archive once an import with it has finished.
+            self.archive.show(None);
+        }
         let Some((vouches, level)) = self.job.with(|j| {
             j.as_ref().map(|j| {
                 let level = j.result.as_ref().map_or("warning", model::first_level);
